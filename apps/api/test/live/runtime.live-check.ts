@@ -20,7 +20,7 @@
  *
  * 1. 起 `postgres:16-alpine` 容器 → 灌 `docs/data/database-ddl.sql`（真实 RLS + 应用角色）；
  * 2. 起 `redis:7-alpine` 容器 → 真实限流计数；
- * 3. 起 `minio/minio` 容器（端口随机）→ 真实结果外置；
+ * 3. 起 MinIO 容器（端口随机）→ 真实结果外置；
  * 4. 起一个**进程内**的桩智能体（`node:http`）→ 校验 C-111 签名、返回 6 字段包络 / SSE；
  * 5. 播种两个租户：租户 A 的项目 P1（用户有角色）与 P2（用户无角色）、租户 B；
  * 6. 装起**真实的 `RuntimeModule`**（只覆盖 `PRINCIPAL_RESOLVER` 一个令牌，
@@ -97,8 +97,26 @@ const DDL_PATH = resolve(process.cwd(), "docs/data/database-ddl.sql");
 
 /** 对象存储容器名。 */
 const MINIO_CONTAINER = "agentvisor-live-runtime-minio";
-/** 对象存储镜像（与生产同产品：MinIO，兼容 S3 协议）。 */
-const MINIO_IMAGE = "minio/minio:latest";
+/**
+ * 对象存储镜像（与生产同产品：MinIO，兼容 S3 协议）。
+ *
+ * **为什么不是 `minio/minio`**：MinIO 官方把 Docker Hub 上的 `minio/minio`
+ * 仓库**整体删除**了（连历史 tag 一起），`docker run minio/minio:latest` 现在
+ * 直接报 "pull access denied for minio/minio, repository does not exist"——
+ * 门禁会因此变红，而且与代码无关。官方镜像在 quay.io 上也已改为需要登录，
+ * 匿名拉不到。
+ *
+ * 这里改用 **Chainguard 重建的 MinIO**：同一份上游代码、同一套 `MINIO_*`
+ * 环境变量约定、同一套 S3 协议与 `/minio/health/live` 健康端点，
+ * 但镜像由 Chainguard 持续重建并托管在 cgr.dev，匿名可拉。
+ *
+ * **为什么钉摘要而不是 tag**：上游删仓库 / 改 tag 这类事已经发生过一次，
+ * 钉摘要能让"镜像变了"变成一次**显式**的升级（改这一行 + 重新验证），
+ * 而不是某天早上门禁莫名其妙地红。
+ */
+const MINIO_IMAGE =
+  process.env["S3_IMAGE"] ??
+  "cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7";
 /** 对象存储桶。 */
 const S3_BUCKET = process.env["S3_BUCKET"] ?? "agentvisor-results";
 /** 对象存储访问键（自起容器时即 root 用户）。 */
@@ -332,6 +350,12 @@ async function startObjectStorage(): Promise<string> {
     "-d",
     "--name",
     MINIO_CONTAINER,
+    // 镜像默认以非 root（uid 65532）运行，但它的配置目录（$HOME/.minio）
+    // 落在不可写的路径上，MinIO 会以 "Unable to initialize backend: file
+    // access denied" 退出。改用 root 跑这个**一次性**容器——
+    // 官方 minio/minio 镜像当年默认也就是 root，行为一致。
+    "--user",
+    "0",
     "-e",
     `MINIO_ROOT_USER=${S3_ACCESS_KEY_ID}`,
     "-e",

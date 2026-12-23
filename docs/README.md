@@ -2,7 +2,7 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：73 篇 Markdown（31,745 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,632 行）+ 26 个校验脚本 + 4 个生成器。
+**规模**：73 篇 Markdown（31,753 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,632 行）+ 26 个校验脚本 + 4 个生成器。
 
 ## 相关
 
@@ -110,7 +110,7 @@ docs/
 | [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1230 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 588  |
 | [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 541  |
-| [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 622  |
+| [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 630  |
 | [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 531  |
 | [deployment-topology.md](./engineering/deployment-topology.md)                 | 部署形态、组件副本、HPA、迁移 Job、可用区与 RPO/RTO                  | 542  |
 | [observability-slo.md](./engineering/observability-slo.md)                     | SLI 定义、SLO 目标值、错误预算、告警规则名映射                       | 634  |

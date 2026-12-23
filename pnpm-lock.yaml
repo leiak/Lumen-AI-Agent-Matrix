@@ -7,10 +7,12 @@ settings:
 overrides:
   body-parser: ^1.20.9
   multer: ^2.5.0
-  glob: ^10.5.0
-  '@jest/reporters>glob': 7.2.3
   parse5: ^8.1.1
   tinypool: ^2.1.2
+  test-exclude@7.0.2>glob: ^10.5.0
+  test-exclude@6.0.0>glob: 7.2.3
+  '@jest/reporters>glob': 7.2.3
+  rimraf@3.0.2>glob: 7.2.3
 
 importers:
 
@@ -7497,7 +7499,7 @@ snapshots:
       chalk: 4.1.2
       ci-info: 3.9.0
       deepmerge: 4.3.1
-      glob: 10.5.0
+      glob: 7.2.3
       graceful-fs: 4.2.12
       jest-circus: 29.7.0
       jest-environment-node: 29.7.0
@@ -7659,7 +7661,7 @@ snapshots:
       chalk: 4.1.2
       cjs-module-lexer: 1.4.3
       collect-v8-coverage: 1.0.3
-      glob: 10.5.0
+      glob: 7.2.3
       graceful-fs: 4.2.12
       jest-haste-map: 29.7.0
       jest-message-util: 29.7.0
@@ -8350,7 +8352,7 @@ snapshots:
 
   rimraf@3.0.2:
     dependencies:
-      glob: 10.5.0
+      glob: 7.2.3
 
   rollup@4.71.0:
     dependencies:
@@ -8668,7 +8670,7 @@ snapshots:
   test-exclude@6.0.0:
     dependencies:
       '@istanbuljs/schema': 0.1.6
-      glob: 10.5.0
+      glob: 7.2.3
       minimatch: 3.1.5
 
   test-exclude@7.0.2:

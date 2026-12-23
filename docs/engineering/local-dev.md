@@ -37,7 +37,7 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 | `temporal`             | `temporalio/auto-setup:1.25`                                                              | 7233:7233                         | 编排引擎 Frontend（ADR-0004）                        | 有：TCP 7233 探活        |
 | `temporal-ui`          | `temporalio/ui:2.26.2`                                                                    | 8233:8080                         | 编排执行可视化（UI Server 2.x，与 Server 1.25 配套） | 无（只读页面）           |
 | `keycloak`             | `quay.io/keycloak/keycloak:25.0.2`                                                        | 8081:8080                         | 外部 IdP（OIDC）；平台不建 users 表（C-46）          | 有：TCP 8080 探活        |
-| `minio`                | `minio/minio:RELEASE.2024-09-13T20-26-02Z`                                                | 9000:9000 / 9001:9001             | 对象存储（大结果外置，C-56）                         | 有：`/minio/health/live` |
+| `minio`                | `cgr.dev/chainguard/minio`（锁定摘要，见 `.env`）                                         | 9000:9000 / 9001:9001             | 对象存储（大结果外置，C-56）                         | 有：`/minio/health/live` |
 | `otel-collector`       | `otel/opentelemetry-collector-contrib:0.104.0`                                            | 4317:4317 / 4318:4318 / 8888:8888 | OTLP 接收与转发                                      | 无（镜像为 distroless）  |
 | `prometheus`           | `prom/prometheus:v2.54.1`                                                                 | 9090:9090                         | 指标存储（remote-write 落点）                        | 有：`/-/healthy`         |
 | `loki`                 | `grafana/loki:3.1.1`                                                                      | 3100:3100                         | 日志存储                                             | 有：`/ready`             |
@@ -48,6 +48,14 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 | `agent-demo`           | `agentvisor-agent-demo:dev`（本地构建，`apps/agent-demo/Dockerfile`）                     | 9091:8080                         | 演示智能体（demo agent）                             | 有：`/healthz`           |
 
 > **本表共 15 个服务**，与 §2 的 compose 定义**逐项一致**：10 个有状态依赖（`postgres` / `redis` / `nats` / `temporal` / `temporal-ui` / `keycloak` / `minio` / `otel-collector` / `prometheus` / `loki`）+ 5 个平台进程（`api` / `worker-outbox` / `worker-health` / `orchestration-worker` / `agent-demo`）。新增服务必须**先改本表**再改 compose（见 [部署拓扑](./deployment-topology.md) 的 DT-01）。
+
+> **`minio` 的镜像为什么不是 `minio/minio`**：MinIO 官方已把 Docker Hub 上的
+> `minio/minio` 仓库**整体删除**（历史 tag 一并没了），现在任何机器都拉不到；
+> 官方镜像在 quay.io 上也已改成需要登录。因此编排层改用 **Chainguard 重建的
+> MinIO**——同一份上游代码、同一套 `MINIO_*` 环境变量与 S3 协议——并锁定镜像
+> 摘要（取值见 `deploy/compose/.env` 的 `MINIO_IMAGE`）。该镜像里没有 `curl` /
+> `wget`，所以 `minio` 的健康检查改用 bash 的 `/dev/tcp` 直接发 HTTP 请求
+> （与 `keycloak` 同一套写法）。
 
 > **`worker-health` 为什么在本地就有独立服务**：它是平台**唯一的健康裁决器**（C-08），
 > 每 10 秒跨租户跑一轮「枚举租户 → 裁决观测态 → 刷新派生态 `runtime_status` → 主动探测」。

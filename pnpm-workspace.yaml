@@ -29,13 +29,6 @@ overrides:
   # @nestjs/platform-express 的 multipart 解析器；本仓库未使用文件上传，
   # 升级的功能面影响为零（见 apps/** 无 MulterModule / FileInterceptor 引用）
   multer: ^2.5.0
-  # jest（jest-config / jest-runtime）、rimraf、test-exclude
-  glob: ^10.5.0
-  # 例外：@jest/reporters 必须留在 glob 7 —— 它用 `require('glob').default.sync`
-  # 匹配覆盖率阈值里的 glob 模式，而 glob 8+ 不再导出 `default`（模块改为
-  # 具名导出），强行提升会让 `jest --coverage` 的阈值校验直接崩掉。
-  # glob 7.2.3 本身**没有任何**安全公告，因此这里可以安全地钉住。
-  "@jest/reporters>glob": 7.2.3
   # jsdom 的 HTML 解析器（jsdom 27 已要求 parse5 ^8.0.0，这里钉到修复版本）
   parse5: ^8.1.1
   # vitest 3.2.x 仍依赖 tinypool ^1.1.1，而 tinypool 1.x 有 CRITICAL 级公告
@@ -43,3 +36,23 @@ overrides:
   # 这里把 tinypool 提升到修复版本 2.x —— vitest 只用到 Tinypool 的
   # 构造 / run() / destroy()，该接口在 2.x 保持兼容。
   tinypool: ^2.1.2
+  # ---- glob：**只能按消费方分钉，不能一刀切** ----------------------------
+  # glob 7 的导出是**可调用的函数**（module.exports = glob）；
+  # glob 8 起改成具名导出对象（module.exports = { glob, globSync, ... }）
+  # 并带 __esModule 标记，于是两种写法会炸：
+  #   · `promisify(require('glob'))` → "argument must be of type function"；
+  #   · `require('glob').default`   → undefined。
+  # 消费方与它实际用的写法：
+  #   test-exclude@6（babel-plugin-istanbul 拿它做覆盖率排除）→ promisify(...)
+  #   @jest/reporters（匹配覆盖率阈值里的 glob 模式）        → .default.sync
+  #   rimraf@3（flat-cache 依赖它）                        → glob(pattern, cb)
+  #   jest-config / jest-runtime                            → 只用 .sync，两版都行
+  # 这四个必须留在 glob 7.2.3（该版本本身**没有任何**安全公告）；
+  # 唯一需要 v10 的是 test-exclude@7（@vitest/coverage-v8 依赖），
+  # 它用的是 v10 的具名导出 `const { glob } = require('glob')`。
+  # 之前用全局 `glob: ^10.5.0` 一刀切，结果 test-exclude@6 拿到 glob 10，
+  # `jest --coverage` 的 130 个套件全挂在 babel-plugin-istanbul 上。
+  "test-exclude@7.0.2>glob": ^10.5.0
+  "test-exclude@6.0.0>glob": 7.2.3
+  "@jest/reporters>glob": 7.2.3
+  "rimraf@3.0.2>glob": 7.2.3
