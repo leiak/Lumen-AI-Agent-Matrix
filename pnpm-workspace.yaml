@@ -11,3 +11,35 @@ packages:
   - "apps/*"
   - "packages/*"
   - "tools/eslint-plugin"
+
+# ---------------------------------------------------------------------
+# 依赖版本覆盖（pnpm 10 的规范位置：pnpm-workspace.yaml）
+#
+# 为什么需要 overrides：下面这些包都有 **high/critical 级的安全公告**
+# （CI 的 `pnpm audit --audit-level=high` 因此会红），但它们全部是**传递依赖**——
+# 由 express / @nestjs/platform-express / jest / jsdom 引入，无法在直接依赖里
+# 声明版本，只能用 overrides 把整棵树提升到修复版本。
+#
+# 判据：覆盖后的版本必须同时满足
+#   ① 落在公告的修复版本之上；
+#   ② 仍落在所有依赖方的 semver 范围内（避免把依赖方的期望版本撕开）。
+overrides:
+  # express / @nestjs/platform-express 的 body parser
+  body-parser: ^1.20.9
+  # @nestjs/platform-express 的 multipart 解析器；本仓库未使用文件上传，
+  # 升级的功能面影响为零（见 apps/** 无 MulterModule / FileInterceptor 引用）
+  multer: ^2.5.0
+  # jest（jest-config / jest-runtime）、rimraf、test-exclude
+  glob: ^10.5.0
+  # 例外：@jest/reporters 必须留在 glob 7 —— 它用 `require('glob').default.sync`
+  # 匹配覆盖率阈值里的 glob 模式，而 glob 8+ 不再导出 `default`（模块改为
+  # 具名导出），强行提升会让 `jest --coverage` 的阈值校验直接崩掉。
+  # glob 7.2.3 本身**没有任何**安全公告，因此这里可以安全地钉住。
+  "@jest/reporters>glob": 7.2.3
+  # jsdom 的 HTML 解析器（jsdom 27 已要求 parse5 ^8.0.0，这里钉到修复版本）
+  parse5: ^8.1.1
+  # vitest 3.2.x 仍依赖 tinypool ^1.1.1，而 tinypool 1.x 有 CRITICAL 级公告
+  # （原型污染可升级为 RCE）。vitest 4 改用自带线程池，但那是大版本跃迁；
+  # 这里把 tinypool 提升到修复版本 2.x —— vitest 只用到 Tinypool 的
+  # 构造 / run() / destroy()，该接口在 2.x 保持兼容。
+  tinypool: ^2.1.2

@@ -1417,6 +1417,15 @@ HTTP 桩智能体 → 装起**真实的 `RuntimeModule`**（只覆盖 `PRINCIPAL
 >   apps/api/test/live/runtime.live-check.ts
 > ```
 
+> **工作区包必须先构建**：live-check 脚本 import 的是**工作区包**（`@agentvisor/*`），
+> 而这些包的 `exports` 指向 `dist/index.js`——`dist/` 被 `.gitignore` 排除，
+> **全新 clone 的工作区里并不存在**。因此门禁脚本在跑 live-check **之前**先执行
+> `pnpm --filter "./packages/*" build`：不构建的话，L-18 用 ts-node 解析裸模块名
+> （`@agentvisor/logger`）会落到 `node_modules → exports → dist/index.js`，
+> 直接报 `MODULE_NOT_FOUND`。
+> （L-9 / L-15 / L-19 用 `tsx`，`tsx` 会读根 `tsconfig.json` 的 `paths`
+> 把 `@agentvisor/*` 映射到 `packages/*/src`，所以它们直接跑源码，不受影响。）
+
 > **已发现的真实缺陷**（本节第一次运行时即命中，现已修复）：
 > `PostgresTaskRepository.create` 的 `INSERT` 写了 **21** 列、传 **21** 个参数，
 > 却列了 **22** 个占位符（`$1 ~ $22`）——真实 PostgreSQL 直接拒绝

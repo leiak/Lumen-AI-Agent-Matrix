@@ -69,10 +69,30 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
     docker run -d --name "$PG" \
       -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=agentvisor \
       postgres:16-alpine >/dev/null
-    for i in $(seq 1 40); do
-      docker exec "$PG" pg_isready -U postgres >/dev/null 2>&1 && break
+    # 等待 PostgreSQL **真正就绪**（不能只看 pg_isready）
+    #
+    # 为什么不能只看 `pg_isready`：官方镜像在 initdb 阶段会起一个**临时服务器**，
+    # 它只监听 unix socket、随后就被关掉。那个窗口里 `pg_isready` 会返回成功，
+    # 紧接着 DDL 就撞上 "the database system is starting up" 而失败——
+    # 这正是 M0-7 / M0-8 偶发变红的原因（L-15 早就踩过同一个坑）。
+    #
+    # 判据与 apps/api/test/live/deployment-state.live-check.ts 保持一致：
+    #   ① 容器 PID 1 必须是 postgres（initdb 阶段 PID 1 是 bash）；
+    #   ② 目标库能真正执行一次查询（psql select 1），而不只是"端口通"。
+    PG_READY=0
+    for i in $(seq 1 60); do
+      if docker exec "$PG" sh -c 'test "$(cat /proc/1/comm)" = "postgres"' >/dev/null 2>&1 &&
+         docker exec "$PG" psql -U postgres -d agentvisor -tAc 'select 1' >/dev/null 2>&1; then
+        PG_READY=1
+        break
+      fi
       sleep 1
     done
+    if [ "$PG_READY" -ne 1 ]; then
+      echo ""
+      echo ">>> 错误：PostgreSQL 容器 $PG 未在 60 秒内就绪，下面的数据库门禁会失败"
+      docker logs "$PG" 2>&1 | tail -20 || true
+    fi
     run "M0-7  DDL 可执行（PostgreSQL 16）" bash -c "
       set -e
       docker exec -i $PG psql -U postgres -d agentvisor -v ON_ERROR_STOP=1 -f - \
@@ -101,6 +121,23 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
       docker exec -i $PG psql -U postgres -d agentvisor_migrated -t -c \
         \"SELECT count(*) FROM information_schema.tables WHERE table_schema='public'\"
     "
+    # ---------------------------------------------------------------------
+    # 先构建工作区包：live-check 脚本 import 的是**工作区包**（@agentvisor/*），
+    # 而这些包的 exports 指向 dist/index.js。
+    #
+    # 为什么必须在这里构建：
+    #   - 全新 clone / CI 的工作区里 packages/*/dist **并不存在**（dist 被
+    #     .gitignore 排除），L-18 用 ts-node 解析裸模块名（@agentvisor/logger），
+    #     只能落到 node_modules → exports → dist/index.js → MODULE_NOT_FOUND；
+    #   - L-9 / L-15 / L-19 用 tsx，tsx 会读根 tsconfig.json 的 paths
+    #     （@agentvisor/* → packages/*/src），因此它们能直接跑源码，不受影响。
+    # 构建之后 L-18 验的是**真正会被部署的那份编译产物**，
+    # "运行期真实依赖联调"名副其实。
+    if command -v pnpm >/dev/null 2>&1; then
+      echo ""
+      echo ">>> 构建工作区包（live-check 需要 packages/*/dist）"
+      pnpm --filter "./packages/*" build
+    fi
     # L-9：部署期望态迁移的**真实库**联调（脚本自起容器，不复用 $PG）
     if command -v pnpm >/dev/null 2>&1; then
       run "L-9  部署期望态真实库联调（TC-DEP-STATE-LIVE-1~9）" \

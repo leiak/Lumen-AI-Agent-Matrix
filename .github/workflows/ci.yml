@@ -133,7 +133,11 @@ jobs:
       - name: 依赖审计（0 个 high/critical）
         run: |
           pnpm install --frozen-lockfile
-          pnpm audit --audit-level=high
+          # 审计端点只存在于**官方 npm registry**；仓库 .npmrc 里的镜像源
+          # （npmmirror）没有该端点，直接审计会得到
+          # ERR_PNPM_AUDIT_ENDPOINT_NOT_EXISTS —— 那是"审计没跑成"，
+          # 不是"没有漏洞"，绝不能当成通过。
+          npm_config_registry=https://registry.npmjs.org pnpm audit --audit-level=high
 
       - name: 密钥泄漏扫描（含 git 历史）
         uses: gitleaks/gitleaks-action@v2

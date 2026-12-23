@@ -86,6 +86,12 @@ flowchart TD
 | 许可证合规       | `license-checker`                             | 全部为允许清单内的许可证      |
 | 依赖锁一致性     | `pnpm-lock.yaml` 校验                         | 与 `package.json` 一致        |
 
+> **审计端点只存在于官方 npm registry**：仓库 `.npmrc` 指定的镜像源（npmmirror）
+> 没有 `/-/npm/v1/security/audits` 端点，直接跑 `pnpm audit` 会得到
+> `ERR_PNPM_AUDIT_ENDPOINT_NOT_EXISTS`——那是"审计没跑成"，**不是**"没有漏洞"。
+> 因此 CI 的审计步骤必须显式指定 `npm_config_registry=https://registry.npmjs.org`，
+> 否则这一门禁只是**假绿**。
+>
 > **规则 CI-04**：漏洞豁免必须写进 `docs/security/threat-model.md` 的残余风险表，注明 CVE、受影响范围、缓解措施与复查日期。**禁止**在流水线配置里静默豁免。
 >
 > **规则 CI-05**：Gitleaks 扫描范围**必须包含 git 历史**（`--log-opts`），而不只是工作区——密钥泄漏常常发生在已合并的提交里。
