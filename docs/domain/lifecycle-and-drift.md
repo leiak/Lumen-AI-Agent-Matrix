@@ -10,7 +10,7 @@
 - [健康与心跳契约](../contracts/health-heartbeat.md) —— 证据模型与 Health Evaluator
 - [版本兼容](../contracts/version-compat.md) —— `schema_version`、SemVer、弃用窗口
 - [Agent Manifest 契约](../contracts/agent-manifest.md) —— Manifest 字段语义与校验规则
-- [编排契约](../contracts/orchestration.md) —— DSL 校验规则 O-01 ~ O-06
+- [编排契约](../contracts/orchestration.md) —— DSL 校验规则 O-01 ~ O-07
 - [数据保留与脱敏](../security/data-retention-and-masking.md) —— 保留期矩阵 D1 ~ D14
 - [告警规则](../platform/alert-rules.md) —— 漂移的告警联动
 - [审计事件](../platform/audit-events.md) —— 生命周期动作的审计留痕

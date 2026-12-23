@@ -74,9 +74,9 @@ codes:
     retryable: false
     fatal: false
     details:
-      fields: [field, reason]
+      fields: [field, reason, supported]
       required: [field]
-    description: "请求参数不合法。details.field 指出具体字段，details.reason 说明原因。"
+    description: "请求参数不合法。details.field 指出具体字段，details.reason 说明原因；details.supported 在该字段取值受枚举约束时给出当前支持的取值列表。"
 
   - code: 10002
     http: 400

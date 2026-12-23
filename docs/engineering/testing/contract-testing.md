@@ -96,7 +96,7 @@ AgentVisor 契约一致性校验
 | 错误码语义与处置建议                           | `error-codes.md`                                    | 引用格式检查（§4.1）+ 人工评审                 | P1 阻塞发布     |
 | 统一响应包络（6 字段恒定）                     | `response-envelope.schema.json`                     | 内嵌 `Envelope` / `ErrorEnvelope` + 运行时断言 | **P0** 阻塞合并 |
 | Manifest 结构 + 跨字段平台规则（R-01 ~ R-12）  | `agent-manifest.schema.json`                        | V6 正例语料（7 份）+ V7 双向绑定 + V4 码合法性 | **P0** 阻塞合并 |
-| 编排 DSL 结构 + 图规则 O-01 ~ O-06             | `orchestration.schema.json` + `orchestration.md` §5 | JSON Schema 校验 + V5 镜像零漂移 + 保存前校验  | **P0** 阻塞合并 |
+| 编排 DSL 结构 + 图规则 O-01 ~ O-07             | `orchestration.schema.json` + `orchestration.md` §5 | JSON Schema 校验 + V5 镜像零漂移 + 保存前校验  | **P0** 阻塞合并 |
 | 认证主体矩阵（5 类主体）                       | `auth-security.md` §1.2                             | 运行时 401 断言 + V8                           | **P0** 阻塞合并 |
 | 权限矩阵（65 行）                              | `roles-permissions.md` §3                           | V8 行数与集合一致 + 逐行断言                   | **P0** 阻塞合并 |
 | 端点清单与横切语义                             | `api-index.md` §4 / §5 / §6                         | V8 + AI-C4 ~ AI-C9 断言                        | **P0** 阻塞合并 |
@@ -1879,11 +1879,11 @@ M3 的第二个垂直切片是**告警管理**：告警规则 CRUD + 告警实�
 | 编号              | 场景               | 前置                          | 步骤                                                                                                | 断言（具体到字段与码值）                                                                                                                                                                                                  | 层级 |
 | ----------------- | ------------------ | ----------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | `TC-DOC-LINK-1`   | 相对链接解析       | `docs/**/*.md` 已存在         | 运行 §12 脚本的 ①，扫描所有 `.md` 中的 `](target)` 形式的链接                                       | 断链数 == **0**；本文件引入的 **78** 条相对链接（指向 **32** 个不同目标）全部指向存在的目标（逐条核验）                                                                                                                   | L1   |
-| `TC-DOC-ADR-1`    | ADR 编号连续       | `docs/adr/`                   | 运行 §12 脚本的 ②，列出 `^\d{4}-` 开头的文件并取前 4 位                                             | ADR 文件数 == **16**，编号区间 **0001 ~ 0016**，**连续 == True**，`docs/adr/README.md` 存在 == True                                                                                                                       | L1   |
+| `TC-DOC-ADR-1`    | ADR 编号连续       | `docs/adr/`                   | 运行 §12 脚本的 ②，列出 `^\d{4}-` 开头的文件并取前 4 位                                             | ADR 文件数 == **18**，编号区间 **0001 ~ 0018**，**连续 == True**，`docs/adr/README.md` 存在 == True                                                                                                                       | L1   |
 | `TC-DOC-LEGACY-1` | 旧路径字面量清零   | `docs/contracts/api-index.md` | 运行 §12 脚本的 ③：从 `api-index.md` §10 / §10.2 提取旧路径，对 `docs/` 下所有 `.md` 做**边界匹配** | 旧路径 == **29** 条（本脚本从 `api-index.md` §10.2 独立提取；**权威门禁** `docs/contracts/_check_legacy_paths.py` 固定 **26** 条并同样要求命中 == **0**），命中数 == **0**；`api-index.md` 自身必须排除，`_archive/` 排除 | L1   |
 | `TC-DOC-LEDGER-1` | 冲突台账无悬空引用 | `docs/conflict-ledger.md`     | 运行 §12 脚本的 ④：取首列以 `C-` 开头的行，解析编号与落点列中的文件路径                             | 台账行数 == **109**（编号范围 `C-01 ~ C-115`，**允许缺号不允许重复**）；编号重复 == False；落点文件缺失数 == **0**                                                                                                        | L1   |
 
-实测：①全仓断链 **0**；②ADR **16** 个 / **0001 ~ 0016** / 连续 = True；③旧路径 **29** 条 / 命中 **0**；④台账 **107** 行 / 无重复 / 缺失 **0**。
+实测：①全仓断链 **0**；②ADR **18** 个 / **0001 ~ 0018** / 连续 = True；③旧路径 **29** 条 / 命中 **0**；④台账 **107** 行 / 无重复 / 缺失 **0**。
 
 四个检查合并为一个可执行脚本（仓库根目录执行）：
 
@@ -2287,7 +2287,7 @@ flowchart LR
 - [API 索引](../../contracts/api-index.md) —— 端点清单、5 类认证主体、幂等、分页、限流
 - [统一响应包络](../../contracts/response-envelope.md) · [响应包络 Schema](../../contracts/response-envelope.schema.json) —— 恒定 6 字段与失败形态
 - [Manifest 契约](../../contracts/agent-manifest.md) · [Manifest Schema](../../contracts/agent-manifest.schema.json) · [样例语料](../../contracts/samples/README.md) —— 字段语义、R-01 ~ R-12、正反例语料
-- [编排 DSL 契约](../../contracts/orchestration.md) · [编排 Schema](../../contracts/orchestration.schema.json) —— O-01 ~ O-06 图规则与结构真源
+- [编排 DSL 契约](../../contracts/orchestration.md) · [编排 Schema](../../contracts/orchestration.schema.json) —— O-01 ~ O-07 图规则与结构真源
 - [流式与异步](../../contracts/stream-async.md) —— SSE 事件序列、`seq` 规则、任务状态机、结果外置
 - [Adapter 接入契约](../../contracts/adapter-contract.md) —— 双 `contract_mode` 行为差异与错误翻译表
 - [角色与权限](../../security/roles-permissions.md) —— 65 行权限矩阵与 RBAC 求值算法

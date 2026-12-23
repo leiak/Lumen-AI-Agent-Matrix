@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-生成 api-index.md §4 的 61 行 operation 总表，并原地替换文档中的
+生成 api-index.md §4 的 65 行 operation 总表，并原地替换文档中的
 <!-- TABLE:OPERATIONS --> 标记。
 
 真源：
@@ -119,16 +119,30 @@ def dims_of(op):
     return [d for d in DIM_ORDER if d in dims]
 
 
+def find_header_line(lines):
+    """定位 §4 操作总表的表头行下标；找不到返回 None。
+
+    按**单元格内容**判定（首格为 `#`、次格为 `operationId`），不按整行字面量。
+    """
+    for i, line in enumerate(lines):
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 8 and cells[0] == "#" and cells[1] == "operationId":
+            return i
+    return None
+
+
 def main():
     spec = load_yaml(OPENAPI)
     ops = collect_operations(spec)
     roles = parse_roles()
 
     problems = []
-    if len(ops) != 62:
-        problems.append("OpenAPI operation 数 = %d，期望 62" % len(ops))
-    if len(roles) != 62:
-        problems.append("roles-permissions 矩阵行数 = %d，期望 62" % len(roles))
+    if len(ops) != 65:
+        problems.append("OpenAPI operation 数 = %d，期望 65" % len(ops))
+    if len(roles) != 65:
+        problems.append("roles-permissions 矩阵行数 = %d，期望 65" % len(roles))
 
     openapi_ids = [o["operationId"] for o in ops]
     role_ids = sorted(roles, key=lambda k: roles[k]["num"])
@@ -142,8 +156,8 @@ def main():
 
     # 分页端点集合（用于交叉校验）
     paged = [o["operationId"] for o in ops if "page" in o["params"] and "pageSize" in o["params"]]
-    if len(paged) != 12:
-        problems.append("分页 operation 数 = %d，期望 12：%s" % (len(paged), paged))
+    if len(paged) != 13:
+        problems.append("分页 operation 数 = %d，期望 13：%s" % (len(paged), paged))
 
     rows = []
     for o in ops:
@@ -170,22 +184,23 @@ def main():
     with io.open(TARGET, encoding="utf-8") as fh:
         doc = fh.read()
     marker = "<!-- TABLE:OPERATIONS -->"
-    header = "| # | operationId | METHOD + 路径 | 认证主体 | 权限点 | 幂等 | 分页 | 限流维度 |"
     if marker in doc:
         doc = doc.replace(marker, table.rstrip("\n"))
-    elif header in doc:
-        # 幂等重跑：替换既有表格（表头行 + 紧随其后的所有数据行）
+    else:
+        # 幂等重跑：替换既有表格（表头行 + 紧随其后的所有数据行）。
+        # 表头**不能**按整行字面匹配——prettier 会重排列宽，改动任何一列的宽度都会让
+        # 字面匹配失效（此前正是因此报"未找到表格占位符"）。改为按**单元格内容**定位。
         lines = doc.split("\n")
-        start = lines.index(header)
+        start = find_header_line(lines)
+        if start is None:
+            sys.stderr.write("未找到表格标记或表头：%s\n" % marker)
+            return 2
         end = start + 1
         while end < len(lines) and lines[end].startswith("|") and lines[end].rstrip().endswith("|"):
             end += 1
         new_table = table.rstrip("\n").split("\n")
         lines[start:end] = new_table
         doc = "\n".join(lines)
-    else:
-        sys.stderr.write("未找到表格标记或表头：%s\n" % marker)
-        return 2
     with io.open(TARGET, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(doc)
 

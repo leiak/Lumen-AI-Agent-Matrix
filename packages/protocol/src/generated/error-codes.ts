@@ -95,7 +95,7 @@ export interface ErrorCodeMeta {
 /** 码值 → 元数据（含 HTTP 映射）。 */
 export const ERROR_CODE_META: Readonly<Record<number, ErrorCodeMeta>> = {
   0: { code: 0, http: 200, nameEn: "success", nameZh: "成功", category: "success", retryable: false, fatal: false, description: "请求成功。data 承载业务结果。" },
-  10001: { code: 10001, http: 400, nameEn: "invalid parameter", nameZh: "参数校验失败", category: "common", retryable: false, fatal: false, description: "请求参数不合法。details.field 指出具体字段，details.reason 说明原因。", detailsFields: ["field", "reason"] },
+  10001: { code: 10001, http: 400, nameEn: "invalid parameter", nameZh: "参数校验失败", category: "common", retryable: false, fatal: false, description: "请求参数不合法。details.field 指出具体字段，details.reason 说明原因；details.supported 在该字段取值受枚举约束时给出当前支持的取值列表。", detailsFields: ["field", "reason", "supported"] },
   10002: { code: 10002, http: 400, nameEn: "invalid json body", nameZh: "JSON 解析失败", category: "common", retryable: false, fatal: false, description: "请求体不是合法 JSON，或不符合目标 schema。" },
   10003: { code: 10003, http: 415, nameEn: "unsupported content type", nameZh: "不支持的内容类型", category: "common", retryable: false, fatal: false, description: "Content-Type 不受支持。平台只接受 application/json（流式接口除外）。" },
   10004: { code: 10004, http: 404, nameEn: "resource not found", nameZh: "资源不存在", category: "common", retryable: false, fatal: false, description: "通用资源不存在。语义更明确的资源请使用各自的专属码（如 20013）。" },

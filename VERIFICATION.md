@@ -2103,6 +2103,7 @@ AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
 | **L-20** | **托管式出向凭证**（`schema_version=1.1` 的精确 `secret_ref` 匹配）**尚未接入密钥服务** | 解析器对托管式凭证只存了 `secret_ref`、**没有密文**（密钥服务未接入），解析结果为空 ⇒ 调用返回 `20003 CREDENTIAL_INVALID`（HTTP 401）。承载式（1.0，取该智能体名下最新一条 active 出向凭证）**可用**，已由 `DF-8 ~ DF-11` 在真栈上验证 | 1.1 版本的 Manifest 目前**调不通**；演示与联调一律用 1.0 承载式 | 接入密钥服务后，由 `secret_ref` 解析出密文，再补托管式的真栈联调用例 |
 
 | **L-21** | ~~容量门禁（L-16）**因 M2 的 S3 必填配置而跑不起来**，且在默认门禁里**静默**~~ —— **已解除**（2026-12-19） | M2 把 `S3TaskResultStore` 挂进 DI 图，`resolveS3Config` 在构造期就要求 `S3_ACCESS_KEY_ID`；`capacity.live-check.ts` 起 API 子进程时没给 ⇒ 子进程启动即退出。L-16 由 `AGENTVISOR_RUN_CAPACITY=1` 单独打开，默认门禁**不含**它，所以失败是静默的 | 已无影响：容量脚本补上 S3 变量后 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**（见 §21.5）；新增的实测数据已回填 [里程碑 §2.5](./docs/roadmap/milestones.md) | 已解除 |
+| **L-22** | 告警**评估引擎**未实现——平台**不产生**任何告警实例 | [ADR-0018](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) 只裁决了"引擎怎么取数、怎么评估"（台账 [C-118](docs/conflict-ledger.md)），**引擎本体**（`apps/worker-alert`）仍是 M3 的实现工作项；本轮落的只是它的**契约**（`alert-rules.md` §12 与 R-43 ~ R-48、`alert_rules` 的两列去抖计数） | 控制台的告警列表在引擎落地前**必然为空**——`alerts` 表只可能来自人工写入或数据导入。**不得**为了让界面"好看"而伪造实例（OI-06 的保守默认继续生效） | `apps/worker-alert` 按 ADR-0018 落地，并跑通"写入指标 → 等待评估周期 → 断言 `alerts` 出现实例"的闭环 |
 
 > **规则 VR-01**：本文件**只记录实际执行过的验证**。任何未执行的项一律进入 §19 限制表，**不允许**出现在 §0 结论摘要的 PASS 列中。
 
@@ -3204,14 +3205,82 @@ bash tools/contract-check/run_all_gates.sh      # 32 项全 PASS
 
 ---
 
-## 29. 相关文档
+## 29. V-29 OI-05 / OI-06 / OI-07 的裁决与契约对齐（纯文档轮）
+
+### 29.1 这一轮做完了什么
+
+本轮**只动文档，不动一行运行时代码**——但不是"补说明"，而是按 [ADR-0002](docs/adr/0002-contract-freeze-and-single-source-of-truth.md) 的四步流程（ADR → 冲突编号 → 契约产物 → 校验脚本）把三条未决问题**裁决**掉，并让契约产物真的变。
+
+| 未决问题                                                 | 裁决                                                     | 台账落点                         | 关键契约产物                                                                                                    |
+| -------------------------------------------------------- | -------------------------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [OI-05](docs/open-issues.md) 编排 DSL 版本演进           | **ADR-0017**：DSL 版本即 workflow 版本，一个版本一份实现 | [C-116](docs/conflict-ledger.md) | `orchestration.schema.json` 的 **O-07**；`orchestration.md` §5.7 / §6；`version-compat.md` §12（VC-01 ~ VC-08） |
+| [OI-06](docs/open-issues.md) 告警引擎与指标数据源        | **ADR-0018**：走平台查询路径 + 独立进程评估              | [C-118](docs/conflict-ledger.md) | `alert-rules.md` §12 与 **R-43 ~ R-48**；`database-ddl.sql` 的 `strike_count` / `recovery_count`                |
+| [OI-07](docs/open-issues.md)「排除调试调用」的服务端语义 | 服务端新增可重复参数 `exclude_call_kind`                 | [C-117](docs/conflict-ledger.md) | `openapi.yaml` 的 `listCalls`；`console-views.md` 的 CV-19 / CV-19a                                             |
+
+核对过程中另发现两条**契约缺口**，一并补齐：
+
+| 编号                             | 冲突                                                                                            | 裁决                                                                                                               |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [C-119](docs/conflict-ledger.md) | DDL 的 `orchestrations.environment_id` 是 `NOT NULL`，而 `OrchestrationUpsert` **没有**这个字段 | 补**必填** `environment_id` 到 `OrchestrationUpsert` 与 `Orchestration.required`，DDL 不动（跨项目引用 → `10001`） |
+| [C-120](docs/conflict-ledger.md) | `validateOrchestration` **没有** requestBody，而 `orchestration.md` §8.1 提到可选草稿           | 给该端点补**可选** requestBody（`{dsl}`，`additionalProperties: false`），草稿走与保存**同一条**校验管线           |
+
+### 29.2 契约产物的变更清单
+
+| 文件                                       | 变更                                                                                                                                                    |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/contracts/openapi.yaml`              | `listCalls` 新增可重复参数 `exclude_call_kind`；`Orchestration` / `OrchestrationUpsert` 补 `environment_id`；`validateOrchestration` 补可选 requestBody |
+| `docs/contracts/orchestration.schema.json` | `x-platform-rules` 新增 **O-07**（`error_code: 10001`）                                                                                                 |
+| `docs/contracts/orchestration.md`          | §5 扩为 O-01 ~ O-07；新增 §5.7；§6 映射表补 `schema_version` → workflow type 行                                                                         |
+| `docs/contracts/version-compat.md`         | §1 由"三套版本号"扩为**四套**（补编排 DSL 规范版本一行 + 第四条禁令）；新增 §12「编排 DSL 的版本兼容」（**VC-01 ~ VC-08**）                             |
+| `docs/contracts/error-codes.yaml` / `.md`  | `10001` 的 `details.fields` 扩为 `[field, reason, supported]`（ADR-0017 需要 `details.supported`）                                                      |
+| `docs/platform/alert-rules.md`             | §2 补 `strike_count` / `recovery_count` 两列与**归零时机**表；新增 §12「引擎的运行形态」（**R-43 ~ R-48**）                                             |
+| `docs/platform/console-views.md`           | CV-19 / CV-19a 改写为**服务端排除**口径，并修正过时的 operationId `listProjectCalls` → `listCalls`                                                      |
+| `docs/data/database-ddl.sql`               | `alert_rules` 新增 `strike_count` / `recovery_count` 两列（`INT NOT NULL DEFAULT 0`）                                                                   |
+| `docs/data/migrations/0001_baseline.sql`   | 按 **N-42 的基线再生成窗口**整体重新生成 DDL 块（`python tools/contract-check/regen_baseline_ddl.py`）                                                  |
+| `docs/conflict-ledger.md`                  | §4 新增 **C-116 ~ C-120** 五条；计数 109 → **114**                                                                                                      |
+| `docs/open-issues.md`                      | OI-05 / OI-06 / OI-07 标记**已裁决**并补「裁决 / 落地位置」两行（条目一律**保留**以留痕，见 OQ-07 / OQ-10）                                             |
+
+### 29.3 顺带修掉的三处缺陷
+
+1. **ADR-0017 的「相关」一行断链**：原文把 ADR-0009 写成了 `./0009-multi-tenant-rls-and-rls.md`，真实文件名是 `0009-multi-tenant-rls-isolation.md`——L1 链接门禁会红。已修正，并在 ADR 末尾按红线要求补了**修订记录**（不得静默修改）。
+2. **ADR-0018 与 N-42 / NM-3 冲突**：原文要求"新增 `0002_*.sql`、**不改** `0001_baseline.sql`"，但 NM-3 要求基线 DDL 块与 `database-ddl.sql` **逐字节一致**——新增增量迁移会让门禁直接变红。已按 **N-42 的基线再生成窗口**改为"改真源 → 重新生成基线"，并补修订记录。
+3. **`_gen_api_index_table.py` 已失效**：它的期望值停在 62 / 62 / 12（实际 65 / 65 / 13），且**表头按整行字面匹配**——prettier 重排列宽后必然报"未找到表格占位符"。已改为按**单元格内容**定位表头，并把期望值更新到实际值。
+
+### 29.4 这一轮**没有**做的事
+
+- **没有实现任何运行时代码**：`apps/orchestrator-service`、`apps/worker-alert`、`packages/db` 均未开工——本轮的产出是**它们开工前必须满足的契约**（L-3 / L-22 仍然成立）。
+- **没有解除任何限制项**：§19 的 L-3（编排翻译层未实现）与 **L-22**（告警引擎未实现，平台不产生告警实例）**都还在**。裁决解除的是**文档层面的阻塞**，不是实现层面的工作项。
+
+### 29.5 门禁与统计
+
+- 契约门禁：**32 项全 PASS**（16 契约 + 7 Docker + 9 Node 侧），0 项 FAIL。
+- 台账：`C-01 ~ C-120` 共 **114** 条，编号连续、无重复、无悬空引用。
+- 未决台账：**7** 条登记条目**全部已裁决**（条目保留以留痕），当前**没有未裁决条目**。
+- ADR：**18** 篇，编号 `0001 ~ 0018` 连续，状态合法；新增 **ADR-0017** / **ADR-0018**（各带**修订记录**）。
+
+### 29.6 复现
+
+```bash
+python tools/contract-check/regen_baseline_ddl.py --check  # 基线 DDL 块 ↔ 真源逐字节一致
+python docs/contracts/_gen_api_index_table.py             # openapi == roles-permissions == api-index
+python docs/_lint_docs.py                                 # L0 ~ L6
+python tools/contract-check/check_ledger_entry.py         # 台账完整性
+python tools/contract-check/check_open_issues.py          # 未决台账状态
+bash tools/contract-check/run_all_gates.sh                # 32 项全 PASS
+```
+
+---
+
+## 30. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 109 条冲突与唯一落点
-- [未决问题台账](docs/open-issues.md) —— 7 条登记（4 条已裁决、3 条未裁决）
+- [冲突裁决台账](docs/conflict-ledger.md) —— 114 条冲突与唯一落点
+- [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
+- [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
+- [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）
 - [版本化迁移链与 Runner（ADR-0016）](docs/adr/0016-versioned-migration-chain-and-runner.md) —— 迁移链、记账表与 runner 的决策
 - [Monorepo 与工具链（ADR-0012）](docs/adr/0012-monorepo-and-toolchain.md) —— 工作区结构与分层依赖
 - [ADR-0015 旧设计文档的单一副本与完整性基线](docs/adr/0015-single-copy-archived-originals.md) —— OI-04 的裁决落点

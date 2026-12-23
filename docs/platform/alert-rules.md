@@ -7,7 +7,8 @@
 ## 相关
 
 - [术语表与命名约定](../glossary.md) —— `alr_` / `alt_` 前缀、平台能力名清单
-- [冲突裁决台账](../conflict-ledger.md) —— C-24（补齐 `alerts` 表）/ C-29（`expr` 平台预置）/ C-30（指标租户隔离）
+- [冲突裁决台账](../conflict-ledger.md) —— C-24（补齐 `alerts` 表）/ C-29（`expr` 平台预置）/ C-30（指标租户隔离）/ C-118（引擎的评估循环与指标数据源）
+- [ADR-0018 告警引擎的评估循环与指标数据源](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— §12 的决策来源
 - [数据库 DDL](../data/database-ddl.sql) —— `alert_rules` / `alerts` 表结构、索引与平台默认规则种子
 - [平台 API 契约](../contracts/openapi.yaml) —— `AlertRule` / `Alert` / `AlertRuleUpsert` 与告警路径
 - [观测性规范](./observability.md) —— 平台指标目录与 `debug` 调用的 SLA 排除口径
@@ -33,28 +34,42 @@
 
 ## 2. `alert_rules` 字段规范
 
-| 字段                        | 类型        | 约束                                              | 说明                                       |
-| --------------------------- | ----------- | ------------------------------------------------- | ------------------------------------------ |
-| `id`                        | TEXT        | PK，`^alr_[0-9A-HJKMNP-TV-Z]{26}$`                | 规则 ID                                    |
-| `tenant_id`                 | TEXT        | NOT NULL                                          | 租户边界                                   |
-| `project_id`                | TEXT        | NOT NULL，FK → `projects(id)` `ON DELETE CASCADE` | 规则归属项目；项目删除时规则一并删除       |
-| `name`                      | TEXT        | NOT NULL                                          | 规则名（项目内可读）                       |
-| `target_type`               | TEXT        | NOT NULL，CHECK ∈ `{agent, deployment, project}`  | 监控对象类型                               |
-| `target_id`                 | TEXT        | 可空                                              | 对象 ID；`target_type='project'` 时为 NULL |
-| `metric`                    | TEXT        | NOT NULL，CHECK ∈ 7 个平台能力名                  | 平台能力名，见 §4                          |
-| `operator`                  | TEXT        | NOT NULL，CHECK ∈ `{gt, gte, lt, lte, eq}`        | 比较符                                     |
-| `threshold`                 | NUMERIC     | NOT NULL                                          | 阈值                                       |
-| `window_sec`                | INT         | NOT NULL，`> 0`                                   | 评估窗口（秒）                             |
-| `severity`                  | TEXT        | NOT NULL，CHECK ∈ `{info, warning, critical}`     | 严重级别                                   |
-| `channels`                  | JSONB       | NOT NULL DEFAULT `[]`                             | 通知渠道数组                               |
-| `expr`                      | TEXT        | 可空                                              | **平台预置**的 PromQL 语义，用户不可自定义 |
-| `enabled`                   | BOOLEAN     | NOT NULL DEFAULT `true`                           | 是否启用                                   |
-| `created_by`                | TEXT        | NOT NULL                                          | 创建者（OIDC `sub` / `system`）            |
-| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL                                          | 时间戳                                     |
+| 字段                        | 类型        | 约束                                              | 说明                                         |
+| --------------------------- | ----------- | ------------------------------------------------- | -------------------------------------------- |
+| `id`                        | TEXT        | PK，`^alr_[0-9A-HJKMNP-TV-Z]{26}$`                | 规则 ID                                      |
+| `tenant_id`                 | TEXT        | NOT NULL                                          | 租户边界                                     |
+| `project_id`                | TEXT        | NOT NULL，FK → `projects(id)` `ON DELETE CASCADE` | 规则归属项目；项目删除时规则一并删除         |
+| `name`                      | TEXT        | NOT NULL                                          | 规则名（项目内可读）                         |
+| `target_type`               | TEXT        | NOT NULL，CHECK ∈ `{agent, deployment, project}`  | 监控对象类型                                 |
+| `target_id`                 | TEXT        | 可空                                              | 对象 ID；`target_type='project'` 时为 NULL   |
+| `metric`                    | TEXT        | NOT NULL，CHECK ∈ 7 个平台能力名                  | 平台能力名，见 §4                            |
+| `operator`                  | TEXT        | NOT NULL，CHECK ∈ `{gt, gte, lt, lte, eq}`        | 比较符                                       |
+| `threshold`                 | NUMERIC     | NOT NULL                                          | 阈值                                         |
+| `window_sec`                | INT         | NOT NULL，`> 0`                                   | 评估窗口（秒）                               |
+| `severity`                  | TEXT        | NOT NULL，CHECK ∈ `{info, warning, critical}`     | 严重级别                                     |
+| `channels`                  | JSONB       | NOT NULL DEFAULT `[]`                             | 通知渠道数组                                 |
+| `expr`                      | TEXT        | 可空                                              | **平台预置**的 PromQL 语义，用户不可自定义   |
+| `enabled`                   | BOOLEAN     | NOT NULL DEFAULT `true`                           | 是否启用                                     |
+| `strike_count`              | INT         | NOT NULL DEFAULT `0`                              | 连续**满足**条件的次数（触发去抖 N=2，§6）   |
+| `recovery_count`            | INT         | NOT NULL DEFAULT `0`                              | 连续**不满足**条件的次数（恢复去抖 M=3，§6） |
+| `created_by`                | TEXT        | NOT NULL                                          | 创建者（OIDC `sub` / `system`）              |
+| `created_at` / `updated_at` | TIMESTAMPTZ | NOT NULL                                          | 时间戳                                       |
 
 索引：`idx_alert_rules_project`（`tenant_id, project_id`）、`idx_alert_rules_target`（`tenant_id, target_type, target_id`）。
 
 **规则 R-03**：`created_by` 是审计字段，**NOT NULL 且不允许为空**——旧 seed 缺失该列导致冒烟测试中断，是已修复的缺陷（C-63）。
+
+**去抖计数的落点与归零时机（ADR-0018 决策 8 / C-118）**：两个计数挂在**规则**一侧，
+与规则**同事务**更新——它们描述的是"这条规则最近连续满足/不满足了几次"，
+而 `alerts` 表描述的是"这一次异常"，两者**不是同一件事**。归零时机逐条写死：
+
+| 本轮判定           | 计数变化                  | 实例变化                   |
+| ------------------ | ------------------------- | -------------------------- |
+| 满足，达 N         | `strike_count` **归零**   | **创建** `firing` 实例     |
+| 满足，未达 N       | `strike_count` **+1**     | 不创建（R-15 静默期）      |
+| 不满足，未达 M     | `recovery_count` **+1**   | 保持 `firing`（R-16）      |
+| 不满足，达 M       | `recovery_count` **归零** | 实例转 `resolved`（R-17）  |
+| 已 `firing` 又满足 | 按前两行处理              | **更新**原实例，**不新建** |
 
 ### 2.1 `target_type` 与 `target_id`
 
@@ -311,7 +326,55 @@ stateDiagram-v2
 
 ---
 
-## 12. 落地检查清单
+---
+
+## 12. 引擎的运行形态
+
+> 本节回答"**谁来跑评估循环**、**跑到什么程度算数**"。
+> 规则语义在 §1 ~ §7，执行形态由 [ADR-0018](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md)
+> 裁决（台账落点 [C-118](../conflict-ledger.md)）。
+
+| 项           | 取值 / 语义                                                                                                       |
+| ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| 承载进程     | **独立进程 `apps/worker-alert`**——**不是** API 进程内的定时器                                                     |
+| 评估周期     | 60 秒（`ALERT_EVALUATION_INTERVAL_SEC`，默认 60）                                                                 |
+| 租户枚举     | 跨租户**只读**事务枚举 `tenants`，再**逐租户**开独立事务评估                                                      |
+| 单租户失败   | **隔离**——一个租户失败不影响其它租户，该租户本轮整体跳过                                                          |
+| 查询数据源   | **平台指标查询路径**（与对外指标查询同一条代码路径），引擎**不持有** Prometheus 地址                              |
+| 查询形状     | **瞬时标量**（`queryInstant`）——告警要的是能力级**聚合值**，不是原始序列                                          |
+| 变量注入     | 值只来自**平台生成的 ID**；注入前校验前缀与字符集；**禁止**把用户输入拼进 PromQL                                  |
+| 去抖计数落点 | `alert_rules.strike_count` / `alert_rules.recovery_count`，与规则**同事务**更新                                   |
+| 通知幂等键   | `(alert_id, 状态迁移)`                                                                                            |
+| 事件 / 审计  | 状态迁移写 `audit_events`；`alert.triggered` / `alert.resolved` 写 `event_outbox`（引擎**不直发** broker，ES-74） |
+
+**规则 R-43**（独立进程）：评估循环**必须**跑在独立进程 `apps/worker-alert`。
+**禁止**放在 API 进程里用定时器驱动——副本数随扩缩容漂移会让**同一条规则被并发评估**，
+去抖计数（`strike_count` / `recovery_count`）在并发写下会被写坏，去抖语义随之失效。
+
+**规则 R-44**（跨租户枚举）：`tenants` 表**不在 RLS 覆盖内**，因此跨租户事务**只做只读枚举**；
+枚举出租户后，**每个租户**在**独立的带租户上下文事务**中评估。
+应用连接角色必须 `NOSUPERUSER` + `NOBYPASSRLS`（ES-63）。
+
+**规则 R-45**（单租户失败隔离）：某个租户的评估**整体失败**时，**不得**影响其它租户；
+失败租户本轮**不产生任何状态变更**（不创建、不恢复、不加计数），并在日志中记明租户与原因。
+
+**规则 R-46**（查询失败 ≠ 条件不满足）：指标查询**抛错**（语法错 / 后端不可用）时，
+本轮**不创建**告警、**不修改**既有实例、**不加**任何计数。
+**绝不可**把"查不到"解释成"条件不满足"——否则 M=3 的恢复判定会把全平台 firing 实例误判为 resolved。
+查询**成功但无结果**（`null`，含分母为 0）按 §11 R-40 当 `0` 处理。
+
+**规则 R-47**（变量注入安全）：注入 PromQL 的变量值**只能**来自平台生成的 ID。
+`$agent_id` 的取值形如 `agt_a|agt_b` 的**正则 alternation**，注入前必须校验**前缀**与**字符集**，
+校验不通过则**本轮评估失败**（按 R-45 隔离）。
+alternation 过长时**分批查询**，**不得**截断——截断会让规则少算一部分目标，
+在阈值附近产生误判。
+
+**规则 R-48**（ack 归 API）：**引擎绝不 ack**——`ack` 只由 API 侧的 ack 端点产生。
+引擎也**不得**清除他人写入的 `ack_by` / `ack_at`（唯一例外是 R-18 的 `acked → firing` 回退）。
+
+---
+
+## 13. 落地检查清单
 
 - [ ] 规则 ID 用 `alr_`，实例 ID 用 `alt_`，两表两前缀不混用。
 - [ ] `expr` 由平台按 `metric` 预置并展开窗口占位；API 不接受用户传入 `expr`。

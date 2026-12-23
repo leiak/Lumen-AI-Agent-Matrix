@@ -1182,6 +1182,12 @@ components:
         title: 入口节点集合 = 入度为 0 的节点
         expression: entry_nodes = nodes with indegree == 0
         error_code: 20001
+      - id: O-07
+        title: 已保存的 DSL 不可修改
+        expression: saved_dsl == submitted_dsl
+        error_code: 10001
+        reason: DSL 版本即 workflow 版本（ADR-0017）：同一 workflow type 的判定逻辑必须与历史重放一致，因此已保存的 DSL 只能整体新建，不能就地修改。O-07
+          是操作层错误，与 O-01 ~ O-06 的 DSL 内容校验失败（20001）不同。
     # >>> END GENERATED: schemas <<<
     # ---------- 通用 ----------
     Envelope:
@@ -1922,7 +1928,7 @@ components:
     # ---------- 编排 ----------
     Orchestration:
       type: object
-      required: [id, name, version, status, dsl]
+      required: [id, environment_id, name, version, status, dsl]
       properties:
         id: { type: string }
         project_id: { type: string }
@@ -1935,9 +1941,10 @@ components:
         updated_at: { type: string, format: date-time }
     OrchestrationUpsert:
       type: object
-      required: [name, version, dsl]
+      required: [name, environment_id, version, dsl]
       properties:
         name: { type: string, pattern: '^[a-z][a-z0-9_-]{1,63}$' }
+        environment_id: { type: string, pattern: '^env_[0-9A-HJKMNP-TV-Z]{26}$' }
         version: { type: string }
         dsl:
           $ref: '#/components/schemas/OrchestrationDsl'
@@ -3707,6 +3714,12 @@ paths:
       summary: 调用记录列表
       description: |
         `invoker` 角色只能看到 `caller_id` 等于自身的记录（服务端强制过滤）。
+
+        `exclude_call_kind` 用于**排除**某些调用类型（可重复传参）。**缺省时不排除任何类型**——
+        该参数引入前后的服务端行为完全一致（向后兼容，不需要版本化）。与 `call_kind` 共存时两者取 **AND**；
+        若两者的取值集合**相交**，返回 `10001 INVALID_PARAM`
+        （`details.field='exclude_call_kind'`、`details.reason='conflicts_with_call_kind'`），
+        **不静默返回空集**。`total` 与**过滤后**的集合一致（C-117）。
       parameters:
         - name: agent_id
           in: query
@@ -3722,6 +3735,18 @@ paths:
         - name: call_kind
           in: query
           schema: { type: string, enum: [invoke, stream, async, debug, orchestration] }
+        - name: exclude_call_kind
+          in: query
+          description: |
+            排除的调用类型（可重复传参）。缺省时不排除任何类型。
+            与 `call_kind` 共存时两者取 AND；两者取值集合相交时返回
+            `10001 INVALID_PARAM`（`details.field='exclude_call_kind'`、
+            `details.reason='conflicts_with_call_kind'`）。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { type: string, enum: [invoke, stream, async, debug, orchestration] }
         - name: range_start
           in: query
           schema: { type: string, format: date-time }
@@ -4305,6 +4330,20 @@ paths:
       description: |
         校验图结构（无环、引用存在、节点类型合法、引用智能体已部署）。
         编排画布保存前必须通过此校验。
+
+        请求体**可选**携带待校验的 DSL 草稿：携带 `dsl` 时按**草稿**校验（**不落库**、不改编排），
+        缺省时校验**已保存**的编排。草稿走**与保存路径完全相同**的校验管线（O-01 ~ O-07），
+        不存在"草稿能过、保存不过"的双实现。校验**不产生任何副作用**（不写审计、不改状态）。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                dsl:
+                  $ref: '#/components/schemas/OrchestrationDsl'
       responses:
         "200":
           description: 校验完成

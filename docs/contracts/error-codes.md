@@ -168,17 +168,17 @@
 
 ### 5.1 通用（1xxxx）
 
-| 错误码                           | 含义                         | 可重试 | 调用方该怎么办                                           |
-| -------------------------------- | ---------------------------- | ------ | -------------------------------------------------------- |
-| `10001 INVALID_PARAM`            | 参数校验失败                 | 否     | 读 `details.field` / `details.reason` 修正请求，不要重试 |
-| `10002 INVALID_JSON`             | 请求体不是合法 JSON          | 否     | 修正序列化逻辑                                           |
-| `10003 UNSUPPORTED_CONTENT_TYPE` | Content-Type 不支持          | 否     | 改用 `application/json`（流式接口除外）                  |
-| `10004 NOT_FOUND`                | 资源不存在                   | 否     | 核对路径参数；语义更明确的资源用专属码                   |
-| `10005 CONFLICT`                 | 通用资源冲突                 | 否     | 读当前状态后决定是否重试业务动作                         |
-| `10006 RATE_LIMITED`             | 短窗口速率超限               | 是     | 按响应头 `Retry-After` / `X-RateLimit-Reset` 退避后重试  |
-| `10007 PAYLOAD_TOO_LARGE`        | 请求体过大                   | 否     | 拆分请求或压缩载荷；核对 `max_payload_bytes`             |
-| `10010 IDEMPOTENCY_KEY_CONFLICT` | 同幂等键配了不同请求体       | 否     | 换新的 `Idempotency-Key`，或先取回首次结果               |
-| `10008 RETIRED_INVALID_CURSOR`   | （已作废）客户端在用游标分页 | 否     | 迁移到 offset 分页（`page` / `page_size`）               |
+| 错误码                           | 含义                         | 可重试 | 调用方该怎么办                                                                                   |
+| -------------------------------- | ---------------------------- | ------ | ------------------------------------------------------------------------------------------------ |
+| `10001 INVALID_PARAM`            | 参数校验失败                 | 否     | 读 `details.field` / `details.reason` 修正请求，不要重试；取值受枚举约束时读 `details.supported` |
+| `10002 INVALID_JSON`             | 请求体不是合法 JSON          | 否     | 修正序列化逻辑                                                                                   |
+| `10003 UNSUPPORTED_CONTENT_TYPE` | Content-Type 不支持          | 否     | 改用 `application/json`（流式接口除外）                                                          |
+| `10004 NOT_FOUND`                | 资源不存在                   | 否     | 核对路径参数；语义更明确的资源用专属码                                                           |
+| `10005 CONFLICT`                 | 通用资源冲突                 | 否     | 读当前状态后决定是否重试业务动作                                                                 |
+| `10006 RATE_LIMITED`             | 短窗口速率超限               | 是     | 按响应头 `Retry-After` / `X-RateLimit-Reset` 退避后重试                                          |
+| `10007 PAYLOAD_TOO_LARGE`        | 请求体过大                   | 否     | 拆分请求或压缩载荷；核对 `max_payload_bytes`                                                     |
+| `10010 IDEMPOTENCY_KEY_CONFLICT` | 同幂等键配了不同请求体       | 否     | 换新的 `Idempotency-Key`，或先取回首次结果                                                       |
+| `10008 RETIRED_INVALID_CURSOR`   | （已作废）客户端在用游标分页 | 否     | 迁移到 offset 分页（`page` / `page_size`）                                                       |
 
 ### 5.2 注册与生命周期（2xxxx）
 

@@ -575,6 +575,8 @@ CREATE TABLE IF NOT EXISTS alert_rules (
   channels        JSONB NOT NULL DEFAULT '[]',
   expr            TEXT,             -- 唯一 PromQL 语义（C-29 裁决）
   enabled         BOOLEAN NOT NULL DEFAULT true,
+  strike_count    INT NOT NULL DEFAULT 0,     -- 去抖计数：连续满足条件的次数（ADR-0018 决策 8 / C-118）
+  recovery_count  INT NOT NULL DEFAULT 0,     -- 去抖计数：连续不满足条件的次数（ADR-0018 决策 8 / C-118）
   created_by      TEXT NOT NULL,
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()

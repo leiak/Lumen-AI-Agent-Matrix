@@ -10,25 +10,29 @@
 - [Manifest 契约](./agent-manifest.md) —— `schema_version` / `agent.version` 字段语义
 - [错误码](./error-codes.md) —— 版本相关错误码
 - [状态机](../domain/state-machines.md) —— `agent_versions.status` 状态机
-- [冲突台账](../conflict-ledger.md) —— C-02 / C-16 / C-28 裁决
+- [冲突台账](../conflict-ledger.md) —— C-02 / C-16 / C-28 / C-116 裁决
+- [编排 DSL 契约](./orchestration.md) —— 编排 DSL 的结构与语义真源
+- [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](../adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— §12 的决策来源
 
 ---
 
-## 1. 三套版本号：互不替代
+## 1. 四套版本号：互不替代
 
-平台上同时存在**三套彼此独立**的版本号：描述对象不同、递增主体不同、兼容性后果也不同，**三者不可互相推断**。
+平台上同时存在**四套彼此独立**的版本号：描述对象不同、递增主体不同、兼容性后果也不同，**四者不可互相推断**。
 
-| 版本号                             | 载体                        | 取值空间                                   | 谁递增               | 递增意味着什么                    | 破坏性后果                                                    |
-| ---------------------------------- | --------------------------- | ------------------------------------------ | -------------------- | --------------------------------- | ------------------------------------------------------------- |
-| Manifest 规范版本 `schema_version` | Manifest 顶层字段           | 枚举 `"1.0"` / `"1.1"`                     | 平台（契约层）       | 平台的 Manifest 校验 profile 换代 | 提交不在支持集合内的值 → `20016 MANIFEST_VERSION_UNSUPPORTED` |
-| 智能体版本 `agent.version`         | Manifest 内 `agent.version` | SemVer `^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$` | 智能体作者（业务侧） | 该智能体的**能力契约快照**换代    | MAJOR 变更属破坏性，必须 `allow_breaking=true`                |
-| API 路径版本 `/v1`                 | URL 路径前缀                | 固定 `v1`（未来 `v2`）                     | 平台（接口层）       | 平台 HTTP 接口的世代换代          | 破坏性变更只能在 `/v2` 引入，`/v1` 必须保持向后兼容           |
+| 版本号                                 | 载体                        | 取值空间                                   | 谁递增               | 递增意味着什么                    | 破坏性后果                                                                  |
+| -------------------------------------- | --------------------------- | ------------------------------------------ | -------------------- | --------------------------------- | --------------------------------------------------------------------------- |
+| Manifest 规范版本 `schema_version`     | Manifest 顶层字段           | 枚举 `"1.0"` / `"1.1"`                     | 平台（契约层）       | 平台的 Manifest 校验 profile 换代 | 提交不在支持集合内的值 → `20016 MANIFEST_VERSION_UNSUPPORTED`               |
+| 智能体版本 `agent.version`             | Manifest 内 `agent.version` | SemVer `^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$` | 智能体作者（业务侧） | 该智能体的**能力契约快照**换代    | MAJOR 变更属破坏性，必须 `allow_breaking=true`                              |
+| API 路径版本 `/v1`                     | URL 路径前缀                | 固定 `v1`（未来 `v2`）                     | 平台（接口层）       | 平台 HTTP 接口的世代换代          | 破坏性变更只能在 `/v2` 引入，`/v1` 必须保持向后兼容                         |
+| 编排 DSL 规范版本 `dsl.schema_version` | 编排 DSL 顶层字段           | 枚举 `"1.0"`（可扩展，见 §12）             | 平台（契约层）       | 平台的编排 DSL 校验 profile 换代  | 不在支持集合内 → `10001 INVALID_PARAM`；且**已保存的 DSL 不可修改**（O-07） |
 
 **不可互相推断的三条禁令**：
 
 1. `agent.version` 的 MAJOR 递增**不要求**平台提供 `/v2`；接口形状不变时，`/v1` 完全可以承载一个 MAJOR 升级过的智能体版本。
 2. `schema_version` 升级**不要求** `agent.version` 递增；同一个 `agent.version` 也可以用新的 `schema_version` 重新注册（注意 §10 的 `manifest_hash` 冲突判定）。
 3. `/v1` → `/v2` **不改变**任何智能体的 `agent.version`，也不改变 `schema_version`；它只描述平台自身 HTTP 契约的世代。
+4. 编排 DSL 的 `dsl.schema_version` 与 Manifest 的 `schema_version` **同名不同域**——取值空间、递增主体、兼容性后果都不同，**不可互相推断**；它也**不改变** `orchestrations.version`（作者递增的业务版本）。三者的关系见 §12。
 
 **`AgentSummary.latest_version` 的口径**：该字段是**智能体版本号字符串**（如 `1.2.0`），按注册时间序取最近一次注册成功的版本。它既不是 API 版本，也不是 `schema_version`，且与"当前推荐版本"不完全等价——推荐版本以 `agent_versions.status='active'` 为准。
 
@@ -591,7 +595,67 @@ e99d596812cbbf4b721bf13efabae2f6cd66b79c3e35aa52169994052712f7c3
 | `20005` | `AGENT_NAME_CONFLICT`          | 409  | 同租户内 `agent.name` 已存在（大小写不敏感，C-06 裁决）                                      |
 | `20010` | `VERSION_RETIRED`              | 409  | 版本状态为 `retired`，禁止调用；`deprecated` 仍可调用，仅返回告警头                          |
 | `20016` | `MANIFEST_VERSION_UNSUPPORTED` | 400  | `schema_version` 不在平台当前支持的版本集合内；`details` 含 `schema_version` 与 `supported`  |
-| `10001` | `INVALID_PARAM`                | 400  | 请求参数不合法；`details` 含 `field` 与 `reason`                                             |
+| `10001` | `INVALID_PARAM`                | 400  | 请求参数不合法；`details` 含 `field` 与 `reason`，取值受枚举约束时含 `supported`             |
 | `10010` | `IDEMPOTENCY_KEY_CONFLICT`     | 409  | 相同 `Idempotency-Key` 被用于不同的请求体；相同 key + 相同 body 返回首次结果（HTTP 200）     |
 
 > **命名约束**：版本下线语义在码表中**只有一个**常量名 —— `20010 VERSION_RETIRED`；任何文档都不得为"版本退役"另造常量名，`retired` 状态的调用拒绝一律使用 `20010`。
+
+---
+
+## 12. 编排 DSL 的版本兼容
+
+> 本节只覆盖**编排 DSL** 的 `dsl.schema_version`（编排契约见 [编排 DSL](./orchestration.md)）。
+> Manifest 的 `schema_version` 语义见 §2——两者**同名不同域**（§1 禁令 4），**不可互相推断**。
+
+### 12.1 编排 DSL 的版本矩阵
+
+| `dsl.schema_version` | 状态   | 平台行为                                                                | 落点                               |
+| -------------------- | ------ | ----------------------------------------------------------------------- | ---------------------------------- |
+| `"1.0"`              | 支持中 | 可保存、可提交执行；派生 workflow type `agentvisor_orchestration__v1_0` | `orchestration.schema.json` 的枚举 |
+
+**规则 VC-01**（枚举即支持集）：`dsl.schema_version` 的取值**由 `orchestration.schema.json` 的枚举锁定**。
+平台**必须同时支持枚举内的全部取值**；提交不在枚举内的值 → `10001 INVALID_PARAM`，
+`details.field='dsl.schema_version'`、`details.supported` 给出当前支持集。
+
+**规则 VC-02**（版本即执行器）：平台按 `dsl.schema_version` 派生 workflow type
+`agentvisor_orchestration__v<major>_<minor>`，并**按 workflow type 分别注册**执行器。
+发布新 DSL 版本 = **新代码 + 新 workflow type 一起上线**，**旧实现必须保留**——
+删除某个 workflow type 的实现属**破坏性操作**（ADR-0017 决策 3）。
+
+**规则 VC-03**（同版本内的行为变更）：同一 `dsl.schema_version` 内的**行为**变更**必须**包在
+Temporal `patched("<patch-id>")` 里；`patch-id` **全局唯一**且**一经发布不得改写**
+（ADR-0017 决策 4）。**DSL 内容**的变更不走这条路——它由 O-07 拒绝（见 §12.3）。
+
+**规则 VC-04**（两套版本号不可互推）：`dsl.schema_version`（平台递增的**规范版本**）与
+`orchestrations.version`（作者递增的**业务版本**）**不可互相推断**：
+`orchestrations.version` 递增**不要求** `dsl.schema_version` 递增，反之亦然。
+
+### 12.2 废弃流程
+
+**规则 VC-05**：废弃某个 `dsl.schema_version` 须**同时**满足三个前置——
+① worker **仍注册**该 workflow type；② 该版本的**全部编排**进入终态；③ 已过**公告期**。
+
+**规则 VC-06**：废弃后的行为是**可读、不可跑**——历史编排与执行态仍可查，
+但 `run` **拒绝**：`10001 INVALID_PARAM` + `details.supported`。
+**绝不自动降级**到其它版本（自动降级会让同一份 DSL 在不同时间点跑出不同语义）。
+
+**规则 VC-07**：废弃标记**独立承载**，**不写进 DSL**；执行态镜像也**不冗余** DSL 版本——
+经 `orchestration_executions.orchestration_id` → `orchestrations.dsl->>'schema_version'`
+**一次连接**即可查得。
+
+**规则 VC-08**（枚举值保留）：废弃的版本**保留在枚举中**（另设废弃标记），
+因此 `details.supported` 仍会列出它；拒绝发生在 `run` / 保存路径的**显式判定**上，
+而不是靠"枚举里没有"来隐式拒绝。
+
+### 12.3 与编排契约的分工
+
+| 关注点                          | 落点                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| DSL **内容**不合法              | O-01 ~ O-06 → `20001 MANIFEST_INVALID`（[编排契约 §5](./orchestration.md)） |
+| 已保存的 DSL **不能被改**       | O-07 → `10001 INVALID_PARAM`（[编排契约 §5.7](./orchestration.md)）         |
+| `dsl.schema_version` **取值域** | VC-01（本文档 §12.1）                                                       |
+| DSL 版本**废弃**                | VC-05 ~ VC-08（本文档 §12.2）                                               |
+
+> **为什么 O-07 用 `10001` 而不是 `20001`**：O-07 表达的是"这份 DSL 不能覆盖已存档的那份"——
+> 一条**操作层**的约束，而不是"这份 DSL 内容不合法"。两者混用会让客户端把"请新建编排"
+> 误当成"请修 DSL"，重试永远不会成功。

@@ -2,15 +2,15 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：73 篇 Markdown（31,753 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,632 行）+ 26 个校验脚本 + 4 个生成器。
+**规模**：75 篇 Markdown（32,468 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,680 行）+ 26 个校验脚本 + 4 个生成器。
 
 ## 相关
 
 - [项目入口 README](../README.md) —— 项目定位、现状、按角色的阅读路径
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每一项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 109 条契约级冲突的唯一裁决落点
-- [未决问题台账](./open-issues.md) —— 7 条未决问题，每条带阻塞对象与负责人
-- [ADR 索引](./adr/README.md) —— 15 篇架构决策记录
+- [冲突裁决台账](./conflict-ledger.md) —— 114 条契约级冲突的唯一裁决落点
+- [未决问题台账](./open-issues.md) —— 7 条登记条目，每条带阻塞对象与负责人
+- [ADR 索引](./adr/README.md) —— 18 篇架构决策记录
 
 ---
 
@@ -46,9 +46,9 @@
 docs/
 ├── README.md                 ← 本文件：索引 / 真源矩阵 / 变更流程
 ├── glossary.md               术语、枚举、ID 前缀、命名约定
-├── conflict-ledger.md        109 条冲突 → 唯一裁决落点（机检）
-├── open-issues.md            7 条未决问题（阻塞对象 + 负责人 + 截止）
-├── adr/                      16 篇 ADR + 索引
+├── conflict-ledger.md        114 条冲突 → 唯一裁决落点（机检）
+├── open-issues.md            7 条登记条目（阻塞对象 + 负责人 + 截止）
+├── adr/                      18 篇 ADR + 索引
 ├── contracts/                契约层：接口、Manifest、包络、错误码、Adapter、健康、流式异步、编排
 ├── domain/                   领域层：模型、状态机、时序、租户隔离、生命周期与漂移
 ├── data/                     数据层：DDL、逐表注解、迁移指南
@@ -73,8 +73,8 @@ docs/
 | [adapter-contract.md](./contracts/adapter-contract.md)   | 双 `contract_mode`、6 类 Profile、错误翻译、插件注册                           | 457  |
 | [health-heartbeat.md](./contracts/health-heartbeat.md)   | 证据模型、Health Evaluator、探测参数、离线/降级                                | 583  |
 | [stream-async.md](./contracts/stream-async.md)           | SSE 事件状态机、seq 规则、断连、取消、24h 上限、结果外置                       | 510  |
-| [orchestration.md](./contracts/orchestration.md)         | DSL 语义、节点/边/表达式方言、并行、与 Temporal 的映射边界                     | 490  |
-| [version-compat.md](./contracts/version-compat.md)       | SemVer、`schema_version`、API 版本、弃用窗口、兼容矩阵、破坏性检测             | 597  |
+| [orchestration.md](./contracts/orchestration.md)         | DSL 语义、节点/边/表达式方言、并行、与 Temporal 的映射边界                     | 531  |
+| [version-compat.md](./contracts/version-compat.md)       | SemVer、`schema_version`、API 版本、弃用窗口、兼容矩阵、破坏性检测             | 661  |
 | [samples/README.md](./contracts/samples/README.md)       | 正/反样例语料清单与期望结论                                                    | 224  |
 
 ### 2.2 领域层 `docs/domain/`
@@ -106,7 +106,7 @@ docs/
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ---- |
 | [observability.md](./platform/observability.md)                                | 指标目录、平台能力名语义、属性字典、采样、基数治理                   | 396  |
 | [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 368  |
-| [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 322  |
+| [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 385  |
 | [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1230 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 588  |
 | [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 541  |
@@ -128,7 +128,7 @@ docs/
 
 ### 2.5 决策与路线 `docs/adr/` `docs/roadmap/`
 
-- [ADR 索引](./adr/README.md) —— 16 篇决策的一览表与状态定义
+- [ADR 索引](./adr/README.md) —— 18 篇决策的一览表与状态定义
 - [路线图](./roadmap/roadmap.md) —— 阶段 0~5 的目标、范围、交付物、退出标准、依赖
 - [里程碑](./roadmap/milestones.md) —— M0~M5 的**硬指标**（编号、口径、阈值）
 
@@ -138,8 +138,8 @@ docs/
 | ------------------------------------------ | ---------------------------------------------------------- | --------------------------- |
 | [README.md](./README.md)                   | 本文件：索引、真源矩阵、变更流程、门禁不变量               | —（本文件，行数随编辑变动） |
 | [glossary.md](./glossary.md)               | 术语、枚举、ID 前缀、命名约定                              | 204                         |
-| [conflict-ledger.md](./conflict-ledger.md) | 109 条冲突 → 唯一裁决落点（机检）                          | 176                         |
-| [open-issues.md](./open-issues.md)         | 7 条未决问题（阻塞对象 + 负责人 + 截止 + 保守默认）        | 233                         |
+| [conflict-ledger.md](./conflict-ledger.md) | 109 条冲突 → 唯一裁决落点（机检）                          | 181                         |
+| [open-issues.md](./open-issues.md)         | 7 条未决问题（阻塞对象 + 负责人 + 截止 + 保守默认）        | 242                         |
 | [_archive/README.md](./_archive/README.md) | 归档说明与《迁移映射表》（旧文一级章节 → 现行文档）        | 155                         |
 | [_archive/ 5 篇原文](./_archive/)          | 原始设计的**逐字节**快照（只读、豁免区；不再作为裁决依据） | 2,625                       |
 
@@ -194,24 +194,26 @@ docs/
 
 **ADR 负责"为什么"，文档负责"是什么"。** 一份 ADR 记录**决策、背景、备选方案与否决理由、后果**；它**不重复**规范正文。二者冲突时，以对应规范文档的**当前**表述为准，并回到 ADR 补一条修订记录。
 
-| 编号                                                                 | 决策                                                       |
-| -------------------------------------------------------------------- | ---------------------------------------------------------- |
-| [ADR-0001](./adr/0001-nestjs-typescript-backend.md)                  | 后端采用 NestJS / TypeScript                               |
-| [ADR-0002](./adr/0002-contract-freeze-and-single-source-of-truth.md) | 契约冻结与单一真源机制                                     |
-| [ADR-0003](./adr/0003-postgresql-over-neo4j.md)                      | 关系库选 PostgreSQL 16（非 Neo4j）                         |
-| [ADR-0004](./adr/0004-temporal-as-orchestration-engine.md)           | 编排引擎采用 Temporal；平台只做 DSL 定义/校验 + 执行态展示 |
-| [ADR-0005](./adr/0005-desired-vs-observed-state.md)                  | 期望态 / 观测态二分                                        |
-| [ADR-0006](./adr/0006-authentication-scheme.md)                      | 认证方案（外部 IdP + Agent Key + 内部令牌）                |
-| [ADR-0007](./adr/0007-dual-contract-mode-native-and-adapted.md)      | 双接入模式 `native` / `adapted`                            |
-| [ADR-0008](./adr/0008-error-code-to-http-mapping.md)                 | 错误码 → HTTP 是函数                                       |
-| [ADR-0009](./adr/0009-multi-tenant-rls-isolation.md)                 | 多租户 RLS 隔离                                            |
-| [ADR-0010](./adr/0010-event-bus-and-outbox.md)                       | 事件总线与 outbox                                          |
-| [ADR-0011](./adr/0011-observability-stack-otel-prometheus-loki.md)   | 可观测栈（OTel / Prometheus / Loki）                       |
-| [ADR-0012](./adr/0012-monorepo-and-toolchain.md)                     | Monorepo 与工具链                                          |
-| [ADR-0013](./adr/0013-orm-and-migration-tooling.md)                  | SQL-first 版本化迁移 + 类型安全 TS 查询层                  |
-| [ADR-0014](./adr/0014-platform-is-not-an-agent.md)                   | 平台本身不是智能体                                         |
-| [ADR-0015](./adr/0015-single-copy-archived-originals.md)             | 旧设计文档的单一副本与完整性基线（根 `doc/` 已删除）       |
-| [ADR-0016](./adr/0016-versioned-migration-chain-and-runner.md)       | 版本化迁移链与迁移 Runner（记账、只前滚不修改、门禁实跑）  |
+| 编号                                                                     | 决策                                                                  |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| [ADR-0001](./adr/0001-nestjs-typescript-backend.md)                      | 后端采用 NestJS / TypeScript                                          |
+| [ADR-0002](./adr/0002-contract-freeze-and-single-source-of-truth.md)     | 契约冻结与单一真源机制                                                |
+| [ADR-0003](./adr/0003-postgresql-over-neo4j.md)                          | 关系库选 PostgreSQL 16（非 Neo4j）                                    |
+| [ADR-0004](./adr/0004-temporal-as-orchestration-engine.md)               | 编排引擎采用 Temporal；平台只做 DSL 定义/校验 + 执行态展示            |
+| [ADR-0005](./adr/0005-desired-vs-observed-state.md)                      | 期望态 / 观测态二分                                                   |
+| [ADR-0006](./adr/0006-authentication-scheme.md)                          | 认证方案（外部 IdP + Agent Key + 内部令牌）                           |
+| [ADR-0007](./adr/0007-dual-contract-mode-native-and-adapted.md)          | 双接入模式 `native` / `adapted`                                       |
+| [ADR-0008](./adr/0008-error-code-to-http-mapping.md)                     | 错误码 → HTTP 是函数                                                  |
+| [ADR-0009](./adr/0009-multi-tenant-rls-isolation.md)                     | 多租户 RLS 隔离                                                       |
+| [ADR-0010](./adr/0010-event-bus-and-outbox.md)                           | 事件总线与 outbox                                                     |
+| [ADR-0011](./adr/0011-observability-stack-otel-prometheus-loki.md)       | 可观测栈（OTel / Prometheus / Loki）                                  |
+| [ADR-0012](./adr/0012-monorepo-and-toolchain.md)                         | Monorepo 与工具链                                                     |
+| [ADR-0013](./adr/0013-orm-and-migration-tooling.md)                      | SQL-first 版本化迁移 + 类型安全 TS 查询层                             |
+| [ADR-0014](./adr/0014-platform-is-not-an-agent.md)                       | 平台本身不是智能体                                                    |
+| [ADR-0015](./adr/0015-single-copy-archived-originals.md)                 | 旧设计文档的单一副本与完整性基线（根 `doc/` 已删除）                  |
+| [ADR-0016](./adr/0016-versioned-migration-chain-and-runner.md)           | 版本化迁移链与迁移 Runner（记账、只前滚不修改、门禁实跑）             |
+| [ADR-0017](./adr/0017-orchestration-dsl-version-and-workflow-pinning.md) | 编排 DSL 版本即 workflow 版本（一个版本一份实现，`patched()` 收敛口） |
+| [ADR-0018](./adr/0018-alert-engine-evaluation-loop-and-metric-source.md) | 告警引擎的评估循环与指标数据源（独立进程、平台查询路径、失败≠不满足） |
 
 ---
 
@@ -221,12 +223,12 @@ docs/
 
 | 产物                 | 路径                                           | 规模      |
 | -------------------- | ---------------------------------------------- | --------- |
-| 错误码真源           | `docs/contracts/error-codes.yaml`              | 27,315 B  |
-| OpenAPI 3.1 全量端点 | `docs/contracts/openapi.yaml`                  | 178,802 B |
+| 错误码真源           | `docs/contracts/error-codes.yaml`              | 27,416 B  |
+| OpenAPI 3.1 全量端点 | `docs/contracts/openapi.yaml`                  | 181,129 B |
 | Manifest Schema      | `docs/contracts/agent-manifest.schema.json`    | 20,788 B  |
-| 编排 DSL Schema      | `docs/contracts/orchestration.schema.json`     | 9,419 B   |
+| 编排 DSL Schema      | `docs/contracts/orchestration.schema.json`     | 9,861 B   |
 | 响应包络 Schema      | `docs/contracts/response-envelope.schema.json` | 7,133 B   |
-| 数据库基线 DDL       | `docs/data/database-ddl.sql`                   | 42,704 B  |
+| 数据库基线 DDL       | `docs/data/database-ddl.sql`                   | 42,953 B  |
 | DDL 冒烟测试         | `docs/data/ddl-smoke-test.sql`                 | 18,400 B  |
 | 本地演示种子         | `docs/data/local-dev-seed.sql`                 | 3,316 B   |
 
@@ -335,7 +337,7 @@ flowchart TD
 | ------ | ----------------------------------- | ------------------------------------------- |
 | **L0** | 代码围栏配平                        | Markdown 结构被截断                         |
 | **L1** | 相对链接全部可解析                  | 有悬空引用，读者会点空                      |
-| **L2** | ADR 编号连续（0001~0016）且状态合法 | 决策记录有缺号或状态非法                    |
+| **L2** | ADR 编号连续（0001~0018）且状态合法 | 决策记录有缺号或状态非法                    |
 | **L3** | 规则编号前缀**唯一**                | 两个文档都在定义同一前缀的规则，权威性不明  |
 | **L4** | 单篇内规则编号不重复                | 同一条规则被定义两次                        |
 | **L5** | 旧路径字面量清零（26 条）           | 旧的 `/v1/agents/{agent_id}/...` 形态仍散落 |
@@ -365,7 +367,7 @@ flowchart TD
 
 - [项目入口 README](../README.md) —— 定位、现状、按角色的阅读路径、决策摘要
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 109 条冲突的唯一落点
+- [冲突裁决台账](./conflict-ledger.md) —— 114 条冲突的唯一落点
 - [未决问题台账](./open-issues.md) —— 7 条未决问题
 - [ADR-0002 契约冻结与单一真源](./adr/0002-contract-freeze-and-single-source-of-truth.md) —— 冻结机制
 - [归档说明](./_archive/README.md) —— 原始 5 篇的迁移映射表

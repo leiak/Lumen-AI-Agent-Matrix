@@ -236,7 +236,7 @@
 | 60  | `createOrchestration`         | `POST /v1/projects/{project_id}/orchestrations`                                        | User             | `orchestration:write`          | —    | —    | D1 · D6           |
 | 61  | `getOrchestration`            | `GET /v1/projects/{project_id}/orchestrations/{orc_id}`                                | User             | `orchestration:read`           | —    | —    | D1                |
 | 62  | `updateOrchestration`         | `PATCH /v1/projects/{project_id}/orchestrations/{orc_id}`                              | User             | `orchestration:write`          | —    | —    | D1 · D6           |
-| 63  | `validateOrchestration`       | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/validate`                      | User             | `orchestration:validate`       | —    | —    | D1                |
+| 63  | `validateOrchestration`       | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/validate`                      | User             | `orchestration:validate`       | —    | —    | D1 · D6           |
 | 64  | `runOrchestration`            | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/run`                           | User             | `orchestration:run`            | —    | —    | D1 · D6           |
 | 65  | `listOrchestrationExecutions` | `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`                     | User             | `orchestration:execution_read` | —    | 是   | D1                |
 

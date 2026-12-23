@@ -10,7 +10,8 @@ DSL 的**结构**以该 schema 为准，DSL 的**语义与校验规则**以本�
 - [错误码](./error-codes.md) —— 编排相关错误码
 - [Manifest 契约](./agent-manifest.md) —— 被编排调用的智能体契约
 - [状态机](../domain/state-machines.md) —— 编排执行状态机
-- [冲突台账](../conflict-ledger.md) —— C-23 / C-41 裁决
+- [冲突台账](../conflict-ledger.md) —— C-23 / C-41 / C-116 / C-119 / C-120 裁决
+- [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](../adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— DSL 版本固定规则与 `patched()` 收敛口
 
 ---
 
@@ -19,18 +20,18 @@ DSL 的**结构**以该 schema 为准，DSL 的**语义与校验规则**以本�
 编排 DSL 是描述一次**有向无环业务流程意图**的 JSON 文档。结构真源为
 [`orchestration.schema.json`](./orchestration.schema.json)（`schema_version = "1.0"`）。
 
-| 字段             | 类型      | 必填 | 语义                                                                                         |
-| ---------------- | --------- | ---- | -------------------------------------------------------------------------------------------- |
-| `schema_version` | `string`  | 是   | DSL 版本，当前唯一取值 `"1.0"`。不匹配直接拒绝保存。                                         |
-| `name`           | `string`  | 是   | 编排名，模式 `^[a-z][a-z0-9_-]{1,63}$`；同项目内唯一（唯一键 `lower(name)`，大小写不敏感）。 |
-| `description`    | `string`  | 否   | 人类可读说明，≤1024 字符；仅供展示，不参与执行。                                             |
-| `variables`      | `object`  | 否   | 编排级变量声明，每项是一个对象（类型/默认值）。运行时由 `inputs` 注入。                      |
-| `inputs`         | `object`  | 否   | 编排入口参数定义，每项是一个对象（类型/必填性/默认值）。`run` 请求体的 `inputs` 须与之匹配。 |
-| `nodes`          | `array`   | 是   | 节点列表，**1 ~ 200** 个；每节点必须声明 `id` 与 `type`。                                    |
-| `edges`          | `array`   | 是   | 边列表，**≤ 500** 条；每条边必须声明 `from` 与 `to`。                                        |
-| `timeout_ms`     | `integer` | 否   | 整个编排的执行时限，1000 ~ 86400000（24h）；超时后执行置 `timeout`。                         |
-| `retry`          | `object`  | 否   | 编排级默认重试策略（§2.9）；节点级 `retry` 优先。                                            |
-| `metadata`       | `object`  | 否   | 自由元数据，不参与执行语义。                                                                 |
+| 字段             | 类型      | 必填 | 语义                                                                                                                                                                      |
+| ---------------- | --------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema_version` | `string`  | 是   | DSL 版本，取值由 `orchestration.schema.json` 的枚举锁定（当前 `"1.0"`）。不在枚举内 → `10001`（`details.field='dsl.schema_version'`）。平台必须同时支持枚举内的全部取值。 |
+| `name`           | `string`  | 是   | 编排名，模式 `^[a-z][a-z0-9_-]{1,63}$`；同项目内唯一（唯一键 `lower(name)`，大小写不敏感）。                                                                              |
+| `description`    | `string`  | 否   | 人类可读说明，≤1024 字符；仅供展示，不参与执行。                                                                                                                          |
+| `variables`      | `object`  | 否   | 编排级变量声明，每项是一个对象（类型/默认值）。运行时由 `inputs` 注入。                                                                                                   |
+| `inputs`         | `object`  | 否   | 编排入口参数定义，每项是一个对象（类型/必填性/默认值）。`run` 请求体的 `inputs` 须与之匹配。                                                                              |
+| `nodes`          | `array`   | 是   | 节点列表，**1 ~ 200** 个；每节点必须声明 `id` 与 `type`。                                                                                                                 |
+| `edges`          | `array`   | 是   | 边列表，**≤ 500** 条；每条边必须声明 `from` 与 `to`。                                                                                                                     |
+| `timeout_ms`     | `integer` | 否   | 整个编排的执行时限，1000 ~ 86400000（24h）；超时后执行置 `timeout`。                                                                                                      |
+| `retry`          | `object`  | 否   | 编排级默认重试策略（§2.9）；节点级 `retry` 优先。                                                                                                                         |
+| `metadata`       | `object`  | 否   | 自由元数据，不参与执行语义。                                                                                                                                              |
 
 **封闭模型（`additionalProperties: false`）**：DSL 根对象、节点对象、边对象及节点内嵌对象
 （`agent` / `transform` / `subflow` / `retry`）均拒绝未声明字段。含义是 **DSL 未声明的字段一律拒绝**，
@@ -38,6 +39,13 @@ DSL 的**结构**以该 schema 为准，DSL 的**语义与校验规则**以本�
 （如 `cron`、`temporal_task_queue`）；需要新能力时走契约变更流程扩充 schema。
 节点与边上限是**单次保存**的上限：规模越大，图算法校验（§5）与工作流规模越大；超大编排应拆成
 `subflow` 引用子编排，而不是把所有节点塞进一份 DSL。
+
+**DSL 版本与不可变性（ADR-0017 / C-116）**：`schema_version` 是**规范版本**，与
+`orchestrations.version`（作者递增的**业务版本**）**互不推断**。平台按 `schema_version` 派生
+workflow type `agentvisor_orchestration__v<major>_<minor>`——该命名是**平台内部约定**，
+**不写进 DSL、不暴露给用户**（ADR-0004 决策 5 仍然成立），并**按 workflow type 分别注册**执行器：
+发布新 DSL 版本 = **新代码 + 新 workflow type 一起上线**，**旧实现必须保留**。
+**已保存的 DSL 不可修改**——要改就新建编排；该约束落为 §5 的 **O-07**。
 
 ## 2. 节点类型（8 种）
 
@@ -218,12 +226,15 @@ DSL 的**结构**以该 schema 为准，DSL 的**语义与校验规则**以本�
 示例中 `rule_edge` / `ask_edge` 作为分支内 `edges` 的引用，其**定义仍在顶层 `edges`**——
 顶层 `edges` 是唯一的边定义处，分支只做引用。
 
-## 5. 平台规则 O-01 ~ O-06
+## 5. 平台规则 O-01 ~ O-07
 
-六条规则登记在 `orchestration.schema.json` 的 `x-platform-rules` 中。
+七条规则登记在 `orchestration.schema.json` 的 `x-platform-rules` 中。
 **JSON Schema 不校验这些规则**：图算法（环检测、入度计算、跨部署解析）超出 JSON Schema 的表达能力，
 schema 自己写明"DAG 校验由平台编排服务执行，JSON Schema 不做图算法"。因此由**平台编排服务**在
 **保存 DSL 时**与**提交 workflow 时**各执行一次，失败统一返回 `20001 MANIFEST_INVALID`。
+
+> **O-07 除外**：O-07 是**操作层**错误（不是"DSL 内容不合法"，而是"这份 DSL 不能改已存档的那份"），
+> 返回 `10001 INVALID_PARAM`——理由与边界见 §5.7。
 
 > **`20001 MANIFEST_INVALID` 在编排语境下的含义是"DSL 校验失败"**。该码在码表中属注册与生命周期
 > 分区（HTTP 400，`details.errors` 逐条给出 JSON Pointer 路径与平台错误码），编排 DSL 校验失败**复用**
@@ -274,29 +285,55 @@ schema 自己写明"DAG 校验由平台编排服务执行，JSON Schema 不做�
 
 规则错误以 `data.errors[]` 逐条返回，形如 `{"rule_id": "O-02", "node_id": "rule_edge", "message": "边的 to 指向不存在的节点 rule_edg"}`。
 
+### 5.7 O-07 已保存的 DSL 不可修改
+
+| 触发条件                                              | 表达式                       | 错误码                | 修复示例                                                             |
+| ----------------------------------------------------- | ---------------------------- | --------------------- | -------------------------------------------------------------------- |
+| 对**已保存**的编排提交一份与存档 `dsl` **不同**的 DSL | `saved_dsl == submitted_dsl` | `10001 INVALID_PARAM` | 新建一份编排提交修订；已保存的那份**保持原样**，平台**不**做自动迁移 |
+
+**为什么是"拒绝"而不是"就地改"**（ADR-0017 决策 5）：平台按 `dsl.schema_version` 派生 workflow type
+（§6），而 Temporal 的 workflow 代码**不可变**——重放历史事件时要求判定逻辑与当时一致。
+就地修改一份已保存的 DSL，会让**同一 workflow type** 在不同时间点承载不同语义，
+历史重放必然出现"当时判定为真、现在判定为假"的分歧。因此：
+
+① **已保存的 DSL 不可修改**，要改就**新建编排**；
+② 同一 `dsl.schema_version` 内的**行为**变更（不是 DSL 内容变更）**必须**包在 Temporal
+`patched("<patch-id>")` 里，`patch-id` **全局唯一**且**一经发布不得改写**（ADR-0017 决策 4）；
+③ 同一 DSL 版本内的新增行为**不得**改变既有分支的判定结果——PR 描述须显式声明这一点。
+
+**规则错误码位**：`10001 INVALID_PARAM`，`details.field='dsl'`（缺省）或
+`details.field='dsl.schema_version'` + `details.supported`（版本不在枚举内）。
+O-07 与 O-01 ~ O-06 的 `20001 MANIFEST_INVALID` **不同**：后者是"这份 DSL 不合法"，
+前者是"这份 DSL 不能覆盖已存档的那份"。
+
 ## 6. 与 Temporal 的映射边界（ADR-0004）
 
 **平台只负责 DSL 的定义、校验与执行态展示；实际执行由 Temporal Workflow 承载。**
 平台不实现自己的 DAG 调度引擎，也不做自研降级执行。
 
-| DSL 概念          | Temporal 概念                  | 说明                                                                                                                  |
-| ----------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `nodes[]`         | Workflow Task / Activity       | 每节点是一次 Activity；节点编排逻辑在 Workflow 代码中确定性执行。                                                     |
-| `edges[]`         | 信号 / 条件流转                | 边条件在 Workflow 内求值决定下一节点；不暴露为平台 API。                                                              |
-| `human_approval`  | Signal + 持久化等待            | 等待外部信号，等待状态由引擎事件历史持久化。                                                                          |
-| `delay`           | Timer                          | 延时由引擎定时器实现，进程重启不丢。                                                                                  |
-| `retry`           | RetryPolicy                    | `max_attempts`/`backoff_ms`/`backoff_multiplier`/`max_backoff_ms` 翻译为引擎重试配置；`retry_on` 翻译为错误码白名单。 |
-| `compensate_with` | 补偿 Workflow / Activity       | 失败后定位到补偿节点并触发；补偿必须幂等。                                                                            |
-| `parallel`        | 并行 Activity / Child Workflow | `aggregation` 由平台的节点执行器实现为聚合语义。                                                                      |
-| `subflow`         | Child Workflow                 | 子编排作为子工作流调用。                                                                                              |
-| `transform`       | Activity（纯函数）             | 无外部副作用。                                                                                                        |
-| `timeout_ms`      | Workflow / Activity 超时       | 与 Manifest `runtime.timeout_ms` 取更严格者。                                                                         |
+| DSL 概念          | Temporal 概念                                              | 说明                                                                                                                                                                                     |
+| ----------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema_version`  | workflow type `agentvisor_orchestration__v<major>_<minor>` | **平台内部派生值**——由 `schema_version` 推导，**不写进 DSL、不暴露给用户**（ADR-0017 决策 2）；平台**按 workflow type 分别注册**执行器，发布新版本即发布新 workflow type，旧实现必须保留 |
+| `nodes[]`         | Workflow Task / Activity                                   | 每节点是一次 Activity；节点编排逻辑在 Workflow 代码中确定性执行。                                                                                                                        |
+| `edges[]`         | 信号 / 条件流转                                            | 边条件在 Workflow 内求值决定下一节点；不暴露为平台 API。                                                                                                                                 |
+| `human_approval`  | Signal + 持久化等待                                        | 等待外部信号，等待状态由引擎事件历史持久化。                                                                                                                                             |
+| `delay`           | Timer                                                      | 延时由引擎定时器实现，进程重启不丢。                                                                                                                                                     |
+| `retry`           | RetryPolicy                                                | `max_attempts`/`backoff_ms`/`backoff_multiplier`/`max_backoff_ms` 翻译为引擎重试配置；`retry_on` 翻译为错误码白名单。                                                                    |
+| `compensate_with` | 补偿 Workflow / Activity                                   | 失败后定位到补偿节点并触发；补偿必须幂等。                                                                                                                                               |
+| `parallel`        | 并行 Activity / Child Workflow                             | `aggregation` 由平台的节点执行器实现为聚合语义。                                                                                                                                         |
+| `subflow`         | Child Workflow                                             | 子编排作为子工作流调用。                                                                                                                                                                 |
+| `transform`       | Activity（纯函数）                                         | 无外部副作用。                                                                                                                                                                           |
+| `timeout_ms`      | Workflow / Activity 超时                                   | 与 Manifest `runtime.timeout_ms` 取更严格者。                                                                                                                                            |
 
 **平台不暴露的能力**：不提供 signal / query / terminate / 重放等 Temporal 内部操作 API；
 `run` 语义收窄为**向 Temporal 提交 workflow**，返回 `{workflow_id, run_id}`（C-41），不等待执行完成，
 也不在请求内执行任何节点；对外只暴露只读 `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`，
 返回从 Temporal 读回的执行态镜像；DSL 中**不出现任何 Temporal 概念**（schema `description` 明文约束），
 翻译规则不写进 DSL；灰度路由决策留在平台侧（§2.1）；编排内链路以 W3C `traceparent` 续接 workflow span（C-09）。
+
+**workflow type 是平台内部派生值，不属于"DSL 概念面"**（ADR-0017 决策 2）——
+ADR-0004 决策 5（DSL 中不出现任何 Temporal 概念）仍然成立：`schema_version` 是平台自己的规范版本，
+把它映射成 workflow type 是平台的内部实现细节，用户写 DSL 时既不需要知道、也不能指定。
 
 ## 7. 执行态镜像字段说明
 
@@ -386,6 +423,10 @@ GET /v1/projects/proj_x/orchestrations/orc_01HZY8QK5M3N7P2R4T6V8X0B2D/executions
 
 编排画布**保存前必须通过此校验**。请求体可选携带待校验的 DSL 草稿；不携带时校验已保存版本。
 
+请求体形如 `{"dsl": { ... }}`——**只有 `dsl` 一个键**，出现其它键 → `10001 INVALID_PARAM`
+（`details.field='body'`）。携带 `dsl` 时按**草稿**校验：**不落库**、不改编排、不写审计、不改状态；
+草稿走**与保存路径完全相同**的校验管线（O-01 ~ O-07），不存在"草稿能过、保存不过"的双实现（C-120）。
+
 ```json
 {
   "code": 0,
@@ -407,12 +448,12 @@ GET /v1/projects/proj_x/orchestrations/orc_01HZY8QK5M3N7P2R4T6V8X0B2D/executions
 | 字段                    | 说明                                                          |
 | ----------------------- | ------------------------------------------------------------- |
 | `data.valid`            | 布尔。为 `true` 时 `errors` 为空。                            |
-| `data.errors[].rule_id` | JSON Schema 错误记为 `SCHEMA`，平台规则记为 `O-01` ~ `O-06`。 |
+| `data.errors[].rule_id` | JSON Schema 错误记为 `SCHEMA`，平台规则记为 `O-01` ~ `O-07`。 |
 | `data.errors[].node_id` | 出错节点 `id`；与节点无关的错误（如整体缺 `end`）为空串。     |
 | `data.errors[].message` | 人类可读说明。                                                |
 
 **保存前必须满足的约束**：① JSON Schema 全部通过（结构、类型、`required`、取值域、封闭模型）；
-② O-01 ~ O-06 全部通过；③ 表达式静态可解析性检查通过（§3.3）；④ `agent` 节点引用的能力存在
+② O-01 ~ O-07 全部通过；③ 表达式静态可解析性检查通过（§3.3）；④ `agent` 节点引用的能力存在
 （O-05），且危险能力已显式 `allow_dangerous: true`。校验接口**不落库**，只有
 `createOrchestration` / `updateOrchestration` 才会写入 DSL。
 
