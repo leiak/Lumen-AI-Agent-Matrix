@@ -67,18 +67,34 @@ jobs:
       # 顺序执行全部门禁；任何一项失败即整体失败。
       #
       # 为什么多了一层"挑失败项"：门禁脚本只会把失败写进 stdout，
-      # 而 GitHub 默认把步骤日志折叠起来——不点开日志就看不出是哪一项红的。
-      # 这里把失败项与汇总行转成 ::error:: / ::notice:: annotation，
-      # 直接显示在 PR 的 Checks 面板上（也可用 REST API 读到）。
+      # 而 GitHub 默认把步骤日志折叠起来——不点开日志就看不出是哪一项红的、
+      # 更看不出它为什么红。这里把失败项的**名字与输出尾部**转成 ::error:: /
+      # ::notice:: annotation，直接显示在 PR 的 Checks 面板上（也可用 REST API
+      # 读到，便于自动化排查）。退出码仍按门禁脚本的原样透传，阻塞语义不变。
       - name: 门禁全量执行（与本地同源）
         run: |
           set +e
           bash tools/contract-check/run_all_gates.sh 2>&1 | tee /tmp/gates.log
           code=${PIPESTATUS[0]}
-          grep '^<<< FAIL' /tmp/gates.log \
-            | sed 's/^<<< FAIL  /::error title=门禁失败::/' || true
-          grep -E '^门禁汇总' /tmp/gates.log \
-            | sed 's/^门禁汇总：/::notice title=门禁汇总::/' || true
+          python3 - <<'PY' || true
+          import re
+
+          log = open("/tmp/gates.log", encoding="utf-8", errors="replace").read()
+
+          # 门禁脚本每项的固定结构：
+          #   ====…==== / >>> 门禁名 / ====…==== / <输出> / <<< PASS|FAIL  门禁名
+          for block in re.split(r"={60,}\n>>> ", log)[1:]:
+              name = block.split("\n", 1)[0].strip()
+              if "<<< FAIL" not in block:
+                  continue
+              body = block.split("<<< FAIL")[0].strip().splitlines()[3:][-25:]
+              text = "%0A".join(body)
+              print("::error title=门禁失败::%s —— %s" % (name, text))
+
+          summary = re.search(r"^门禁汇总：.*$", log, re.M)
+          if summary:
+              print("::notice title=门禁汇总::%s" % summary.group(0).split("：", 1)[1])
+          PY
           exit $code
 
       - name: 上传覆盖率报告
