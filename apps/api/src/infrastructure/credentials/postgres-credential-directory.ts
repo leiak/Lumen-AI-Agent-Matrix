@@ -19,8 +19,8 @@
  * 而不是靠调用方自觉不取。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, toIsoOrUndefined } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { CredentialDirectory } from "../../application/credentials/credential-directory";
@@ -62,14 +62,6 @@ const CREDENTIAL_UNION = `
       FROM agent_credentials_inbound
      WHERE tenant_id = $1 AND agent_id = $2`;
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string | null): string | undefined {
-  if (value === null) {
-    return undefined;
-  }
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 /** 行 → 视图。 */
 function toView(row: CredentialDirectoryRow): CredentialView {
   return {
@@ -79,14 +71,16 @@ function toView(row: CredentialDirectoryRow): CredentialView {
     type: row.type,
     key_prefix: row.key_prefix,
     status: row.status,
-    expires_at: toIso(row.expires_at),
-    last_used_at: toIso(row.last_used_at),
-    created_at: toIso(row.created_at) ?? "",
+    expires_at: toIsoOrUndefined(row.expires_at),
+    last_used_at: toIsoOrUndefined(row.last_used_at),
+    created_at: toIsoOrUndefined(row.created_at) ?? "",
   };
 }
 
-export class PostgresCredentialDirectory implements CredentialDirectory {
-  constructor(private readonly pool: Pool) {}
+export class PostgresCredentialDirectory extends TenantRepository implements CredentialDirectory {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async findById(
     ctx: RequestContext,
@@ -133,12 +127,5 @@ export class PostgresCredentialDirectory implements CredentialDirectory {
         total: countResult.rows[0]?.total ?? 0,
       };
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

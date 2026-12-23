@@ -313,11 +313,19 @@
 | **AI-15** | **不使用游标分页**。旧码 `10008 RETIRED_INVALID_CURSOR` **作废留空，不复用**（C-17） |
 | **AI-16** | 排序固定，未显式指定时按 `created_at DESC, id DESC`（保证分页稳定）                  |
 
-### 6.2 12 个分页端点
+### 6.2 13 个分页端点
 
 `listProjects`、`listMembers`、`listProjectAgents`、`listAgentVersions`、
-`listCredentials`、`getAgentLogs`、`listCalls`、`listAlertRules`、`listAlerts`、
-`listAuditEvents`、`listOrchestrations`、`listOrchestrationExecutions`
+`listCredentials`、`listBootstrapCredentials`、`getAgentLogs`、`listCalls`、
+`listAlertRules`、`listAlerts`、`listAuditEvents`、`listOrchestrations`、
+`listOrchestrationExecutions`
+
+> **计数口径**：分页端点 = OpenAPI 里同时声明 `page` 与 `pageSize` 两个参数的
+> `operationId`。§4 操作总表的「分页」列与本节清单**必须一致**，
+> 由 `tools/contract-check/_gen_api_index_table.py` 的三方交叉校验守住
+> （`openapi.yaml` == `roles-permissions.md` == 本文件）。
+> 漏登记一个端点的后果是"这个端点的分页语义没人守"——
+> 它不会被任何契约测试覆盖，却照样在生产里翻页。
 
 > **不分页的集合端点**：`listEnvironments`。
 > 项目内环境数由项目配置决定（内置 4 个 + 自定义），**天然有界**，分页无意义。

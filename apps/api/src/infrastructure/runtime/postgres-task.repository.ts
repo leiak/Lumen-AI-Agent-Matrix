@@ -15,8 +15,8 @@
  * 不会把 `result` 抹成 `NULL`。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -58,8 +58,10 @@ interface TaskRow {
   readonly finished_at: Date | string | null;
 }
 
-export class PostgresTaskRepository implements TaskRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresTaskRepository extends TenantRepository implements TaskRepository {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async create(ctx: RequestContext, task: TaskRecord): Promise<void> {
     await this.tenantQuery(ctx, async (client) => {
@@ -198,13 +200,6 @@ export class PostgresTaskRepository implements TaskRepository {
       return result.rowCount === 1;
     });
   }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
-  }
 }
 
 /**
@@ -213,11 +208,13 @@ export class PostgresTaskRepository implements TaskRepository {
  * 单独一个类而不是并进仓储：反查是**读路径**的一环，被接口层的权限中间件
  * 直接使用，不需要写能力。
  */
-export class PostgresTaskScopeResolver implements TaskScopeResolver {
-  constructor(private readonly pool: Pool) {}
+export class PostgresTaskScopeResolver extends TenantRepository implements TaskScopeResolver {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async resolveScope(ctx: RequestContext, taskId: string): Promise<TaskScope | null> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    return this.tenantQuery(ctx, async (client) => {
       const result = await client.query<{ id: string; project_id: string; tenant_id: string }>(
         `SELECT id, project_id, tenant_id
            FROM tasks
@@ -256,13 +253,8 @@ function toTaskRecord(row: TaskRow): TaskRecord {
     trace_id: row.trace_id,
     request_id: row.request_id,
     request_payload: row.request_payload ?? {},
-    created_at: toIso(row.created_at),
-    updated_at: toIso(row.updated_at),
-    finished_at: row.finished_at === null ? undefined : toIso(row.finished_at),
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
+    finished_at: row.finished_at === null ? undefined : toIsoString(row.finished_at),
   };
-}
-
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
 }

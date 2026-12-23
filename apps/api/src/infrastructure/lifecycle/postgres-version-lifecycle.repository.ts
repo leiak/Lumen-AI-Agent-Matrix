@@ -8,8 +8,8 @@
  *   ④ 唯一约束冲突必须翻译成平台错误码，**不得**把 PG 原始错误抛给接口层。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { CapabilityProjection } from "../../application/registration/registration.repository";
@@ -46,11 +46,6 @@ const VERSION_COLUMNS = `id, agent_id, version, status, manifest_hash, changelog
                            to_char(retire_after, 'YYYY-MM-DD') AS retire_after,
                            created_at`;
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 /** 把数据库里的 `DATE` 归一成 `YYYY-MM-DD`。 */
 function toDateString(value: string | null): string | undefined {
   if (value === null) {
@@ -67,8 +62,13 @@ function toStatus(value: string): VersionStatus {
   return "active";
 }
 
-export class PostgresVersionLifecycleRepository implements VersionLifecycleRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresVersionLifecycleRepository
+  extends TenantRepository
+  implements VersionLifecycleRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async agentExists(ctx: RequestContext, agentId: string): Promise<boolean> {
     return this.tenantQuery(ctx, async (client) => {
@@ -239,13 +239,6 @@ export class PostgresVersionLifecycleRepository implements VersionLifecycleRepos
       return result.rows.length > 0;
     });
   }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
-  }
 }
 
 /** 行 → 版本概要。 */
@@ -259,6 +252,6 @@ function toSummary(row: VersionRow): VersionSummary {
     changelog: row.changelog ?? undefined,
     deprecate_after: toDateString(row.deprecate_after),
     retire_after: toDateString(row.retire_after),
-    created_at: toIso(row.created_at),
+    created_at: toIsoString(row.created_at),
   };
 }

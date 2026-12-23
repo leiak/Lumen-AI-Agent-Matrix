@@ -24,7 +24,7 @@
  */
 
 import type { Pool } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 import { ERROR_CODES, PlatformError, newId } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
@@ -73,12 +73,14 @@ function stripValue(value: unknown): unknown {
   return value;
 }
 
-export class PostgresIdempotencyStore implements IdempotencyStore {
-  constructor(private readonly pool: Pool) {}
+export class PostgresIdempotencyStore extends TenantRepository implements IdempotencyStore {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   /** 按 `(tenant_id, project_id, idempotency_key)` 查记录。 */
   async find(ctx: RequestContext, idempotencyKey: string): Promise<IdempotencyRecord | null> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    return this.tenantQuery(ctx, async (client) => {
       const result = await client.query<{
         idempotency_key: string;
         request_hash: string;
@@ -123,7 +125,7 @@ export class PostgresIdempotencyStore implements IdempotencyStore {
       readonly expires_at: string;
     },
   ): Promise<void> {
-    await withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    await this.tenantQuery(ctx, async (client) => {
       const responseData =
         input.response_data === null ? null : stripSensitive(input.response_data);
 

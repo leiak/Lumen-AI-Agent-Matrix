@@ -15,8 +15,8 @@
  * 所以在**入库之前**就把它拦下来（TC-HEALTH-REPO-2）。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository } from "@agentvisor/db";
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
@@ -56,8 +56,13 @@ function toDate(value: Date | string): Date {
 /** 证据来源的闭集（与 DDL 的 CHECK 对齐）。 */
 const SOURCES: readonly EvidenceSource[] = ["heartbeat", "probe", "status_report", "invoke"];
 
-export class PostgresHealthEvidenceRepository implements HealthEvidenceRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresHealthEvidenceRepository
+  extends TenantRepository
+  implements HealthEvidenceRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async insert(ctx: RequestContext, evidence: NewHealthEvidence): Promise<void> {
     if (!OBSERVED_STATUSES.includes(evidence.observed_status)) {
@@ -134,12 +139,5 @@ export class PostgresHealthEvidenceRepository implements HealthEvidenceRepositor
 
       return snapshot;
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

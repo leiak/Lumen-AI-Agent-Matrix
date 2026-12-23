@@ -21,8 +21,8 @@
  * 显式标注 `::jsonb` 把这件事钉死，不依赖推断。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -65,11 +65,6 @@ interface AlertRuleRow {
   readonly updated_at: Date | string;
 }
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 /** 把一行 `alert_rules` 映射成领域记录。 */
 function toAlertRuleEntry(row: AlertRuleRow): AlertRuleEntry {
   return {
@@ -89,13 +84,15 @@ function toAlertRuleEntry(row: AlertRuleRow): AlertRuleEntry {
     expr: row.expr ?? undefined,
     enabled: row.enabled,
     created_by: row.created_by,
-    created_at: toIso(row.created_at),
-    updated_at: toIso(row.updated_at),
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
   };
 }
 
-export class PostgresAlertRuleRepository implements AlertRuleRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAlertRuleRepository extends TenantRepository implements AlertRuleRepository {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async list(ctx: RequestContext, page: number, pageSize: number): Promise<AlertRulePage> {
     return this.tenantQuery(ctx, async (client) => {
@@ -246,13 +243,6 @@ export class PostgresAlertRuleRepository implements AlertRuleRepository {
       return Number(result.rows[0]?.total ?? "0");
     });
   }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
-  }
 }
 
 /**
@@ -270,8 +260,10 @@ export class PostgresAlertRuleRepository implements AlertRuleRepository {
  * 一条已删除的部署不算"存在的监控目标"——
  * 否则规则会指向一个用户已经删掉的东西，而且永远等不到告警。
  */
-export class PostgresAlertTargetResolver implements AlertTargetResolver {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAlertTargetResolver extends TenantRepository implements AlertTargetResolver {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async exists(
     ctx: RequestContext,
@@ -298,12 +290,5 @@ export class PostgresAlertTargetResolver implements AlertTargetResolver {
       );
       return result.rows[0]?.exists ?? false;
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

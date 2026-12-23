@@ -27,7 +27,7 @@
  */
 
 import type { Pool } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 import { newId } from "@agentvisor/protocol";
 
 import {
@@ -56,13 +56,15 @@ export function toStoredActorType(
   }
 }
 
-export class PostgresAuditSink implements AuditSink {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAuditSink extends TenantRepository implements AuditSink {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   /** 记录一条审计事件（详情写入前已脱敏）。 */
   async record(ctx: AuditActorContext, event: AuditEvent): Promise<void> {
     const detail = sanitizeAuditDetail(event.detail ?? {});
-    await withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    await this.tenantQuery(ctx, async (client) => {
       await client.query(
         `INSERT INTO audit_events
            (id, tenant_id, project_id, actor_id, actor_type, action,

@@ -71,11 +71,7 @@ describe("withTenantTransaction", () => {
   it("tenantId 为 undefined 时抛 TenantContextMissingError（不允许隐式跨租户）", async () => {
     const { pool } = fakePool();
     await expect(
-      withTenantTransaction(
-        pool,
-        { tenantId: undefined as unknown as string },
-        async () => undefined,
-      ),
+      withTenantTransaction(pool, { tenantId: undefined }, async () => undefined),
     ).rejects.toBeInstanceOf(TenantContextMissingError);
   });
 

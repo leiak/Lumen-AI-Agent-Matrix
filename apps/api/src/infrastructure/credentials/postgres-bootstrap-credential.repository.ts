@@ -25,8 +25,8 @@
  * （AS-31：双活窗口解决的是"智能体换钥需要时间"，而 bootstrap 由平台侧管理）。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, toIsoOrUndefined } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -58,14 +58,6 @@ const BOOTSTRAP_CREDENTIAL_COLUMNS = `id, type, scope, key_hash, key_lookup, key
 const BOOTSTRAP_LIST_COLUMNS = `id, type, scope, key_prefix, status, expires_at,
                                  last_used_at, revoked_at, created_at`;
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string | null): string | undefined {
-  if (value === null) {
-    return undefined;
-  }
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 /** 行 → 只读投影。 */
 function toRecord(row: BootstrapCredentialRow): BootstrapCredentialRecord {
   return {
@@ -76,15 +68,20 @@ function toRecord(row: BootstrapCredentialRow): BootstrapCredentialRecord {
     key_lookup: row.key_lookup,
     key_prefix: row.key_prefix,
     status: row.status as BootstrapCredentialStatus,
-    expires_at: toIso(row.expires_at) ?? "",
-    last_used_at: toIso(row.last_used_at),
-    revoked_at: toIso(row.revoked_at),
-    created_at: toIso(row.created_at) ?? "",
+    expires_at: toIsoOrUndefined(row.expires_at) ?? "",
+    last_used_at: toIsoOrUndefined(row.last_used_at),
+    revoked_at: toIsoOrUndefined(row.revoked_at),
+    created_at: toIsoOrUndefined(row.created_at) ?? "",
   };
 }
 
-export class PostgresBootstrapCredentialRepository implements BootstrapCredentialRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresBootstrapCredentialRepository
+  extends TenantRepository
+  implements BootstrapCredentialRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async insert(ctx: RequestContext, row: BootstrapCredentialRecord): Promise<void> {
     await this.tenantQuery(ctx, async (client) => {
@@ -181,12 +178,5 @@ export class PostgresBootstrapCredentialRepository implements BootstrapCredentia
       // 影响 0 行 = 该凭证已不是 active（幂等命中，由用例层判定）。
       return result.rowCount === 1;
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

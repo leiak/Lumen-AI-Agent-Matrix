@@ -21,8 +21,8 @@
  *     仓储只负责"把事实取出来"，不做任何判断。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository } from "@agentvisor/db";
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
@@ -53,8 +53,13 @@ const RUNTIME_STATUSES: readonly RuntimeStatus[] = [
   "unknown",
 ];
 
-export class PostgresDeploymentRuntimeRepository implements DeploymentRuntimeRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresDeploymentRuntimeRepository
+  extends TenantRepository
+  implements DeploymentRuntimeRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async listWithInstanceHealth(ctx: RequestContext): Promise<DeploymentRuntimeRecord[]> {
     return this.tenantQuery(ctx, async (client) => {
@@ -110,13 +115,6 @@ export class PostgresDeploymentRuntimeRepository implements DeploymentRuntimeRep
         [ctx.tenant_id, deploymentId, runtimeStatus],
       );
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }
 

@@ -6,26 +6,67 @@
  *   ② 每次借出连接后必须设置 `app.tenant_id`（事务内局部作用域），且与事务边界**同生命周期**；
  *   ③ RLS 对不可见行是**静默过滤**（C-64）——影响 0 行**不等于**越权，
  *      越权判定必须靠归属查询，不能靠行数。
+ *
+ * ## 本包的组织方式
+ *
+ * | 文件              | 内容                                                          |
+ * | ----------------- | ------------------------------------------------------------- |
+ * | `scope.ts`        | 租户作用域的**三态**类型（具体租户 / 明确跨租户 / 未提供）    |
+ * | `transaction.ts`  | 事务边界与 `SET LOCAL app.tenant_id` 原语                     |
+ * | `repository.ts`   | `TenantRepository` 基类（把①②③绑成一个原语）                |
+ * | `pagination.ts`   | 分页参数与 `LIMIT`/`OFFSET` 占位符拼装（AI-12 ~ AI-16）       |
+ * | `row-mapping.ts`  | 行值归一（`TIMESTAMPTZ` → ISO、`NUMERIC` → `number`）          |
+ * | `index.ts`        | 对外出口（连接池 + 上述全部）                                  |
+ *
+ * 这些原语**每一个都是被复制过的**：连接池之外的租户事务、分页占位符、
+ * 时间戳归一，在仓储之间各写了一遍，每一遍都是一个可以写错的地方。
+ * 收进本包之后，**每一处只有一种写法**。
  */
 
-import { Pool, type PoolClient, type PoolConfig } from "pg";
+import { Pool, type PoolConfig } from "pg";
 import { loadConfig, resolveDatabaseConnection } from "@agentvisor/config";
 
-export type TenantId = string;
+// ---------------------------------------------------------------- 作用域
 
-export interface TransactionOptions {
-  /** 租户上下文；为 undefined 时表示跨租户运维操作，必须显式传 `null`。 */
-  readonly tenantId: TenantId | null;
-  readonly isolation?: "READ COMMITTED" | "REPEATABLE READ" | "SERIALIZABLE";
-}
+export type { TenantId, TenantScope, TenantScoped } from "./scope";
 
-/** 租户上下文缺失时的错误类型。 */
-export class TenantContextMissingError extends Error {
-  constructor() {
-    super("缺少租户上下文：所有仓储操作都必须在 RequestContext 内执行（C-10）");
-    this.name = "TenantContextMissingError";
-  }
-}
+// ---------------------------------------------------------------- 事务
+
+export {
+  TenantContextMissingError,
+  withCrossTenantTransaction,
+  withTenantTransaction,
+} from "./transaction";
+export type { TransactionOptions } from "./transaction";
+
+// ---------------------------------------------------------------- 仓储基类
+
+export { TenantRepository } from "./repository";
+
+// ---------------------------------------------------------------- 分页
+
+export {
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  appendPageParams,
+  isValidPageParams,
+  toPageResult,
+} from "./pagination";
+export type { PageParams, PageResult } from "./pagination";
+
+// ---------------------------------------------------------------- 行映射
+
+export {
+  toBooleanOrNull,
+  toIsoOrUndefined,
+  toIsoString,
+  toNumberOrNull,
+  toNumberOrUndefined,
+  toStringOrUndefined,
+} from "./row-mapping";
+export type { NumericLike, TimestampLike } from "./row-mapping";
+
+// ---------------------------------------------------------------- 连接池
 
 /** 连接池配置。 */
 export interface DbOptions extends PoolConfig {
@@ -72,39 +113,4 @@ export function createPoolFromEnv(applicationName?: string): Pool {
     statement_timeout: config.env.DATABASE_STATEMENT_TIMEOUT_MS,
     options: `-c lock_timeout=${config.env.DATABASE_LOCK_TIMEOUT_MS}`,
   });
-}
-
-/**
- * 在事务中执行一段逻辑，并在事务内设置租户上下文。
- *
- * 租户变量的作用域**只覆盖当前事务**——事务结束自动失效，
- * 因此连接归还连接池时不会残留上一个租户的上下文。
- */
-export async function withTenantTransaction<T>(
-  pool: Pool,
-  options: TransactionOptions,
-  fn: (client: PoolClient) => Promise<T>,
-): Promise<T> {
-  if (options.tenantId === undefined) {
-    throw new TenantContextMissingError();
-  }
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    if (options.tenantId !== null) {
-      // 必须用 `set_config` 而不是 `SET LOCAL app.tenant_id = $1`：
-      // PostgreSQL 的 `SET` 是 utility 语句，**不接受参数占位符**，
-      // 写成 `SET LOCAL ... = $1` 会直接报语法错误。
-      // `set_config(name, value, is_local=true)` 是等价的"事务内设置"语义。
-      await client.query("SELECT set_config('app.tenant_id', $1, true)", [options.tenantId]);
-    }
-    const result = await fn(client);
-    await client.query("COMMIT");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
 }

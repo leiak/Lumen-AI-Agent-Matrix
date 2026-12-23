@@ -23,14 +23,19 @@
  * 已删除的部署不参与（`status <> 'deleted'`）：下线的版本不该继续扩大白名单。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { AgentCapabilityScopeRepository } from "../../application/observability/log-query.usecase";
 
-export class PostgresAgentCapabilityScopeRepository implements AgentCapabilityScopeRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAgentCapabilityScopeRepository
+  extends TenantRepository
+  implements AgentCapabilityScopeRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async listDeclaredCapabilities(
     ctx: RequestContext,
@@ -53,12 +58,5 @@ export class PostgresAgentCapabilityScopeRepository implements AgentCapabilitySc
       );
       return result.rows.map((row) => row.name);
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

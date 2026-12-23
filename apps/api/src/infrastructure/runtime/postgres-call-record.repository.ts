@@ -25,8 +25,8 @@
  * 比写错一行严重得多。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, appendPageParams, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -80,8 +80,10 @@ interface CallRecordRow {
   readonly meta: Record<string, unknown> | null;
 }
 
-export class PostgresCallRecordRepository implements CallRecordRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresCallRecordRepository extends TenantRepository implements CallRecordRepository {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async insert(ctx: RequestContext, entry: CallRecordEntry): Promise<void> {
     await this.tenantQuery(ctx, async (client) => {
@@ -161,13 +163,10 @@ export class PostgresCallRecordRepository implements CallRecordRepository {
       }
 
       const where = conditions.join(" ");
-      const offset = (page - 1) * pageSize;
-      params.push(pageSize, offset);
-      // 分页参数是**最后两个**：占位符编号必须紧贴它们（`params.length - 1` /
-      // `params.length`）——写成 `params.length` / `params.length + 1` 会整体
-      // 后移一位，SQL 就引用了一个不存在的参数位。
-      const limitPlaceholder = `$${params.length - 1}`;
-      const offsetPlaceholder = `$${params.length}`;
+      const { limit: limitPlaceholder, offset: offsetPlaceholder } = appendPageParams(params, {
+        page,
+        pageSize,
+      });
 
       const rows = await client.query<CallRecordRow>(
         `SELECT ${CALL_RECORD_SELECT_COLUMNS}
@@ -209,13 +208,6 @@ export class PostgresCallRecordRepository implements CallRecordRepository {
       return rows.rows.map(toCallRecordEntry);
     });
   }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
-  }
 }
 
 /**
@@ -224,11 +216,16 @@ export class PostgresCallRecordRepository implements CallRecordRepository {
  * 单独一个类而不是并进仓储：反查是**读路径**的一环，被接口层的鉴权链路
  * 直接使用，不需要写能力。
  */
-export class PostgresCallTraceScopeResolver implements CallTraceScopeResolver {
-  constructor(private readonly pool: Pool) {}
+export class PostgresCallTraceScopeResolver
+  extends TenantRepository
+  implements CallTraceScopeResolver
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async resolveScope(ctx: RequestContext, traceId: string): Promise<CallTraceScope | null> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    return this.tenantQuery(ctx, async (client) => {
       const result = await client.query<{ id: string; project_id: string; tenant_id: string }>(
         `SELECT cr.id, cr.project_id, cr.tenant_id
            FROM call_records cr
@@ -269,13 +266,8 @@ function toCallRecordEntry(row: CallRecordRow): CallRecordEntry {
     error_message: row.error_message ?? undefined,
     trace_id: row.trace_id,
     request_id: row.request_id,
-    started_at: toIso(row.started_at),
-    finished_at: row.finished_at === null ? undefined : toIso(row.finished_at),
+    started_at: toIsoString(row.started_at),
+    finished_at: row.finished_at === null ? undefined : toIsoString(row.finished_at),
     meta: row.meta ?? {},
   };
-}
-
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
 }

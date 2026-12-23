@@ -8,14 +8,19 @@
  * `agents` 表是租户级目录（C-06），回答不了"在本项目里吗"。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { AgentProjectScopeRepository } from "../../application/health/agent-project-scope.repository";
 
-export class PostgresAgentProjectScopeRepository implements AgentProjectScopeRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAgentProjectScopeRepository
+  extends TenantRepository
+  implements AgentProjectScopeRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async existsInProject(ctx: RequestContext, agentId: string, projectId: string): Promise<boolean> {
     return this.tenantQuery(ctx, async (client) => {
@@ -32,12 +37,5 @@ export class PostgresAgentProjectScopeRepository implements AgentProjectScopeRep
       );
       return result.rows[0]?.exists ?? false;
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

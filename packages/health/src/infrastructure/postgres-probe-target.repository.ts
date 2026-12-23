@@ -31,7 +31,7 @@
  */
 
 import type { Pool } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -105,11 +105,16 @@ function toRecord(row: ProbeTargetRow): ProbeTargetRecord {
   };
 }
 
-export class PostgresProbeTargetRepository implements ProbeTargetRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresProbeTargetRepository
+  extends TenantRepository
+  implements ProbeTargetRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async listProbeTargets(ctx: RequestContext): Promise<ProbeTargetRecord[]> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    return this.tenantQuery(ctx, async (client) => {
       const result = await client.query<ProbeTargetRow>(
         `SELECT ${TARGET_COLUMNS}
            FROM agent_instances i

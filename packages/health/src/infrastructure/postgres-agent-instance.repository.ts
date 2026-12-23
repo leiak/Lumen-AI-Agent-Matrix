@@ -21,8 +21,8 @@
  * join 目标若不带租户条件，仍会漏出跨租户行。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -86,8 +86,13 @@ function toRecord(row: InstanceRow): AgentInstanceRecord {
   };
 }
 
-export class PostgresAgentInstanceRepository implements AgentInstanceRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAgentInstanceRepository
+  extends TenantRepository
+  implements AgentInstanceRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async findByInstance(
     ctx: RequestContext,
@@ -196,12 +201,5 @@ ${INSTANCE_JOINS}
         [ctx.tenant_id, instanceId, healthStatus],
       );
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

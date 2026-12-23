@@ -21,8 +21,8 @@
  * 后一次会命中 0 行 → 返回 `false` → 用例层按当前状态报错。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, toIsoOrUndefined } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -57,14 +57,6 @@ const OUTBOUND_CREDENTIAL_COLUMNS = `id, agent_id, type, secret_ref, ciphertext,
                                       key_prefix, status, expires_at, last_used_at,
                                       revoked_at, rotated_from, created_at`;
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string | null): string | undefined {
-  if (value === null) {
-    return undefined;
-  }
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 /** 行 → 只读投影。 */
 function toRecord(row: OutboundCredentialRow): OutboundCredentialRecord {
   return {
@@ -76,16 +68,21 @@ function toRecord(row: OutboundCredentialRow): OutboundCredentialRecord {
     kek_id: row.kek_id,
     key_prefix: row.key_prefix,
     status: row.status as OutboundCredentialStatus,
-    expires_at: toIso(row.expires_at),
-    last_used_at: toIso(row.last_used_at),
-    revoked_at: toIso(row.revoked_at),
+    expires_at: toIsoOrUndefined(row.expires_at),
+    last_used_at: toIsoOrUndefined(row.last_used_at),
+    revoked_at: toIsoOrUndefined(row.revoked_at),
     rotated_from: row.rotated_from ?? undefined,
-    created_at: toIso(row.created_at) ?? "",
+    created_at: toIsoOrUndefined(row.created_at) ?? "",
   };
 }
 
-export class PostgresOutboundCredentialRepository implements OutboundCredentialRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresOutboundCredentialRepository
+  extends TenantRepository
+  implements OutboundCredentialRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async findById(
     ctx: RequestContext,
@@ -202,12 +199,5 @@ export class PostgresOutboundCredentialRepository implements OutboundCredentialR
       // 影响 0 行 = 该凭证已不是 active（幂等命中，由用例层判定）。
       return result.rowCount === 1;
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

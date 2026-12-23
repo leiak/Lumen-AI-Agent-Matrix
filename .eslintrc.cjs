@@ -3,7 +3,7 @@
  * AgentVisor —— ESLint 主配置。
  *
  * 规则清单与工程规范 §3.1 一一对应（规范是唯一真源，本文件是它的可执行落地）。
- * `local/*` 三条规则由仓库私有插件 eslint-plugin-agentvisor 提供
+ * `local/*` 五条规则由仓库私有插件 eslint-plugin-agentvisor 提供
  * （实现见 tools/eslint-plugin/）。
  */
 
@@ -90,6 +90,8 @@ module.exports = {
     "agentvisor/no-missing-request-context": "error",
     "agentvisor/no-hardcoded-secret": "error",
     "agentvisor/no-select-star": "error",
+    "agentvisor/no-direct-tenant-transaction": "error",
+    "agentvisor/no-local-row-mapper": "error",
   },
   overrides: [
     {
@@ -205,6 +207,14 @@ module.exports = {
         "@typescript-eslint/no-explicit-any": "off",
         "@typescript-eslint/explicit-module-boundary-types": "off",
         "agentvisor/no-hardcoded-secret": "off",
+        // 数据访问层的两条规则（ES-89 / ES-92）在测试里**不适用**：
+        //   ① `no-direct-tenant-transaction`：`test/live/*.live-check.ts` 的**全部目的**
+        //      就是用应用角色（`NOSUPERUSER NOBYPASSRLS`）直接连库，
+        //      好验证 RLS 是不是真的在过滤——绕开基类正是它要干的事。
+        //   ② `no-local-row-mapper`：测试里的行映射是**夹具**（假数据），
+        //      不进生产响应体，语义漂移不构成风险。
+        "agentvisor/no-direct-tenant-transaction": "off",
+        "agentvisor/no-local-row-mapper": "off",
         "@typescript-eslint/require-await": "off",
         "@typescript-eslint/no-unsafe-assignment": "off",
         "@typescript-eslint/no-unsafe-member-access": "off",

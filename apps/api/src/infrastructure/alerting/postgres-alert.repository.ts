@@ -31,8 +31,8 @@
  *      而不是"读出来 → 改 → 写回去 → 再读一遍"。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, appendPageParams, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -73,11 +73,6 @@ interface AlertRow {
   readonly created_at: Date | string;
 }
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
 /** 把一行 `alerts` 映射成领域记录。 */
 function toAlertEntry(row: AlertRow): AlertEntry {
   return {
@@ -91,16 +86,18 @@ function toAlertEntry(row: AlertRow): AlertEntry {
     status: row.status as AlertStatus,
     message: row.message,
     metric_value: row.metric_value === null ? undefined : Number(row.metric_value),
-    started_at: toIso(row.started_at),
-    resolved_at: row.resolved_at === null ? undefined : toIso(row.resolved_at),
+    started_at: toIsoString(row.started_at),
+    resolved_at: row.resolved_at === null ? undefined : toIsoString(row.resolved_at),
     ack_by: row.ack_by ?? undefined,
-    ack_at: row.ack_at === null ? undefined : toIso(row.ack_at),
-    created_at: toIso(row.created_at),
+    ack_at: row.ack_at === null ? undefined : toIsoString(row.ack_at),
+    created_at: toIsoString(row.created_at),
   };
 }
 
-export class PostgresAlertRepository implements AlertRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAlertRepository extends TenantRepository implements AlertRepository {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async list(
     ctx: RequestContext,
@@ -129,10 +126,10 @@ export class PostgresAlertRepository implements AlertRepository {
       }
 
       const where = conditions.join(" ");
-      const offset = (page - 1) * pageSize;
-      params.push(pageSize, offset);
-      const limitPlaceholder = `$${params.length - 1}`;
-      const offsetPlaceholder = `$${params.length}`;
+      const { limit: limitPlaceholder, offset: offsetPlaceholder } = appendPageParams(params, {
+        page,
+        pageSize,
+      });
 
       const rows = await client.query<AlertRow>(
         `SELECT ${ALERT_COLUMNS}
@@ -200,13 +197,6 @@ export class PostgresAlertRepository implements AlertRepository {
       return row === undefined ? null : toAlertEntry(row);
     });
   }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
-  }
 }
 
 /**
@@ -227,8 +217,10 @@ export class PostgresAlertRepository implements AlertRepository {
  * 对调用方是同一件事：与你无关）。返回 `10004`（404）。
  * 查到了但调用方在归属项目里没有角色 → `403`，由 `AuthorizationService` 判定。
  */
-export class PostgresAlertScopeResolver implements AlertScopeResolver {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAlertScopeResolver extends TenantRepository implements AlertScopeResolver {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async resolveScope(
     ctx: RequestContext,
@@ -261,12 +253,5 @@ export class PostgresAlertScopeResolver implements AlertScopeResolver {
         tenant_id: row.tenant_id,
       };
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

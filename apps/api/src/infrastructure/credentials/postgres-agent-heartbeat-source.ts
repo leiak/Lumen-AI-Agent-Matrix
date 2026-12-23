@@ -17,8 +17,8 @@
  * 这是 fail-closed 方向——宁可旧凭证早死，也不给一个"状态不明"的智能体留活路。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { AgentHeartbeatSource } from "../../application/credentials/agent-heartbeat-source";
@@ -47,8 +47,10 @@ function parseInterval(value: string | null): number | null {
   return Number.isInteger(parsed) && parsed >= 1 ? parsed : null;
 }
 
-export class PostgresAgentHeartbeatSource implements AgentHeartbeatSource {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAgentHeartbeatSource extends TenantRepository implements AgentHeartbeatSource {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async resolveHeartbeatIntervalSec(ctx: RequestContext, agentId: string): Promise<number | null> {
     return this.tenantQuery(ctx, async (client) => {
@@ -65,12 +67,5 @@ export class PostgresAgentHeartbeatSource implements AgentHeartbeatSource {
       const row = result.rows[0];
       return row === undefined ? null : parseInterval(row.heartbeat_interval_sec);
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

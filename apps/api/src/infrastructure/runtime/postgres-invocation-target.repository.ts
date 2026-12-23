@@ -25,8 +25,8 @@
  * 派生索引。因此"该版本是否声明了这个能力"可以直接用 `EXISTS` 判。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -189,8 +189,13 @@ const CAPABILITY_SQL = `
      AND name = $3
    LIMIT 1`;
 
-export class PostgresInvocationTargetRepository implements InvocationTargetRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresInvocationTargetRepository
+  extends TenantRepository
+  implements InvocationTargetRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async findAgentScope(ctx: RequestContext, agentId: string): Promise<AgentInvocationScope | null> {
     return this.tenantQuery(ctx, async (client) => {
@@ -285,13 +290,6 @@ export class PostgresInvocationTargetRepository implements InvocationTargetRepos
       }
       return toRoute(row);
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }
 

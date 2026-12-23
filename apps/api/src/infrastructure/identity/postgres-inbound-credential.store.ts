@@ -33,7 +33,7 @@
 
 import { createHmac } from "node:crypto";
 import type { Pool } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 
 import type {
   InboundCredentialRecord,
@@ -54,17 +54,22 @@ interface CredentialRow {
   readonly expires_at: Date | null;
 }
 
-export class PostgresInboundCredentialStore implements InboundCredentialStore {
+export class PostgresInboundCredentialStore
+  extends TenantRepository
+  implements InboundCredentialStore
+{
   constructor(
-    private readonly pool: Pool,
+    pool: Pool,
     /** pepper（≥32 字节）。丢失 pepper = 所有已签发的入向凭证全部作废。 */
     private readonly pepper: string,
-  ) {}
+  ) {
+    super(pool);
+  }
 
   async findByPresentedKey(plaintext: string): Promise<InboundCredentialRecord | null> {
     const keyLookup = createHmac("sha256", this.pepper).update(plaintext, "utf8").digest("hex");
 
-    return withTenantTransaction(this.pool, { tenantId: null }, async (client) => {
+    return this.crossTenantQuery(async (client) => {
       // 注意：这里**不设** app.tenant_id（见文件头纪律 ①）。
       await client.query("SELECT set_config('app.key_lookup', $1, true)", [keyLookup]);
 

@@ -25,7 +25,7 @@
  */
 
 import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
@@ -53,8 +53,13 @@ function isUniqueViolation(error: unknown): boolean {
   );
 }
 
-export class PostgresRegistrationRepository implements RegistrationRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresRegistrationRepository
+  extends TenantRepository
+  implements RegistrationRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   /** 按 `(tenant_id, lower(name))` 查目录条目。 */
   async findAgentByName(ctx: RequestContext, name: string): Promise<AgentDirectoryEntry | null> {
@@ -284,13 +289,6 @@ export class PostgresRegistrationRepository implements RegistrationRepository {
         throw new Error(`部署 ${deploymentId} 不存在，无法登记实例。`);
       }
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 
   /** 插入目录条目（`create_agent = false` 时复用既有条目）。 */

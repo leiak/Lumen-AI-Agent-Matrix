@@ -63,7 +63,7 @@ agentvisor/
 │   ├── config/                            # 配置加载 + 必填校验（对应 config-env.md）
 │   ├── logger/                            # 结构化日志与脱敏
 │   ├── telemetry/                         # OTel span / 指标 / traceparent 注入
-│   ├── db/                                # 数据访问层：连接池、SET LOCAL、Repository 基类
+│   ├── db/                                # 共享数据访问层：连接池、事务/租户边界、Repository 基类、分页与行映射
 │   ├── tenancy/                           # RequestContext、角色与权限点判定
 │   └── test-utils/                        # 工厂函数、租户夹具、契约断言助手
 │
@@ -197,13 +197,66 @@ node10 **不认** `package.json` 的 `exports` 字段——它只认 `main` / `t
 
 ### 2.3 跨层强制点
 
-| 强制点   | 规则                                                                                                                                                                                                                                                                                         |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 租户边界 | 所有仓储的**公开**方法首参强制 `ctx: RequestContext`（C-10），由 ESLint 自定义规则 `no-missing-request-context` 检查                                                                                                                                                                         |
-| RLS      | 数据访问层借出连接后执行 `SELECT set_config('app.tenant_id', $1, true)`（C-10，事务内局部作用域，等价于 `SET LOCAL`），必须与事务边界同生命周期；**读操作同样必须开事务**——RLS 策略用 `current_setting('app.tenant_id', true)`，未设置时策略不匹配任何行，读操作会**静默返回空集**而不是报错 |
-| 错误码   | 业务代码**禁止**写裸数字错误码，只能用 `@agentvisor/protocol` 导出的常量                                                                                                                                                                                                                     |
-| 包络     | HTTP 响应必须经 `packages/protocol` 的包络构造器，禁止手写 `{code,message,data,...}`                                                                                                                                                                                                         |
-| 幂等     | 写接口的幂等处理统一在 `application` 层入口，键为 `Idempotency-Key`（≤128 字符）                                                                                                                                                                                                             |
+| 强制点     | 规则                                                                                                                                                                                                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 租户边界   | 所有仓储的**公开**方法首参强制 `ctx: RequestContext`（C-10），由 ESLint 自定义规则 `no-missing-request-context` 检查                                                                                                                                                                         |
+| RLS        | 数据访问层借出连接后执行 `SELECT set_config('app.tenant_id', $1, true)`（C-10，事务内局部作用域，等价于 `SET LOCAL`），必须与事务边界同生命周期；**读操作同样必须开事务**——RLS 策略用 `current_setting('app.tenant_id', true)`，未设置时策略不匹配任何行，读操作会**静默返回空集**而不是报错 |
+| 错误码     | 业务代码**禁止**写裸数字错误码，只能用 `@agentvisor/protocol` 导出的常量                                                                                                                                                                                                                     |
+| 包络       | HTTP 响应必须经 `packages/protocol` 的包络构造器，禁止手写 `{code,message,data,...}`                                                                                                                                                                                                         |
+| 幂等       | 写接口的幂等处理统一在 `application` 层入口，键为 `Idempotency-Key`（≤128 字符）                                                                                                                                                                                                             |
+| 数据访问层 | PostgreSQL 访问**一律**经 `packages/db`（见 §2.4）：仓储继承 `TenantRepository`，事务走 `tenantQuery`，分页与行映射用共享原语                                                                                                                                                                |
+
+---
+
+### 2.4 共享数据访问层（`packages/db`）
+
+`packages/db` 是**所有** PostgreSQL 访问的唯一入口。它把三件"每个仓储都要做、
+但每处都可能写错"的事收进**同一个原语**：**租户上下文 + 事务边界 + 归还连接**。
+
+| 模块             | 导出                                                      | 承担什么                                                     |
+| ---------------- | --------------------------------------------------------- | ------------------------------------------------------------ |
+| `scope.ts`       | `TenantId` / `TenantScope` / `TenantScoped`               | 租户作用域的**三态**：具体租户 / **明确**跨租户 / **未提供** |
+| `transaction.ts` | `withTenantTransaction` / `withCrossTenantTransaction`    | 事务边界 + `set_config('app.tenant_id', $1, true)`           |
+| `repository.ts`  | `TenantRepository`                                        | 基类：`tenantQuery(ctx, …)` / `crossTenantQuery(…)`          |
+| `pagination.ts`  | `appendPageParams` / `toPageResult` / `isValidPageParams` | 分页占位符拼装与分页包络（AI-12 ~ AI-16）                    |
+| `row-mapping.ts` | `toIsoString` / `toIsoOrUndefined` / `toNumberOrNull` / … | 行值归一（`TIMESTAMPTZ` → ISO、`NUMERIC` → `number`）        |
+
+> **规则 ES-89**：PostgreSQL 仓储**必须**继承 `TenantRepository`，
+> 公开方法首参仍是 `ctx: RequestContext`，事务一律走 `this.tenantQuery(ctx, …)`。
+> **禁止**在仓储里另写一份"包一层 `withTenantTransaction`"的私有方法——
+> 那会让 `BEGIN` / `set_config` / `COMMIT` 三步重新散开，而这三步**分开写就会错**：
+> 事务外设置租户变量会让 RLS 按**上一个租户**过滤，且**不报任何错**（C-64）。
+>
+> **同样禁止**在仓储里直接 `pool.connect()` / `pool.query()`——
+> 那是绕过基类的另一半路径，绕过去同样没有租户上下文，
+> 表现为 RLS **静默地**把行过滤成空集（方向是安全的，但功能是坏的）。
+> 这条的规范来源是 [ADR-0013](../adr/0013-orm-and-migration-tooling.md) 决策 5：
+> 「在数据访问层封装唯一的事务入口 … 同时加 lint 规则拦截绕过该入口的调用」。
+> 由 `agentvisor/no-direct-tenant-transaction` 强制。
+>
+> > **例外**：实栈联调脚本（`apps/api/test/live/*.live-check.ts`）**必须**直接用
+> > 应用角色连库——那正是它们要验证 RLS 是否真的在过滤。
+> > 该例外由 `.eslintrc.cjs` 的测试 `overrides` 显式声明。
+
+> **规则 ES-90**：跨租户访问**必须**显式调用 `this.crossTenantQuery(…)`，
+> 且**只允许只读**。跨租户**写**会让 RLS 完全失效——RLS 的过滤依据就是
+> `app.tenant_id`，没有它就没有任何行级兜底（C-10）。
+
+> **规则 ES-91**：分页的 `LIMIT` / `OFFSET` 占位符**必须**由 `appendPageParams`
+> 生成，**禁止**手写 `params.push(pageSize, offset)` 再拼 `$${params.length - 1}`。
+> 手写时占位符编号与参数下标会**错位一位**，SQL 引用了不存在的参数位，
+> 列表端点 100% 报 500（TC-AGENT-REPO-11 守着这条）。
+
+> **规则 ES-92**：数据库时间戳与数值列的行映射**必须**用 `row-mapping.ts`
+> 的函数，**禁止**在仓储里各写一份 `toIso`。
+> `pg` 驱动对 `NUMERIC` / `BIGINT` 返回**字符串**、对 `TIMESTAMPTZ` 返回 `Date`；
+> 漏转换不会报错，只会让 `null` / `undefined` 悄悄进响应体。
+
+> **为什么基类不依赖 `@agentvisor/tenancy`**：`tenancy` 依赖 `db`（它要从这里拿
+> `TenantId`），反向依赖会形成**包循环**，pnpm workspace 下直接构建失败。
+> 所以基类只认一个**结构化最小契约** `TenantScoped`（只要能拿出 `tenant_id`），
+> `RequestContext` 在结构上满足它——调用点因此**一行都不用改**。
+> 数据访问层需要的是**租户标识**，不是**权限信息**。
 
 ---
 
@@ -211,22 +264,29 @@ node10 **不认** `package.json` 的 `exports` 字段——它只认 `main` / `t
 
 ### 3.1 ESLint 关键规则
 
-| 规则                                                | 级别  | 说明                                                                                              |
-| --------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------- |
-| `@typescript-eslint/no-explicit-any`                | error | 禁止 `any`；用 `unknown` + 类型守卫替代                                                           |
-| `@typescript-eslint/no-floating-promises`           | error | 禁止未 `await` 的 Promise（需 type-aware linting）                                                |
-| `@typescript-eslint/explicit-module-boundary-types` | error | 导出的函数必须有显式返回类型                                                                      |
-| `@typescript-eslint/consistent-type-imports`        | error | 类型导入必须用 `import type`                                                                      |
-| `no-restricted-imports`                             | error | 禁止 `apps/*` 互相 import；禁止 `domain` 引 `@nestjs/*`、ORM、HTTP 客户端                         |
-| `import/no-cycle`                                   | error | 禁止循环依赖                                                                                      |
-| `no-restricted-syntax`                              | error | 禁止裸数字错误码字面量（`10001`、`30013` 等），必须用常量                                         |
-| `no-restricted-syntax`                              | error | 禁止 `console.log`（统一用 `@agentvisor/logger`）                                                 |
-| `no-restricted-syntax`                              | error | 禁止 `debugger`、禁止 `process.env` 直读（必须经 `@agentvisor/config`）                           |
-| `agentvisor/no-missing-request-context`             | error | 仓储的**公开**方法首参必须是 `ctx: RequestContext`（构造器与 `private`/`protected` 内部方法除外） |
-| `agentvisor/no-hardcoded-secret`                    | error | 禁止出现形如 `password`/`secret`/`token` 的硬编码字符串字面量赋值                                 |
-| `agentvisor/no-select-star`                         | error | 禁止 `SELECT *`                                                                                   |
+| 规则                                                | 级别  | 说明                                                                                                                                                                                  |
+| --------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@typescript-eslint/no-explicit-any`                | error | 禁止 `any`；用 `unknown` + 类型守卫替代                                                                                                                                               |
+| `@typescript-eslint/no-floating-promises`           | error | 禁止未 `await` 的 Promise（需 type-aware linting）                                                                                                                                    |
+| `@typescript-eslint/explicit-module-boundary-types` | error | 导出的函数必须有显式返回类型                                                                                                                                                          |
+| `@typescript-eslint/consistent-type-imports`        | error | 类型导入必须用 `import type`                                                                                                                                                          |
+| `no-restricted-imports`                             | error | 禁止 `apps/*` 互相 import；禁止 `domain` 引 `@nestjs/*`、ORM、HTTP 客户端                                                                                                             |
+| `import/no-cycle`                                   | error | 禁止循环依赖                                                                                                                                                                          |
+| `no-restricted-syntax`                              | error | 禁止裸数字错误码字面量（`10001`、`30013` 等），必须用常量                                                                                                                             |
+| `no-restricted-syntax`                              | error | 禁止 `console.log`（统一用 `@agentvisor/logger`）                                                                                                                                     |
+| `no-restricted-syntax`                              | error | 禁止 `debugger`、禁止 `process.env` 直读（必须经 `@agentvisor/config`）                                                                                                               |
+| `agentvisor/no-missing-request-context`             | error | 仓储的**公开**方法首参必须是 `ctx: RequestContext`（构造器与 `private`/`protected` 内部方法除外）                                                                                     |
+| `agentvisor/no-hardcoded-secret`                    | error | 禁止出现形如 `password`/`secret`/`token` 的硬编码字符串字面量赋值                                                                                                                     |
+| `agentvisor/no-select-star`                         | error | 禁止 `SELECT *`                                                                                                                                                                       |
+| `agentvisor/no-direct-tenant-transaction`           | error | 仓储里禁止直调 `withTenantTransaction` / `withCrossTenantTransaction`，也禁止直接 `pool.connect()` / `pool.query()`，必须走基类的 `tenantQuery` / `crossTenantQuery`（ES-89 / ES-90） |
+| `agentvisor/no-local-row-mapper`                    | error | 仓储里禁止自己定义 `toIso` / `toIsoOrUndefined` / `toNumberOrNull` 等行映射函数，必须用 `@agentvisor/db` 的 `row-mapping`（ES-92）                                                    |
 
-> **三条 `agentvisor/*` 规则由仓库私有插件实现**，代码在 `tools/eslint-plugin/`（纯 CommonJS 运行时——ESLint 直接 `require`，不能是 TS 源码）。插件自身的质量由 Jest 的 `RuleTester` 用例保证（`tools/eslint-plugin/test/`），**规则没有测试 = 规则不存在**。
+> **五条 `agentvisor/*` 规则由仓库私有插件实现**，代码在 `tools/eslint-plugin/`（纯 CommonJS 运行时——ESLint 直接 `require`，不能是 TS 源码）。插件自身的质量由 Jest 的 `RuleTester` 用例保证（`tools/eslint-plugin/test/`），**规则没有测试 = 规则不存在**。
+>
+> 后两条规则共用同一份「什么算仓储」的判定（`tools/eslint-plugin/rules/_scope.js`）：
+> **路径**命中仓储命名（`repositories/` 目录 / `*.repository.ts` / `postgres-*.ts`）、
+> **类名**以 `Repository` 结尾、或**继承了 `TenantRepository`**——三者任一命中即生效。
+> `packages/db` 自身是原语的**定义处**，不受约束（基类内部当然要直接调 `withTenantTransaction`）。
 
 > **规则 ES-44**：`process.env` 直读禁令（ES-51）**只作用于产品代码**。测试文件（`**/test/**`、`**/*.test.ts(x)`、`**/*.spec.ts(x)`）允许直接读写 `process.env`——只有测试能操纵进程环境，才能验证配置解析与连接串拼装；测试文件里的其余限制（错误码字面量、`console.*`、`debugger`）照旧生效。该例外由 `.eslintrc.cjs` 的 `overrides` 显式声明，**不得**扩散到 `src/`。
 >

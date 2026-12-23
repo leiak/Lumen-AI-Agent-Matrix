@@ -17,7 +17,7 @@
  */
 
 import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository, appendPageParams, toIsoOrUndefined, toIsoString } from "@agentvisor/db";
 import { newId } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
@@ -141,16 +141,6 @@ interface DependencyRow {
   readonly source: string;
 }
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
-/** 把可空的 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIsoOrUndefined(value: Date | string | null): string | undefined {
-  return value === null ? undefined : toIso(value);
-}
-
 /** 把数据库里的 `DATE` 归一成 `YYYY-MM-DD`。 */
 function toDateString(value: string | null): string | undefined {
   return value === null ? undefined : value.slice(0, 10);
@@ -215,8 +205,8 @@ function toCatalogRecord(row: AgentRow): AgentCatalogRecord {
     owner_team: row.owner_team ?? undefined,
     status: toCatalogStatus(row.status),
     latest_active_version_id: row.latest_active_version_id ?? undefined,
-    created_at: toIso(row.created_at),
-    updated_at: toIso(row.updated_at),
+    created_at: toIsoString(row.created_at),
+    updated_at: toIsoString(row.updated_at),
   };
 }
 
@@ -280,7 +270,7 @@ function toVersionSummary(row: {
     changelog: row.changelog ?? undefined,
     deprecate_after: toDateString(row.deprecate_after),
     retire_after: toDateString(row.retire_after),
-    created_at: toIso(row.created_at),
+    created_at: toIsoString(row.created_at),
   };
 }
 
@@ -332,8 +322,13 @@ function buildFilters(filters: AgentListFilters, params: unknown[]): string {
   return conditions.join("\n           ");
 }
 
-export class PostgresAgentCatalogRepository implements AgentCatalogRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAgentCatalogRepository
+  extends TenantRepository
+  implements AgentCatalogRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async listProjectAgents(
     ctx: RequestContext,
@@ -344,16 +339,10 @@ export class PostgresAgentCatalogRepository implements AgentCatalogRepository {
     return this.tenantQuery(ctx, async (client) => {
       const params: unknown[] = [ctx.tenant_id, ctx.project_id];
       const conditions = buildFilters(filters, params);
-      const offset = (page - 1) * pageSize;
-      params.push(pageSize, offset);
-      // 分页参数是**最后两个**：page_size 与 offset。
-      // 占位符编号必须**紧贴**它们（`params.length - 1` / `params.length`）——
-      // 写成 `params.length` / `params.length + 1` 会整体后移一位，
-      // 于是 SQL 引用了一个不存在的参数位，PostgreSQL 直接报
-      // `could not determine data type of parameter $N`，
-      // 列表端点 100% 报 500（TC-AGENT-REPO-11 守着这条）。
-      const limitPlaceholder = `$${params.length - 1}`;
-      const offsetPlaceholder = `$${params.length}`;
+      const { limit: limitPlaceholder, offset: offsetPlaceholder } = appendPageParams(params, {
+        page,
+        pageSize,
+      });
 
       const rows = await client.query<AgentListRowShape>(
         `SELECT ${AGENT_COLUMNS},
@@ -665,7 +654,7 @@ export class PostgresAgentCatalogRepository implements AgentCatalogRepository {
         version: row.version,
         manifest_hash: row.manifest_hash,
         status: row.status,
-        created_at: toIso(row.created_at),
+        created_at: toIsoString(row.created_at),
       };
     });
   }
@@ -695,7 +684,7 @@ export class PostgresAgentCatalogRepository implements AgentCatalogRepository {
         version: row.version,
         manifest: row.manifest,
         manifest_hash: row.manifest_hash,
-        created_at: toIso(row.created_at),
+        created_at: toIsoString(row.created_at),
       }));
     });
   }
@@ -798,17 +787,10 @@ export class PostgresAgentCatalogRepository implements AgentCatalogRepository {
       const createdAt = versionResult.rows[0]?.created_at;
       return {
         version_id: input.version_id,
-        created_at: createdAt === undefined ? new Date().toISOString() : toIso(createdAt),
+        created_at: createdAt === undefined ? new Date().toISOString() : toIsoString(createdAt),
         deprecated_version_ids: deprecated,
       };
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 
   /** 写一条审计事件（详情写入前先脱敏）。 */

@@ -22,8 +22,8 @@
  * 反而更难排查。读侧只做**字段投影**。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, appendPageParams } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
@@ -56,8 +56,13 @@ interface AuditEventRow {
   readonly created_at: Date | string;
 }
 
-export class PostgresAuditEventQueryRepository implements AuditEventQueryRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAuditEventQueryRepository
+  extends TenantRepository
+  implements AuditEventQueryRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async list(
     ctx: RequestContext,
@@ -95,10 +100,10 @@ export class PostgresAuditEventQueryRepository implements AuditEventQueryReposit
       }
 
       const where = conditions.join(" ");
-      const offset = (page - 1) * pageSize;
-      params.push(pageSize, offset);
-      const limitPlaceholder = `$${params.length - 1}`;
-      const offsetPlaceholder = `$${params.length}`;
+      const { limit: limitPlaceholder, offset: offsetPlaceholder } = appendPageParams(params, {
+        page,
+        pageSize,
+      });
 
       const rows = await client.query<AuditEventRow>(
         `SELECT ${AUDIT_EVENT_SELECT_COLUMNS}
@@ -125,13 +130,6 @@ export class PostgresAuditEventQueryRepository implements AuditEventQueryReposit
         total: Number(count.rows[0]?.total ?? "0"),
       };
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }
 

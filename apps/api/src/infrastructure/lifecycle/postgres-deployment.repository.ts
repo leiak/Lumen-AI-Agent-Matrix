@@ -7,8 +7,8 @@
  *   ③ 每个语句都在带 `set_config('app.tenant_id', …, true)` 的事务里执行。
  */
 
-import type { Pool, PoolClient } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import type { Pool } from "pg";
+import { TenantRepository, toIsoString } from "@agentvisor/db";
 import { newId } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
@@ -36,13 +36,10 @@ interface DeploymentRow {
 const DEPLOYMENT_COLUMNS = `id, agent_id, version_id, environment_id, project_id,
                                status, weight, display_name_override, updated_at`;
 
-/** 把 `TIMESTAMPTZ` 归一成 ISO 字符串。 */
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
-export class PostgresDeploymentRepository implements DeploymentRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresDeploymentRepository extends TenantRepository implements DeploymentRepository {
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async findDeployment(
     ctx: RequestContext,
@@ -73,7 +70,7 @@ export class PostgresDeploymentRepository implements DeploymentRepository {
         status: row.status,
         weight: row.weight,
         display_name_override: row.display_name_override ?? undefined,
-        updated_at: toIso(row.updated_at),
+        updated_at: toIsoString(row.updated_at),
       };
     });
   }
@@ -161,12 +158,5 @@ export class PostgresDeploymentRepository implements DeploymentRepository {
         );
       }
     });
-  }
-
-  // ------------------------------------------------------------------ 内部
-
-  /** 在带租户上下文的事务里执行一段逻辑。 */
-  private tenantQuery<T>(ctx: RequestContext, fn: (client: PoolClient) => Promise<T>): Promise<T> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, fn);
   }
 }

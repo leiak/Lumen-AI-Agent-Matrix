@@ -30,7 +30,7 @@
  */
 
 import type { Pool } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { SecretCipher } from "../../application/credentials/secret-cipher";
@@ -67,11 +67,16 @@ const CREDENTIAL_SQL = `
    ORDER BY created_at DESC
    LIMIT 1`;
 
-export class PostgresOutboundCredentialResolver implements OutboundCredentialResolver {
+export class PostgresOutboundCredentialResolver
+  extends TenantRepository
+  implements OutboundCredentialResolver
+{
   constructor(
-    private readonly pool: Pool,
+    pool: Pool,
     private readonly cipher: SecretCipher,
-  ) {}
+  ) {
+    super(pool);
+  }
 
   async resolve(
     ctx: RequestContext,
@@ -82,19 +87,15 @@ export class PostgresOutboundCredentialResolver implements OutboundCredentialRes
     },
   ): Promise<OutboundAuth | null> {
     // 只查库（事务内），**解封放在事务外**——KMS 调用不能占着数据库事务。
-    const row = await withTenantTransaction(
-      this.pool,
-      { tenantId: ctx.tenant_id },
-      async (client) => {
-        const result = await client.query<OutboundCredentialRow>(CREDENTIAL_SQL, [
-          ctx.tenant_id,
-          request.agent_id,
-          request.secret_ref ?? null,
-          request.auth_type === "none" ? null : request.auth_type,
-        ]);
-        return result.rows[0];
-      },
-    );
+    const row = await this.tenantQuery(ctx, async (client) => {
+      const result = await client.query<OutboundCredentialRow>(CREDENTIAL_SQL, [
+        ctx.tenant_id,
+        request.agent_id,
+        request.secret_ref ?? null,
+        request.auth_type === "none" ? null : request.auth_type,
+      ]);
+      return result.rows[0];
+    });
 
     if (row === undefined) {
       return null;

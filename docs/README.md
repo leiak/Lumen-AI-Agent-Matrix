@@ -2,7 +2,7 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：75 篇 Markdown（32,468 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,680 行）+ 26 个校验脚本 + 4 个生成器。
+**规模**：75 篇 Markdown（32,536 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,680 行）+ 26 个校验脚本 + 4 个生成器。
 
 ## 相关
 
@@ -66,7 +66,7 @@ docs/
 
 | 文档                                                     | 定位                                                                           | 行数 |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------ | ---- |
-| [api-index.md](./contracts/api-index.md)                 | 平台 HTTP 接口清单与横切语义（认证主体 / 幂等 / 分页 / 限流）；旧→新路径迁移表 | 581  |
+| [api-index.md](./contracts/api-index.md)                 | 平台 HTTP 接口清单与横切语义（认证主体 / 幂等 / 分页 / 限流）；旧→新路径迁移表 | 589  |
 | [agent-manifest.md](./contracts/agent-manifest.md)       | Manifest 字段语义、必填/条件必填、校验规则、版本化                             | 650  |
 | [response-envelope.md](./contracts/response-envelope.md) | 包络恒定字段集、错误形态、分页/异步/流式体                                     | 325  |
 | [error-codes.md](./contracts/error-codes.md)             | 错误码分区、命名规则、HTTP 映射原则、retryable、details 结构、如何新增         | 327  |
@@ -109,7 +109,7 @@ docs/
 | [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 385  |
 | [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1230 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 588  |
-| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 541  |
+| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 601  |
 | [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 630  |
 | [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 531  |
 | [deployment-topology.md](./engineering/deployment-topology.md)                 | 部署形态、组件副本、HPA、迁移 Job、可用区与 RPO/RTO                  | 542  |

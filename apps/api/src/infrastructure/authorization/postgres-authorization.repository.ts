@@ -23,17 +23,22 @@
  */
 
 import type { Pool } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext, Role } from "@agentvisor/tenancy";
 
 import type { AuthorizationRepository } from "../../application/authorization/authorization.repository";
 
-export class PostgresAuthorizationRepository implements AuthorizationRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresAuthorizationRepository
+  extends TenantRepository
+  implements AuthorizationRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   /** 取用户在目标项目内的角色集合。 */
   async findProjectRoles(ctx: RequestContext, userId: string): Promise<readonly Role[]> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    return this.tenantQuery(ctx, async (client) => {
       const result = await client.query<{ role: string }>(
         `SELECT role
            FROM project_members
@@ -48,7 +53,7 @@ export class PostgresAuthorizationRepository implements AuthorizationRepository 
 
   /** 查项目所属租户。 */
   async findProjectTenant(ctx: RequestContext, projectId: string): Promise<string | null> {
-    return withTenantTransaction(this.pool, { tenantId: ctx.tenant_id }, async (client) => {
+    return this.tenantQuery(ctx, async (client) => {
       const result = await client.query<{ tenant_id: string }>(
         `SELECT tenant_id
            FROM projects

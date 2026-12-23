@@ -22,7 +22,7 @@
  */
 
 import type { Pool } from "pg";
-import { withTenantTransaction } from "@agentvisor/db";
+import { TenantRepository } from "@agentvisor/db";
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
@@ -33,8 +33,13 @@ interface TenantRow {
   readonly id: string;
 }
 
-export class PostgresTenantDirectoryRepository implements TenantDirectoryRepository {
-  constructor(private readonly pool: Pool) {}
+export class PostgresTenantDirectoryRepository
+  extends TenantRepository
+  implements TenantDirectoryRepository
+{
+  constructor(pool: Pool) {
+    super(pool);
+  }
 
   async listTenantIds(ctx: RequestContext): Promise<readonly string[]> {
     // 主体校验在 SQL **之前**：不合格的调用方连连接都不借。
@@ -46,7 +51,7 @@ export class PostgresTenantDirectoryRepository implements TenantDirectoryReposit
     }
 
     // `tenantId: null` = 跨租户事务：不设 `app.tenant_id`。
-    return withTenantTransaction(this.pool, { tenantId: null }, async (client) => {
+    return this.crossTenantQuery(async (client) => {
       const result = await client.query<TenantRow>(
         `SELECT id
            FROM tenants

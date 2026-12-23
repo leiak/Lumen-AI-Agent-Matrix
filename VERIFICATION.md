@@ -3271,9 +3271,105 @@ bash tools/contract-check/run_all_gates.sh                # 32 项全 PASS
 
 ---
 
-## 30. 相关文档
+## 30. V-30 共享数据访问层 `packages/db`（第 8 项落地）
+
+### 30.1 这一轮做完了什么
+
+`packages/db` 此前**只有连接池**（`createPool` / `createPoolFromEnv`）——每个仓储各自实现"借连接 → 开事务 → 设租户变量 → 提交 → 归还"这一套。二十几份复制品散在 `apps/api` 与 `packages/health` 里，**每一份都可能只错一点**，而且错的方式不报错。
+
+本轮把这条链收进**一个原语**：**租户上下文 + 事务边界 + 归还连接**。
+
+| 模块             | 导出                                                      | 承担什么                                                     |
+| ---------------- | --------------------------------------------------------- | ------------------------------------------------------------ |
+| `scope.ts`       | `TenantId` / `TenantScope` / `TenantScoped`               | 租户作用域的**三态**：具体租户 / **明确**跨租户 / **未提供** |
+| `transaction.ts` | `withTenantTransaction` / `withCrossTenantTransaction`    | 事务边界 + `set_config('app.tenant_id', $1, true)`           |
+| `repository.ts`  | `TenantRepository`                                        | 基类：`tenantQuery(ctx, …)` / `crossTenantQuery(…)`          |
+| `pagination.ts`  | `appendPageParams` / `toPageResult` / `isValidPageParams` | 分页占位符拼装与分页包络（AI-12 ~ AI-16）                    |
+| `row-mapping.ts` | `toIsoString` / `toIsoOrUndefined` / `toNumberOrNull` / … | 行值归一（`TIMESTAMPTZ` → ISO、`NUMERIC` → `number`）        |
+
+### 30.2 为什么基类**不**依赖 `@agentvisor/tenancy`
+
+`packages/tenancy` 依赖 `packages/db`（它要从这里拿 `TenantId`），反向依赖会形成**包循环**，pnpm workspace 下直接构建失败。
+
+解法不是"把 `db` 挪进 `tenancy`"，而是把基类需要的东西**缩小到结构化最小**：
+
+```ts
+export interface TenantScoped {
+  readonly tenant_id: TenantId;
+}
+```
+
+`RequestContext` 在**结构上**满足它，于是仓储基类可以直接接受 `RequestContext`——**调用点一行都不用改**。
+数据访问层要的是**租户标识**，不是**权限信息**；把权限信息拉进数据层，只会让包依赖变成环。
+
+### 30.3 改造面
+
+| 维度                         | 改造前                            | 改造后                                        |
+| ---------------------------- | --------------------------------- | --------------------------------------------- |
+| 私有 `tenantQuery` 副本      | **22** 份，散在 **20** 个文件     | **0**（基类一处）                             |
+| 本地行映射函数（`toIso` 等） | **12** 个定义，散在 **11** 个文件 | **0**（`row-mapping` 一处）                   |
+| 手写分页占位符               | **4** 处                          | **0**（`appendPageParams`）                   |
+| 继承 `TenantRepository`      | **0**                             | **27**（`apps/api` 22 + `packages/health` 5） |
+
+27 个仓储里，有 **5 个的类名不以 `Repository` 结尾**
+（`PostgresAuditSink` / `PostgresCredentialDirectory` / `PostgresInboundCredentialStore` / `PostgresIdempotencyStore` / `PostgresOutboundCredentialResolver`），
+它们同样继承了基类——**判据是继承，不是命名**。
+
+### 30.4 规则落地：ES-89 ~ ES-92 + 两条新的 ESLint 规则
+
+规范写在 [工程规范 §2.4](docs/engineering/engineering-standards.md)，**校验脚本**落在仓库私有 ESLint 插件里（两条新规则 + 一份共用的「什么算仓储」判定 `tools/eslint-plugin/rules/_scope.js`）：
+
+| 规则                                      | 拦什么                                                                                              | 为什么值得拦                                                                                                                                  |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentvisor/no-direct-tenant-transaction` | 直调 `withTenantTransaction` / `withCrossTenantTransaction`；直接 `pool.connect()` / `pool.query()` | 前者让"跨租户"变成一个**看不见**的决定；后者绕过了 `BEGIN` / `set_config` / `COMMIT` 三步，租户上下文根本不存在，RLS **静默地**把行过滤成空集 |
+| `agentvisor/no-local-row-mapper`          | 在仓储里自己定义 `toIso` / `toIsoOrUndefined` / `toNumberOrNull` 等                                 | 两份副本迟早漂移，而漂移的表现不是报错，是响应体里悄悄多出一个 `null`                                                                         |
+
+`no-direct-tenant-transaction` 的后半段（禁止直接用连接池）来自 [ADR-0013](docs/adr/0013-orm-and-migration-tooling.md) 决策 5 的原文要求：「在数据访问层封装唯一的事务入口 … 同时加 lint 规则拦截绕过该入口的调用」。
+
+**判定口径**（两条规则共用）：路径命中 `repositories/` / `*.repository.ts` / `postgres-*.ts`，**或**类名以 `Repository` 结尾，**或**继承了 `TenantRepository`——三者任一命中即生效；`packages/db` 是**定义处**，不受约束。
+
+**唯一例外**：`apps/api/test/live/*.live-check.ts` 必须直接用应用角色连库——那正是它们要验证 RLS 是否真的在过滤。该例外由 `.eslintrc.cjs` 的测试 `overrides` 显式声明。
+
+### 30.5 顺带修掉的一处契约漂移
+
+`docs/contracts/api-index.md` §6.2 写的是「**12** 个分页端点」，清单里**漏了** `listBootstrapCredentials`。
+分页端点的定义是「OpenAPI 里同时声明 `page` 与 `pageSize` 的 `operationId`」，实际有 **13** 个。
+清单与计数口径已补齐，并写明 §4 操作总表的「分页」列与该清单**必须一致**（由 `_gen_api_index_table.py` 的三方交叉校验守住）。
+
+漏登记一个端点的后果不是"文档不好看"，而是**这个端点的分页语义没人守**——它不会被任何契约测试覆盖，却照样在生产里翻页。
+
+### 30.6 门禁与统计
+
+- `tsc --noEmit`（根工程）：**0** 错误。
+- ESLint（type-aware，含两条新规则）：**0** 违规。
+- Jest：**136** 个测试套件 / **2034** 个用例全部通过（其中 ESLint 插件的 `RuleTester` 用例 **54** 条）。
+- `packages/db` 覆盖率：语句 **98.78 %** / 分支 **90.24 %** / 函数 **100 %** / 行 **98.75 %**（阈值 85 / 80 / 80 / 85）。
+- Prettier `--check`：**全部通过**。
+
+### 30.7 这一轮**没有**做的事
+
+- **没有**改动任何 API 契约的形状：公开方法首参仍是 `ctx: RequestContext`，响应体一个字段没动。
+- **没有**引入 ORM 或查询构造器：[ADR-0013](docs/adr/0013-orm-and-migration-tooling.md) 选定的是"DDL 是真源、查询层只做类型安全与参数绑定"，本轮落的是**后者**的最小实现。
+- **没有**动 `apps/orchestrator-service` / `apps/worker-alert` / `worker-task` / `worker-cleanup`——它们仍是待办（第 7 / 9 / 10 项）。数据访问层是它们的**前置**：编排与告警引擎都要在事务里按租户枚举与落库。
+
+### 30.8 复现
+
+```bash
+node node_modules/tsc/bin/tsc -p tsconfig.json --noEmit
+node node_modules/eslint/bin/eslint.js . --max-warnings=0
+node node_modules/jest/bin/jest.js --silent
+node node_modules/jest/bin/jest.js packages/db --coverage --collectCoverageFrom='packages/db/src/**/*.ts'
+python docs/contracts/_gen_api_index_table.py   # openapi == roles-permissions == api-index
+python docs/_lint_docs.py                        # L0 ~ L6
+bash tools/contract-check/run_all_gates.sh       # 32 项全 PASS
+```
+
+---
+
+## 31. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
+- [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-92**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
