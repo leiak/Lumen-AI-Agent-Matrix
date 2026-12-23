@@ -227,19 +227,27 @@ export function TaskDetailPage(): JSX.Element {
             </section>
           ) : null}
 
-          <section className="vs-task-actions">
-            {mutation.isError ? <ErrorState error={mutation.error} level="block" /> : null}
-            <button
-              type="button"
-              className="vs-button vs-button--danger"
-              disabled={mutation.isPending}
-              onClick={() => {
-                mutation.mutate();
-              }}
-            >
-              {mutation.isPending ? t("task.detail.cancel.busy") : t("task.detail.cancel")}
-            </button>
-          </section>
+          {/*
+            终态任务**不显示**取消按钮：
+            服务端对 `succeeded` / `failed` / `timeout` 的取消一律返回 `30011`（409），
+            对 `canceled` 的重复取消是幂等成功——两种情况下这个按钮都只会换来
+            一个用户无法处理的错误或一次毫无意义的点击。
+          */}
+          {!terminal ? (
+            <section className="vs-task-actions">
+              {mutation.isError ? <ErrorState error={mutation.error} level="block" /> : null}
+              <button
+                type="button"
+                className="vs-button vs-button--danger"
+                disabled={mutation.isPending}
+                onClick={() => {
+                  mutation.mutate();
+                }}
+              >
+                {mutation.isPending ? t("task.detail.cancel.busy") : t("task.detail.cancel")}
+              </button>
+            </section>
+          ) : null}
         </>
       ) : null}
     </main>

@@ -2,7 +2,7 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：73 篇 Markdown（31,728 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,632 行）+ 26 个校验脚本 + 4 个生成器。
+**规模**：73 篇 Markdown（31,730 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,632 行）+ 26 个校验脚本 + 4 个生成器。
 
 ## 相关
 
@@ -107,7 +107,7 @@ docs/
 | [observability.md](./platform/observability.md)                                | 指标目录、平台能力名语义、属性字典、采样、基数治理                   | 396  |
 | [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 368  |
 | [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 322  |
-| [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1228 |
+| [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1230 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 588  |
 | [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 541  |
 | [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 622  |

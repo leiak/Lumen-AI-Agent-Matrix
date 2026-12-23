@@ -253,6 +253,28 @@ describe("V-06 异步任务页", () => {
     release?.();
   });
 
+  it("终态任务不显示取消按钮（服务端对终态取消返回 30011，按钮只会换来一个错误）", async () => {
+    renderPage(taskOnlyFetch({ ...RUNNING_TASK, status: "succeeded", progress: 100 }));
+
+    await screen.findByText("已完成");
+    expect(screen.queryByRole("button", { name: "取消任务" })).not.toBeInTheDocument();
+  });
+
+  it("已取消的任务不显示取消按钮（重复取消是幂等成功，没有可做的事）", async () => {
+    renderPage(taskOnlyFetch({ ...RUNNING_TASK, status: "canceled" }));
+
+    // 结论条与状态徽章都渲染"已取消"——等它们都到位再断言。
+    await screen.findAllByText("已取消");
+    expect(screen.queryByRole("button", { name: "取消任务" })).not.toBeInTheDocument();
+  });
+
+  it("非终态任务显示取消按钮", async () => {
+    renderPage(taskOnlyFetch());
+
+    await screen.findByText("执行中");
+    expect(screen.getByRole("button", { name: "取消任务" })).toBeInTheDocument();
+  });
+
   it("CV-10：取消不做乐观更新——页面渲染的仍是重新拉取到的结果", async () => {
     const user = userEvent.setup();
     const calls: { method: string; url: string }[] = [];

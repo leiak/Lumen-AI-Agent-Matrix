@@ -594,7 +594,7 @@
 ## 8. V-06 异步任务
 
 **端点**：`GET /v1/tasks/{task_id}` → `data` = `Task`
-**动作**：`POST /v1/tasks/{task_id}/cancel`（权限点 `task:cancel`）
+**动作**：`POST /v1/tasks/{task_id}/cancel`（权限点 `task:cancel`）——**仅在非终态（`pending` / `running`）提供取消入口**
 
 | 视图元素 | 字段路径             | 呈现                                                                          |
 | -------- | -------------------- | ----------------------------------------------------------------------------- |
@@ -611,6 +611,8 @@
 > **规则 CV-22**：结果超过 256KB 时，后端把 `data.result` 置为 `{"__ref": "s3://..."}`（见 [`stream-async.md`](../contracts/stream-async.md)）。前端遇到 `__ref` 键时**渲染为"结果已外置"链接**，**不得**把 `__ref` 当普通字段展开显示 `{"__ref": ...}` 原文——那会误导用户以为是业务字段。
 >
 > **规则 CV-23**：任务页**不轮询**。优先用 `GET /v1/projects/{project_id}/events/stream`（SSE）接收任务状态变更事件（`event_type` 含 `task`），仅在 SSE 不可用时降级为 3 秒轮询，并在页面上标注"实时通道已断开，已降级为轮询"。
+>
+> **取消入口的可见性**：服务端取消语义（`apps/api/src/application/runtime/task.usecase.ts` §6）规定——终态 `succeeded` / `failed` / `timeout` 的取消一律返回 **`30011`（HTTP 409）**，`canceled` 的重复取消虽是**幂等成功**但没有任何事可做。因此前端**只在非终态渲染取消按钮**：终态任务上的按钮只可能换来一个用户无从处理的 409，或一次毫无意义的点击。**前端"能点"不等于"该让点"。**
 
 ---
 
