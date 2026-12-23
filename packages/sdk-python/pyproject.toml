@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentvisor-sdk"
+version = "0.1.0"
+description = "AgentVisor Python 调用方 SDK"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27", "pydantic>=2.9"]
+
+[tool.setuptools.packages.find]
+include = ["visor_sdk*"]

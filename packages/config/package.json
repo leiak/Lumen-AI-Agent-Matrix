@@ -1,0 +1,27 @@
+{
+  "name": "@agentvisor/config",
+  "version": "0.1.0",
+  "private": true,
+  "description": "配置加载与必填校验（环境变量名的唯一真源是 docs/operations/config-env.md）",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.3"
+  },
+  "dependencies": {
+    "zod": "^3.24.1"
+  }
+}

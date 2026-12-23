@@ -1,0 +1,150 @@
+/*
+ * 控制台设计令牌。
+ *
+ * 真源：`docs/platform/console-visual-spec.md` §2 / §3（PLAT-VISUAL-001 v1.0）。
+ *
+ * ## 两条硬规则
+ *
+ * 1. **VS-08 / VS-30**：暗色模式**只换令牌**，组件样式一行不改。
+ *    所以这里没有 `filter: invert()`，也没有第二套组件样式表。
+ * 2. **VS-C6**：**字面色值只允许出现在本文件**。组件样式（`app.css`）里
+ *    只能引用 `var(--vs-*)`，否则颜色会散落到几十个组件里，暗色模式立刻失控。
+ *
+ * 语义色一律按「浅底 + 深字」给徽章用（VS-13），保证徽章文字对比度 ≥ 4.5:1。
+ */
+
+:root {
+  /* ---- 间距与圆角（§2.2） ---- */
+  --vs-space-1: 4px;
+  --vs-space-2: 8px;
+  --vs-space-3: 12px;
+  --vs-space-4: 16px;
+  --vs-space-6: 24px;
+  --vs-space-8: 32px;
+  --vs-radius-sm: 4px;
+  --vs-radius-md: 8px;
+  --vs-radius-lg: 12px;
+
+  /* ---- 字号阶梯（§2.4） ---- */
+  --vs-fs-xs: 12px;
+  --vs-fs-sm: 13px;
+  --vs-fs-md: 14px;
+  --vs-fs-lg: 16px;
+  --vs-fs-xl: 20px;
+  --vs-fs-2xl: 28px;
+  --vs-fs-metric: 40px;
+
+  /* ---- 中性色（§3.1） ---- */
+  --vs-bg-page: #f7f8fa;
+  --vs-bg-card: #ffffff;
+  --vs-bg-subtle: #f0f2f5;
+  --vs-fg-primary: #1f2328;
+  --vs-fg-secondary: #57606a;
+  --vs-fg-muted: #8b949e;
+  --vs-border: #d0d7de;
+  --vs-border-strong: #afb8c1;
+
+  /* ---- 期望态色（§3.2）：绿 / 灰 / 红 + 实心方块 ---- */
+  --vs-state-expected-active: #1a7f37;
+  --vs-state-expected-archived: #6e7781;
+  --vs-state-expected-deleted: #cf222e;
+
+  /* ---- 观测态色（§3.3）：绿 / 黄 / 红 / 灰 / 灰 + 圆点 ---- */
+  --vs-state-observed-online: #1a7f37;
+  --vs-state-observed-degraded: #bf8700;
+  --vs-state-observed-offline: #cf222e;
+  --vs-state-observed-disabled: #6e7781;
+  --vs-state-observed-unknown: #8b949e;
+
+  /* ---- 告警严重级色（§3.4）：只用于告警语义（VS-10） ---- */
+  --vs-state-critical: #cf222e;
+  --vs-state-warning: #bf8700;
+  --vs-state-info: #0969da;
+
+  /* ---- 通用语义色（§3.5） ---- */
+  --vs-state-success: #1a7f37;
+  --vs-state-danger: #cf222e;
+  --vs-state-neutral: #6e7781;
+
+  /* ---- 徽章（浅底 + 深字，VS-13） ---- */
+  --vs-badge-success-bg: #d8f2de;
+  --vs-badge-success-fg: #0a5c28;
+  --vs-badge-warning-bg: #fff3c4;
+  --vs-badge-warning-fg: #7a5b00;
+  --vs-badge-danger-bg: #ffe1e1;
+  --vs-badge-danger-fg: #9a1b22;
+  --vs-badge-info-bg: #d6e9ff;
+  --vs-badge-info-fg: #0a4c9b;
+  --vs-badge-neutral-bg: #e7eaee;
+  --vs-badge-neutral-fg: #4a5259;
+  /* unknown 与 disabled 必须可区分（VS-09）：底色更浅，文字更弱但仍达 4.5:1。 */
+  --vs-badge-unknown-bg: #f0f1f3;
+  --vs-badge-unknown-fg: #737b84;
+
+  /* ---- 图表序列色（§3.6）：与状态色分属两套调色板（VS-12） ---- */
+  --vs-chart-1: #0969da;
+  --vs-chart-2: #bf8700;
+  --vs-chart-3: #1a7f37;
+  --vs-chart-4: #8250df;
+  --vs-chart-5: #db6d28;
+  --vs-chart-6: #cf222e;
+  --vs-chart-7: #0f766e;
+  --vs-chart-8: #6e7781;
+
+  /* ---- 布局 ---- */
+  --vs-topbar-height: 48px;
+  --vs-sidenav-width: 240px;
+  --vs-row-height: 44px;
+}
+
+[data-theme="dark"] {
+  --vs-bg-page: #0e1116;
+  --vs-bg-card: #161b22;
+  --vs-bg-subtle: #1c2128;
+  --vs-fg-primary: #e6edf3;
+  --vs-fg-secondary: #8b949e;
+  --vs-fg-muted: #6e7681;
+  --vs-border: #30363d;
+  --vs-border-strong: #484f58;
+
+  --vs-state-expected-active: #3fb950;
+  --vs-state-expected-archived: #8b949e;
+  --vs-state-expected-deleted: #f85149;
+
+  --vs-state-observed-online: #3fb950;
+  --vs-state-observed-degraded: #d29922;
+  --vs-state-observed-offline: #f85149;
+  --vs-state-observed-disabled: #8b949e;
+  --vs-state-observed-unknown: #6e7681;
+
+  --vs-state-critical: #f85149;
+  --vs-state-warning: #d29922;
+  --vs-state-info: #58a6ff;
+
+  --vs-state-success: #3fb950;
+  --vs-state-danger: #f85149;
+  --vs-state-neutral: #8b949e;
+
+  /* 暗色模式：深底 + 亮字（VS-13）。 */
+  --vs-badge-success-bg: #12331c;
+  --vs-badge-success-fg: #7ee2a0;
+  --vs-badge-warning-bg: #3a2e00;
+  --vs-badge-warning-fg: #f2cc60;
+  --vs-badge-danger-bg: #3d1416;
+  --vs-badge-danger-fg: #ff9b9b;
+  --vs-badge-info-bg: #0b2e52;
+  --vs-badge-info-fg: #8fc4ff;
+  --vs-badge-neutral-bg: #23282f;
+  --vs-badge-neutral-fg: #b6bdc6;
+  --vs-badge-unknown-bg: #1c2128;
+  --vs-badge-unknown-fg: #9aa3ac;
+
+  --vs-chart-1: #58a6ff;
+  --vs-chart-2: #d29922;
+  --vs-chart-3: #3fb950;
+  --vs-chart-4: #bc8cff;
+  --vs-chart-5: #ffa657;
+  --vs-chart-6: #f85149;
+  --vs-chart-7: #2dd4bf;
+  --vs-chart-8: #8b949e;
+}

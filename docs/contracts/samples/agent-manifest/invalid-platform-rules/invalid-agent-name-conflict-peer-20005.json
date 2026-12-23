@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.1",
+  "agent": {
+    "name": "contract-reviewer",
+    "display_name": "合同审查助手",
+    "type": "llm_agent",
+    "version": "1.0.0",
+    "description": "审查合同条款并输出风险标注。"
+  },
+  "project": {
+    "project_id": "prj_2K8QF3M5T7X9B1C3D5F7H9J2M4",
+    "environment": "dev"
+  },
+  "runtime": {
+    "protocol": "https",
+    "contract_mode": "native",
+    "base_url": "https://agents.internal.example.com",
+    "invoke_path": "/v1/invoke",
+    "health_path": "/v1/health",
+    "streaming": false,
+    "async_task": false,
+    "timeout_ms": 30000
+  },
+  "auth": {
+    "type": "api_key",
+    "header": "X-Agent-Key",
+    "secret_ref": "secret://project/prj_2K8QF3M5T7X9B1C3D5F7H9J2M4/reviewer_key"
+  },
+  "capabilities": [
+    {
+      "name": "review_contract",
+      "description": "审查合同文本并返回风险项。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clause": {
+                  "type": "string"
+                },
+                "risk": {
+                  "type": "string"
+                }
+              },
+              "required": ["clause", "risk"]
+            }
+          }
+        },
+        "required": ["issues"]
+      },
+      "supports_stream": false,
+      "supports_async": false
+    }
+  ],
+  "resources": {
+    "max_concurrency": 16,
+    "rate_limit_qps": 50
+  },
+  "observability": {
+    "log_report": false,
+    "metrics_report": false,
+    "trace_propagation": false
+  },
+  "health": {
+    "heartbeat_interval_sec": 30,
+    "offline_timeout_sec": 90
+  }
+}

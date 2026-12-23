@@ -1,0 +1,40 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@agentvisor/protocol": ["packages/protocol/src/index.ts"],
+      "@agentvisor/config": ["packages/config/src/index.ts"],
+      "@agentvisor/logger": ["packages/logger/src/index.ts"],
+      "@agentvisor/telemetry": ["packages/telemetry/src/index.ts"],
+      "@agentvisor/db": ["packages/db/src/index.ts"],
+      "@agentvisor/health": ["packages/health/src/index.ts"],
+      "@agentvisor/health/domain": ["packages/health/src/domain/index.ts"],
+      "@agentvisor/health/application": ["packages/health/src/application/index.ts"],
+      "@agentvisor/health/infrastructure": ["packages/health/src/infrastructure/index.ts"],
+      "@agentvisor/health/testing": ["packages/health/test/support/fakes.ts"],
+      "@agentvisor/tenancy": ["packages/tenancy/src/index.ts"],
+      "@agentvisor/adapter-sdk": ["packages/adapter-sdk/src/index.ts"],
+      "@agentvisor/test-utils": ["packages/test-utils/src/index.ts"],
+      "@agentvisor/sdk-typescript": ["packages/sdk-typescript/src/index.ts"]
+    }
+  },
+  "include": [
+    "apps/*/src/**/*.ts",
+    "apps/*/test/**/*.ts",
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts",
+    "jest.config.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/dist",
+    "**/coverage",
+    // 前端 SPA 有**自己**的 tsconfig（DOM lib + JSX + vitest 类型）。
+    // 把它排除在 Node 侧工程之外，否则 `document` / `React` 这些类型在
+    // Node 侧工程里不存在，类型检查会报一片假错。
+    // 它由 `pnpm typecheck` 里的 `tsc -p apps/console/tsconfig.json` 单独覆盖。
+    "apps/console/**"
+  ]
+}

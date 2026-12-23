@@ -1,0 +1,4415 @@
+openapi: 3.1.0
+
+info:
+  title: AgentVisor Platform API
+  version: "1.1.0"
+  description: |
+    # AgentVisor 平台 API（v1）
+
+    ## 统一约定
+
+    - **前缀**：所有路径以 `/v1` 开头。
+    - **包络**：所有 JSON 响应统一使用 `Envelope` 结构
+      （`code / message / data / trace_id / request_id / timestamp`），
+      成功 `code=0`，失败 `data=null` 且带可选 `details`。语义见
+      [response-envelope.md](./response-envelope.md)。
+    - **HTTP 状态码与业务 code 双轨**：平台 API 侧，失败必有非 2xx HTTP 状态，
+      且 `code → HTTP` 是函数（每个 code 唯一确定一个 HTTP 状态；同一 HTTP 状态可承载多个 code，
+      唯一真源 [error-codes.yaml](./error-codes.yaml)）。
+      智能体侧（平台 → 智能体）允许 `HTTP 200 + 非 0 code`，由 Adapter 归一化。
+    - **认证主体**：见下表。**每个端点的 `security` 字段即为其认证主体**，
+      与 [api-index.md](./api-index.md) 的矩阵一一对应。
+
+    | 主体 | 凭据 | 覆盖范围 |
+    |---|---|---|
+    | `user` | OIDC JWT Bearer | 控制台与外部调用方操作 |
+    | `agent` | `X-Agent-Key` | 智能体自身的注册/心跳/状态/配置/事件上报 |
+    | `agent-bootstrap` | `X-Agent-Key`（租户级 bootstrap key） | 首次注册与 Manifest 校验 |
+    | `internal` | 服务间令牌 | 平台内部服务互调 |
+
+    - **Agent Key 定位原则**：使用 `agentKey` 时，服务端**一律以 key 反查出的
+      `agent_id` 为准，不信任 URL 路径中的 `agent_id`**；不一致返回 `40009`。
+    - **分页**：offset 分页，`page` 从 1 起，`page_size` 默认 20、上限 200。
+    - **幂等**：写操作支持 `Idempotency-Key` 请求头。同 key + 同 body 幂等成功，
+      同 key + 不同 body 返回 `10010`。
+    - **trace**：请求可携带 W3C `traceparent`；平台以其为唯一权威。
+      响应头固定返回 `X-Trace-Id` 与 `X-Request-Id`。
+
+    ## 错误码
+
+    **完整码表以 [error-codes.yaml](./error-codes.yaml) 为唯一真源**（本文档内嵌的是同一份数据的只读快照，
+    由 CI 校验两者一致）。规则：
+
+    - **平台 API 侧**：失败必有非 2xx HTTP 状态，且 `code → HTTP` 是函数（每个码唯一确定一个 HTTP 状态）。
+    - **智能体侧**（平台 → 智能体）：允许 `HTTP 200 + 非 0 code`，由 Adapter 归一化（ADR-0008）。
+    - `retryable=true` 表示调用方可在相同幂等键下自动重试。
+    - `details` 的字段结构由对应码定义，未列出的字段不应出现。
+
+    | code | HTTP | const | 说明 | 可重试 |
+    |---|---|---|---|---|
+    | 0 | 200 | `OK` | 请求成功。data 承载业务结果。 | 否 |
+    | 10001 | 400 | `INVALID_PARAM` | 请求参数不合法。details.field 指出具体字段，details.reason 说明原因。 | 否 |
+    | 10002 | 400 | `INVALID_JSON` | 请求体不是合法 JSON，或不符合目标 schema。 | 否 |
+    | 10003 | 415 | `UNSUPPORTED_CONTENT_TYPE` | Content-Type 不受支持。平台只接受 application/json（流式接口除外）。 | 否 |
+    | 10004 | 404 | `NOT_FOUND` | 通用资源不存在。语义更明确的资源请使用各自的专属码（如 20013）。 | 否 |
+    | 10005 | 409 | `CONFLICT` | 通用资源冲突。语义更明确的冲突请使用 20002 / 20005。 | 否 |
+    | 10006 | 429 | `RATE_LIMITED` | 短窗口速率超限（滑动窗口，默认 1s/1min）。响应必须带 X-RateLimit-Limit / X-RateLimit-Remaining / X-R… | 是 |
+    | 10007 | 413 | `PAYLOAD_TOO_LARGE` | 请求体超过 max_payload_bytes 限制（默认 1MB）。 | 否 |
+    | 10008 | 409 | `RETIRED_INVALID_CURSOR` | 【已作废，保留码位不复用】平台已统一为 offset 分页（见 C-17）。 任何客户端收到本码说明使用了过期的分页实现。 | 否 |
+    | 10009 | 400 | `RESERVED` | 【预留码位，不可使用】按 ADR-0002 保留，避免与历史码段混淆。 | 否 |
+    | 10010 | 409 | `IDEMPOTENCY_KEY_CONFLICT` | 相同 Idempotency-Key 被用于不同的请求体。平台不会执行第二次请求。 相同 key + 相同 body 返回首次结果（幂等成功，HTTP 20… | 否 |
+    | 20001 | 400 | `MANIFEST_INVALID` | Manifest 不符合 agent-manifest.schema.json 或跨字段规则。 details.errors 逐条给出 JSON Point… | 否 |
+    | 20002 | 409 | `AGENT_VERSION_EXISTS` | 同一 agent 下同版本号但 manifest 内容不同（manifest_hash 不一致）。 注意：内容完全一致时返回 HTTP 200 幂等成功，不… | 否 |
+    | 20003 | 401 | `CREDENTIAL_INVALID` | 出向：平台持有的调用凭证被智能体拒绝（details.direction=outbound）。 入向：智能体拒绝平台签名或 Agent Key（detail… | 否 |
+    | 20004 | 410 | `CREDENTIAL_EXPIRED` | 出向或入向凭证已超过 expires_at。需轮换。 | 否 |
+    | 20005 | 409 | `AGENT_NAME_CONFLICT` | 同一租户内 agent.name 已存在（唯一性作用域为租户，见 C-06 裁决）。 名称唯一键为 lower(name)，大小写不敏感。 | 否 |
+    | 20006 | 400 | `CAPABILITY_DUPLICATE` | 同一 Manifest 内 capabilities 数组出现重复的 name。 | 否 |
+    | 20007 | 400 | `SCHEMA_INVALID` | capability 的 input_schema / output_schema 不是合法的 JSON Schema， 或 type 不是 object。… | 否 |
+    | 20008 | 503 | `HEALTH_CHECK_FAILED` | 注册流程中平台对 health_path 的连通性探测失败。 HTTP 状态为 503 而非 422，因为语义是"依赖侧不健康"（C-11 裁决）。 | 是 |
+    | 20009 | 409 | `ENV_NOT_ALLOWED` | 目标环境不存在且项目未开启自动创建环境，或环境名不合法。 | 否 |
+    | 20010 | 409 | `VERSION_RETIRED` | 版本状态为 retired，禁止调用。deprecated 状态仍可调用，仅返回告警头。 | 否 |
+    | 20011 | 404 | `DEPLOYMENT_NOT_FOUND` | 指定的 agent 在该 project+environment 下没有部署记录。 | 否 |
+    | 20012 | 409 | `DEPLOYMENT_STATE_INVALID` | 对处于非法状态的部署执行了状态迁移操作。 期望态状态机见 docs/domain/state-machines.md。 | 否 |
+    | 20013 | 404 | `AGENT_NOT_FOUND` | agent_id 不存在，或不存在于当前租户。 | 否 |
+    | 20014 | 403 | `AGENT_DISABLED` | 部署处于 disabled 期望态，调用被拒绝。 | 否 |
+    | 20015 | 400 | `CONTRACT_MODE_UNSUPPORTED` | contract_mode 不在支持列表，或该模式下缺少必填的适配器配置。 | 否 |
+    | 20016 | 400 | `MANIFEST_VERSION_UNSUPPORTED` | schema_version 不在平台当前支持的版本集合内。 | 否 |
+    | 20017 | 400 | `DEPENDENCY_INVALID` | Manifest 的 dependencies[] 声明不合法（自环、指向不存在的 agent、缺 capability）。 | 否 |
+    | 30001 | 503 | `AGENT_OFFLINE` | 部署的派生 runtime_status 为 offline（心跳超时或探测持续失败）。 客户端可重试，但应在熔断阈值内。 | 是 |
+    | 30002 | 504 | `AGENT_TIMEOUT` | 在 timeout_ms 内未收到智能体的完整响应。 | 是 |
+    | 30003 | 400 | `CAPABILITY_UNSUPPORTED` | 智能体声明不具备该能力，或该能力未开启流式/异步却收到对应请求。 | 否 |
+    | 30004 | 502 | `ADAPTER_ERROR` | Adapter 在协议转换、凭证注入或错误翻译过程中失败。 | 是 |
+    | 30005 | 502 | `AGENT_BAD_RESPONSE` | 智能体返回的内容不是合法 JSON，或不符合统一包络结构。 | 是 |
+    | 30006 | 503 | `AGENT_OVERLOADED` | 已达到 max_concurrency 或能力级并发上限。 | 是 |
+    | 30007 | 400 | `STREAM_UNSUPPORTED` | 请求了 stream=true，但该能力或该接入模式不支持流式。 | 否 |
+    | 30008 | 400 | `ASYNC_UNSUPPORTED` | 请求了 async=true，但该能力不支持异步任务。 | 否 |
+    | 30009 | 504 | `TASK_TIMEOUT` | 异步任务超过最长执行时限（默认 24h）仍未完成。 | 否 |
+    | 30010 | 500 | `TASK_FAILED` | 异步任务执行失败。注意：轮询 GET /v1/tasks/{task_id} 本身仍返回 HTTP 200， 失败信息体现在 task.status 与 t… | 否 |
+    | 30011 | 409 | `TASK_CANCELED` | 对已取消或已结束的任务执行了取消操作。 | 否 |
+    | 30012 | 404 | `TASK_NOT_FOUND` | task_id 不存在，或不属于当前租户。 | 否 |
+    | 30013 | 502 | `OUTPUT_SCHEMA_VIOLATION` | 智能体返回的 data 不符合该能力声明的 output_schema。 | 否 |
+    | 30014 | 404 | `CAPABILITY_NOT_FOUND` | 该 agent 版本的 Manifest 中未声明此能力。与 30003 的区别：30003 是智能体明确拒绝，30014 是平台侧查不到声明。 | 否 |
+    | 30015 | 502 | `STREAM_PROTOCOL_VIOLATION` | SSE 事件序列违反契约（缺 start / 非 start 开头 / seq 非单调递增 / 缺 end 或 error）。 | 否 |
+    | 40001 | 403 | `PROJECT_FORBIDDEN` | 调用方不是该项目成员，或对项目数据的访问被 RLS 拒绝。 | 否 |
+    | 40002 | 401 | `UNAUTHENTICATED` | 缺少凭据、凭据格式非法，或使用的凭据类型不适用于该接口。 | 否 |
+    | 40003 | 403 | `TENANT_FORBIDDEN` | 跨租户访问被拒绝。触发时写审计事件 action=permission.change。 | 否 |
+    | 40004 | 403 | `ROLE_FORBIDDEN` | 角色不包含所需权限点。语义严格限定为 RBAC 判定失败， 配额超限请用 40007（C-01 裁决）。 | 否 |
+    | 40005 | 403 | `ENV_FORBIDDEN` | 目标环境不允许该操作（例如 debug 接口仅限 dev/test，见 C-60 裁决）。 | 否 |
+    | 40006 | 401 | `TOKEN_EXPIRED` | JWT 已过期。客户端应刷新令牌后重试。 | 是 |
+    | 40007 | 429 | `QUOTA_EXCEEDED` | 长窗口配额（项目级调用量 / 存储 / 任务数）耗尽。 与 10006（短窗口速率）的区别见 docs/security/rate-quota.md。 | 否 |
+    | 40008 | 401 | `AGENT_KEY_INVALID` | X-Agent-Key 不存在、已吊销、已过期或格式非法。 | 否 |
+    | 40009 | 403 | `AGENT_KEY_MISMATCH` | Agent Key 与 URL 中的 agent_id 不绑定。服务端一律以 key 反查出的 agent_id 为准，不信任 URL 参数（C-04 裁决… | 否 |
+    | 40010 | 401 | `SIGNATURE_INVALID` | X-Platform-Signature 与服务端计算值不匹配（智能体侧校验平台请求时返回）。 | 否 |
+    | 40011 | 401 | `SIGNATURE_EXPIRED` | X-Platform-Timestamp 与服务端时间差超过允许窗口（默认 ±300s）。 | 否 |
+    | 50001 | 500 | `INTERNAL_ERROR` | 未分类的平台内部异常。必须记录 trace_id 与堆栈。 | 是 |
+    | 50002 | 503 | `DEPENDENCY_UNAVAILABLE` | 外部依赖（Redis / MQ / 智能体上游）不可用。 | 是 |
+    | 50003 | 504 | `DEPENDENCY_TIMEOUT` | 外部依赖调用超时。 | 是 |
+    | 50004 | 500 | `DB_ERROR` | 数据库操作失败。 | 是 |
+    | 50005 | 503 | `MQ_UNAVAILABLE` | 事件总线不可用。事件写入失败走 outbox 重试，不阻断主链路。 | 是 |
+    | 50006 | 500 | `SERIALIZATION_ERROR` | 请求/响应体与目标 schema 互不兼容（序列化或反序列化抛错）。 | 否 |
+    | 50007 | 503 | `SECRET_UNAVAILABLE` | KMS/Vault 不可用或 secret_ref 解析失败。 | 是 |
+    | 50008 | 503 | `TEMPORAL_UNAVAILABLE` | Temporal 服务不可用，编排无法提交或查询执行态。 | 是 |
+    | 50009 | 500 | `STORAGE_ERROR` | 对象存储读写失败（大结果外置、流式分片落地）。 | 是 |
+  contact:
+    name: AgentVisor Platform Team
+  license:
+    name: Proprietary
+
+servers:
+  - url: https://api.agentvisor.dev
+    description: 生产
+  - url: https://api.staging.agentvisor.dev
+    description: 预发
+  - url: http://localhost:8080
+    description: 本地开发
+
+tags:
+  - name: projects
+    description: 项目、环境、成员
+  - name: registry
+    description: 注册与生命周期
+  - name: credentials
+    description: 凭证管理
+  - name: invoke
+    description: 调用与调试
+  - name: observability
+    description: 指标、日志、调用链、拓扑
+  - name: alerting
+    description: 告警规则与告警实例
+  - name: audit
+    description: 审计
+  - name: config
+    description: 配置与事件
+  - name: orchestration
+    description: 编排
+  - name: realtime
+    description: 实时推送
+
+# =====================================================================
+# 安全方案
+# =====================================================================
+security:
+  - userJwt: []
+
+components:
+  securitySchemes:
+    userJwt:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        OIDC IdP 签发的 JWT。Claims 规范见
+        [../security/auth-security.md](../security/auth-security.md)。
+        必须包含 `sub` / `tenant_id` / `roles` / `projects`。
+    agentKey:
+      type: apiKey
+      in: header
+      name: X-Agent-Key
+      description: |
+        智能体入向凭证。格式 `ak_<前缀>_<随机>`。服务端按 key 哈希反查 agent_id，
+        **不信任路径中的 agent_id**。校验失败返回 `40008`，与路径不匹配返回 `40009`。
+    agentBootstrapKey:
+      type: apiKey
+      in: header
+      name: X-Agent-Key
+      description: |
+        租户级 bootstrap key，用于首次注册与 Manifest 校验。
+        scope=tenant 的入向凭证，与 agentKey 共用请求头但语义不同。
+    internalToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: 服务间令牌，仅用于平台内部 RPC，不对外暴露。
+
+  # =================================================================
+  # 通用参数
+  # =================================================================
+  parameters:
+    projectId:
+      name: project_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^prj_[0-9A-HJKMNP-TV-Z]{26}$' }
+      description: 项目 ID
+    agentId:
+      name: agent_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^agt_[0-9A-HJKMNP-TV-Z]{26}$' }
+      description: 智能体 ID
+    envId:
+      name: env_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^env_[0-9A-HJKMNP-TV-Z]{26}$' }
+      description: 环境 ID
+    versionId:
+      name: version_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^agv_[0-9A-HJKMNP-TV-Z]{26}$' }
+      description: 智能体版本 ID（统一用 id，不用 version 字符串）
+    page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    pageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+    idempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, maxLength: 128 }
+      description: |
+        幂等键。相同 key + 相同 body 返回首次结果；同 key + 不同 body 返回 `10010`。
+    traceparent:
+      name: traceparent
+      in: header
+      required: false
+      schema: { type: string }
+      description: W3C Trace Context。平台以其为唯一权威，`X-Platform-Trace-Id` 仅为镜像头。
+
+  # =================================================================
+  # 通用响应
+  # =================================================================
+  responses:
+    BadRequest:
+      description: 参数校验失败
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          examples:
+            invalidParam:
+              value:
+                code: 10001
+                message: invalid parameter
+                data: null
+                trace_id: tr_01HZY3K9MNPQRSTVWXYZ01234AB
+                request_id: req_01HZY3K9MNPQRSTVWXYZ01234AB
+                timestamp: "2026-12-12T10:00:00Z"
+                details: { field: capability, reason: not declared in manifest }
+    Unauthorized:
+      description: 未认证或凭证无效
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: 权限不足（角色/项目/环境/租户边界）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: 资源冲突
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Gone:
+      description: 资源已不可用（凭证过期 / 版本已下线 / 环境已删除）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    PayloadTooLarge:
+      description: 请求体超过 max_payload_bytes 限制
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    UnsupportedMediaType:
+      description: Content-Type 不受支持（平台只接受 application/json，流式接口除外）
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimited:
+      description: 触发速率限制
+      headers:
+        X-RateLimit-Limit: { schema: { type: integer } }
+        X-RateLimit-Remaining: { schema: { type: integer } }
+        X-RateLimit-Reset: { schema: { type: integer } }
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    QuotaExceeded:
+      description: 配额超限
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    InternalError:
+      description: 平台内部错误
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ServiceUnavailable:
+      description: 依赖不可用
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  headers:
+    XTraceId:
+      description: 链路标识，与响应体 trace_id 一致
+      schema: { type: string }
+    XRequestId:
+      description: 请求标识，与响应体 request_id 一致
+      schema: { type: string }
+
+  # =================================================================
+  # 数据模型
+  # =================================================================
+  schemas:
+    # >>> BEGIN GENERATED: schemas >>>
+    # 本区间由 sync-openapi-schemas.py 生成，勿手工编辑。
+    # 真源见同目录 agent-manifest.schema.json / orchestration.schema.json；
+    # CI 用 verify-contracts.py --check 校验镜像与真源逐字节一致。
+    # --- 真源：agent-manifest.schema.json ---
+    AgentManifest:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      $id: https://agentvisor.dev/schemas/agent-manifest/1.1/agent-manifest.schema.json
+      title: AgentManifest
+      description: AgentVisor 智能体注册清单。平台以此为唯一准真源校验注册请求。schema_version 1.1 新增 runtime.contract_mode、auth.secret_ref、dependencies[]、resources.capability_max_concurrency。
+      type: object
+      required:
+      - schema_version
+      - agent
+      - project
+      - runtime
+      - auth
+      - capabilities
+      - resources
+      - observability
+      - health
+      additionalProperties: false
+      properties:
+        schema_version:
+          description: Manifest 规范版本。平台同时支持 1.0 与 1.1；1.0 视为 native 模式且 auth 不使用 secret_ref。
+          type: string
+          enum:
+          - '1.0'
+          - '1.1'
+        agent:
+          type: object
+          required:
+          - name
+          - display_name
+          - type
+          - version
+          - description
+          additionalProperties: false
+          properties:
+            name:
+              description: 智能体唯一名。唯一性作用域为租户（大小写不敏感）。
+              type: string
+              pattern: ^[a-z][a-z0-9-]{1,63}$
+              maxLength: 64
+            display_name:
+              type: string
+              minLength: 1
+              maxLength: 128
+            type:
+              description: 智能体类型。决定控制台图标、默认能力集与可用的 adapter profile。
+              type: string
+              enum:
+              - llm_agent
+              - workflow_agent
+              - api_agent
+              - rpa_agent
+              - human_agent
+              - tool_agent
+            version:
+              description: SemVer。MAJOR 变更必须为破坏性且需 allow_breaking=true。
+              type: string
+              pattern: ^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$
+            description:
+              type: string
+              maxLength: 1024
+            vendor:
+              type: string
+              maxLength: 128
+            tags:
+              type: array
+              items:
+                type: string
+                maxLength: 32
+              maxItems: 20
+            owner_team:
+              description: 负责团队标识，用于告警路由与成本归集。
+              type: string
+              maxLength: 64
+        project:
+          type: object
+          required:
+          - project_id
+          - environment
+          additionalProperties: false
+          properties:
+            project_id:
+              description: 注册目标项目。
+              type: string
+              pattern: ^prj_[0-9A-HJKMNP-TV-Z]{26}$
+            environment:
+              description: 环境名（非 id）。注册时平台按 (project_id, environment) upsert 解析为 environment_id。内置环境 dev/test/staging/prod，但允许自定义。
+              type: string
+              pattern: ^[a-z][a-z0-9_-]{1,31}$
+        runtime:
+          type: object
+          required:
+          - protocol
+          - contract_mode
+          - base_url
+          - invoke_path
+          - health_path
+          - streaming
+          - async_task
+          - timeout_ms
+          additionalProperties: false
+          properties:
+            protocol:
+              description: 传输协议。
+              type: string
+              enum:
+              - http
+              - https
+              - grpc
+              - ws
+              - mq
+            contract_mode:
+              description: 接入模式。native = 智能体原生实现 AgentVisor 契约（新接入唯一允许）；adapted = 存量系统，由平台 adapter 负责协议转换。详见
+                ADR-0007。
+              type: string
+              enum:
+              - native
+              - adapted
+            adapter:
+              description: contract_mode=adapted 时必填，指向平台侧适配器实现标识。
+              type: string
+              pattern: ^[a-z][a-z0-9_-]{1,63}$
+            adapter_config:
+              description: 适配器私有配置。内容由 adapter profile 定义，平台不做通用校验。
+              type: object
+            base_url:
+              description: 智能体基础地址。prod 环境强制 https。
+              type: string
+              format: uri
+              pattern: ^https?://
+              maxLength: 2048
+            invoke_path:
+              type: string
+              pattern: ^/
+              maxLength: 512
+            health_path:
+              type: string
+              pattern: ^/
+              maxLength: 512
+            streaming:
+              description: 运行时是否支持流式。为能力级 supports_stream 的上界。
+              type: boolean
+            async_task:
+              description: 运行时是否支持异步任务。为能力级 supports_async 的上界。
+              type: boolean
+            timeout_ms:
+              description: 默认超时。平台实际超时取 min(manifest.timeout_ms, options.timeout_ms, 部署配置)。
+              type: integer
+              minimum: 100
+              maximum: 600000
+            max_payload_bytes:
+              type: integer
+              minimum: 1024
+              maximum: 10485760
+        auth:
+          description: 平台调用智能体时使用的出向认证方式。密钥本身不入 Manifest，只填 secret_ref 引用。
+          type: object
+          required:
+          - type
+          additionalProperties: false
+          properties:
+            type:
+              type: string
+              enum:
+              - api_key
+              - oauth2
+              - mtls
+              - none
+            header:
+              description: api_key 模式下承载密钥的请求头名。
+              type: string
+              pattern: ^[A-Za-z0-9-]{1,64}$
+            secret_ref:
+              description: 密钥引用。格式 secret://<scope>/<id>/<name>，scope ∈ platform|tenant|project|environment|deployment。
+              type: string
+              pattern: ^secret://(platform|tenant|project|environment|deployment)/[A-Za-z0-9_.:-]+/[A-Za-z0-9_.:-]+$
+            token_url:
+              description: oauth2 模式的令牌端点。
+              type: string
+              format: uri
+              pattern: ^https?://
+            scopes:
+              type: array
+              items:
+                type: string
+                maxLength: 128
+              maxItems: 32
+            ca_ref:
+              description: mtls 模式下的 CA 证书引用。
+              type: string
+              pattern: ^secret://[A-Za-z0-9_.:-]+/[A-Za-z0-9_.:-]+/[A-Za-z0-9_.:-]+$
+          oneOf:
+          - title: api_key
+            required:
+            - type
+            - header
+            properties:
+              type:
+                const: api_key
+          - title: oauth2
+            required:
+            - type
+            - token_url
+            properties:
+              type:
+                const: oauth2
+          - title: mtls
+            required:
+            - type
+            properties:
+              type:
+                const: mtls
+          - title: none
+            required:
+            - type
+            properties:
+              type:
+                const: none
+        capabilities:
+          description: 能力声明。至少 1 个。name 在本 Manifest 内唯一。
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required:
+            - name
+            - description
+            - input_schema
+            - output_schema
+            - supports_stream
+            - supports_async
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                pattern: ^[a-z][a-z0-9_]{1,63}$
+                maxLength: 64
+              description:
+                type: string
+                maxLength: 512
+              input_schema:
+                description: JSON Schema，type 必须为 object。
+                type: object
+                required:
+                - type
+                properties:
+                  type:
+                    const: object
+              output_schema:
+                description: JSON Schema，type 必须为 object。
+                type: object
+                required:
+                - type
+                properties:
+                  type:
+                    const: object
+              supports_stream:
+                type: boolean
+              supports_async:
+                type: boolean
+              tags:
+                type: array
+                items:
+                  type: string
+                  maxLength: 32
+                maxItems: 20
+              dangerous:
+                description: 标记为高危操作。控制台调用前需二次确认，编排中需显式 allow_dangerous。
+                type: boolean
+                default: false
+        dependencies:
+          description: 声明对其他智能体的业务依赖。用于拓扑图 depends_on 边（kind=business_dep）。runtime_dep 边由调用链自动反填，不需声明。
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required:
+            - agent_name
+            - capability
+            additionalProperties: false
+            properties:
+              agent_name:
+                description: 被依赖的智能体名（同租户内）。
+                type: string
+                pattern: ^[a-z][a-z0-9-]{1,63}$
+              capability:
+                description: 被依赖的能力名。
+                type: string
+                pattern: ^[a-z][a-z0-9_]{1,63}$
+              optional:
+                type: boolean
+                default: false
+        resources:
+          type: object
+          required:
+          - max_concurrency
+          - rate_limit_qps
+          additionalProperties: false
+          properties:
+            max_concurrency:
+              description: 实例级并发上限。
+              type: integer
+              minimum: 1
+              maximum: 10000
+            rate_limit_qps:
+              description: 智能体自述的建议 QPS，0 表示不声明。平台实际限流取 min(本值, 项目级 QPS)。
+              type: integer
+              minimum: 0
+              maximum: 100000
+            capability_max_concurrency:
+              description: 能力级并发上限覆盖，键为能力名。
+              type: object
+              propertyNames:
+                pattern: ^[a-z][a-z0-9_]{1,63}$
+              additionalProperties:
+                type: integer
+                minimum: 1
+                maximum: 10000
+            max_payload_bytes:
+              type: integer
+              minimum: 1024
+              maximum: 10485760
+        observability:
+          type: object
+          required:
+          - log_report
+          - metrics_report
+          - trace_propagation
+          additionalProperties: false
+          properties:
+            log_report:
+              description: 声明为 true 时，智能体必须通过 OTel Collector / Loki 直连上报日志，不经平台 API。
+              type: boolean
+            metrics_report:
+              description: 声明为 true 时，智能体必须通过 Prometheus remote-write 直连上报指标。
+              type: boolean
+            trace_propagation:
+              description: 声明为 true 时，智能体必须把内部 span 上报到平台 OTel OTLP 端点，并回传 traceparent。
+              type: boolean
+            otel_endpoint:
+              description: OTLP 上报端点。留空则使用平台下发的默认值。
+              type: string
+              pattern: ^https?://
+        health:
+          type: object
+          required:
+          - heartbeat_interval_sec
+          - offline_timeout_sec
+          additionalProperties: false
+          properties:
+            heartbeat_interval_sec:
+              type: integer
+              minimum: 10
+              maximum: 300
+            offline_timeout_sec:
+              description: 超过该时长未收到心跳即判定离线。必须 >= heartbeat_interval_sec * 2。
+              type: integer
+              minimum: 20
+              maximum: 900
+        lifecycle:
+          type: object
+          additionalProperties: false
+          properties:
+            deprecate_after:
+              description: 计划废弃日期。
+              type: string
+              format: date
+            retire_after:
+              description: 计划下线日期。到期后版本转 retired，调用返回 20010。
+              type: string
+              format: date
+        metadata:
+          description: 扩展字段。平台原样存储，不参与校验。
+          type: object
+      allOf:
+      - $comment: R-02 auth.type=none 仅允许非 prod 环境
+        if:
+          properties:
+            auth:
+              properties:
+                type:
+                  const: none
+              required:
+              - type
+          required:
+          - auth
+        then:
+          properties:
+            project:
+              properties:
+                environment:
+                  not:
+                    const: prod
+      - $comment: R-04 runtime.streaming=false ⇒ 所有 capability.supports_stream=false
+        if:
+          properties:
+            runtime:
+              properties:
+                streaming:
+                  const: false
+              required:
+              - streaming
+          required:
+          - runtime
+        then:
+          properties:
+            capabilities:
+              items:
+                properties:
+                  supports_stream:
+                    const: false
+      - $comment: R-05 runtime.async_task=false ⇒ 所有 capability.supports_async=false
+        if:
+          properties:
+            runtime:
+              properties:
+                async_task:
+                  const: false
+              required:
+              - async_task
+          required:
+          - runtime
+        then:
+          properties:
+            capabilities:
+              items:
+                properties:
+                  supports_async:
+                    const: false
+      - $comment: R-06 contract_mode=adapted ⇒ 必须声明 adapter
+        if:
+          properties:
+            runtime:
+              properties:
+                contract_mode:
+                  const: adapted
+              required:
+              - contract_mode
+          required:
+          - runtime
+        then:
+          properties:
+            runtime:
+              required:
+              - adapter
+      - $comment: R-08 prod 环境强制 https
+        if:
+          properties:
+            project:
+              properties:
+                environment:
+                  const: prod
+              required:
+              - environment
+          required:
+          - project
+        then:
+          properties:
+            runtime:
+              properties:
+                base_url:
+                  pattern: ^https://
+      - $comment: R-12 schema_version=1.1 ⇒ 出向认证必须引用 secret_ref
+        if:
+          properties:
+            schema_version:
+              const: '1.1'
+          required:
+          - schema_version
+        then:
+          properties:
+            auth:
+              oneOf:
+              - title: api_key
+                required:
+                - secret_ref
+                properties:
+                  type:
+                    const: api_key
+              - title: oauth2
+                required:
+                - secret_ref
+                properties:
+                  type:
+                    const: oauth2
+              - title: mtls
+                required:
+                - secret_ref
+                properties:
+                  type:
+                    const: mtls
+              - title: none
+                properties:
+                  type:
+                    const: none
+      x-platform-rules:
+      - id: R-01
+        title: offline_timeout_sec >= heartbeat_interval_sec * 2
+        expression: health.offline_timeout_sec >= health.heartbeat_interval_sec * 2
+        error_code: 20001
+        reason: JSON Schema 无法跨字段比较，由平台校验器补充。
+        sample: invalid-platform-rules/invalid-offline-timeout-too-small-20001.json
+      - id: R-02
+        title: auth.type=none 仅允许非 prod 环境
+        expression: auth.type == 'none' => project.environment != 'prod'
+        error_code: 20001
+        sample: invalid/invalid-auth-none-in-prod-20001.json
+      - id: R-03
+        title: capabilities[].name 在本 Manifest 内唯一
+        expression: unique(capabilities[].name)
+        error_code: 20006
+        sample: invalid-platform-rules/invalid-duplicate-capability-name-20006.json
+      - id: R-04
+        title: runtime.streaming=false ⇒ 所有 capability.supports_stream=false
+        expression: runtime.streaming == false => all(capabilities[].supports_stream == false)
+        error_code: 20001
+        sample: invalid/invalid-streaming-false-but-cap-stream-true-20001.json
+      - id: R-05
+        title: runtime.async_task=false ⇒ 所有 capability.supports_async=false
+        expression: runtime.async_task == false => all(capabilities[].supports_async == false)
+        error_code: 20001
+        sample: invalid/invalid-async-false-but-cap-async-true-20001.json
+      - id: R-06
+        title: contract_mode=adapted ⇒ 必须声明 runtime.adapter
+        expression: runtime.contract_mode == 'adapted' => runtime.adapter != null
+        error_code: 20015
+        sample: invalid/invalid-contract-mode-adapted-without-adapter-20015.json
+      - id: R-07
+        title: runtime.base_url 协议与 runtime.protocol 一致
+        expression: runtime.protocol == 'https' => base_url startsWith 'https://'; runtime.protocol == 'http'
+          => base_url startsWith 'http://'
+        error_code: 20001
+        sample: invalid-platform-rules/invalid-protocol-mismatch-20001.json
+      - id: R-08
+        title: prod 环境强制 https
+        expression: project.environment == 'prod' => runtime.base_url startsWith 'https://'
+        error_code: 20001
+        sample: invalid/invalid-prod-with-http-url-20001.json
+      - id: R-09
+        title: dependencies[].agent_name 不得等于 agent.name（禁止自依赖）
+        expression: all(d.agent_name != agent.name)
+        error_code: 20017
+        sample: invalid-platform-rules/invalid-self-dependency-20017.json
+      - id: R-10
+        title: 同租户内 agent.name 唯一（大小写不敏感）
+        expression: unique(tenant_id, lower(agent.name))
+        error_code: 20005
+        sample: invalid-platform-rules/invalid-agent-name-conflict-20005.json
+        extra_samples:
+        - invalid-platform-rules/invalid-agent-name-conflict-peer-20005.json
+      - id: R-11
+        title: dependencies[].capability 必须存在于目标智能体已声明的能力中
+        expression: all(d.capability in capabilities_of(d.agent_name))
+        error_code: 20017
+        reason: 跨智能体的能力解析依赖目标智能体的已注册版本，JSON Schema 无法跨对象校验。
+        sample: invalid-platform-rules/invalid-dependency-capability-missing-20017.json
+      - id: R-12
+        title: schema_version=1.1 ⇒ 出向认证必须引用 secret_ref
+        expression: schema_version == '1.1' => (auth.type == 'none') or (auth.secret_ref != null)
+        error_code: 20001
+        reason: 版本差异必须由 schema 表达：1.1 的 auth 是引用式（必带 secret_ref），1.0 是承载式（可省略，由平台用自己的出向凭证）。
+        sample: invalid/invalid-schema-1.1-auth-missing-secret-ref-20001.json
+      x-examples:
+        valid_minimal: samples/agent-manifest/valid/valid-minimal.json
+        valid_full: samples/agent-manifest/valid/valid-full.json
+        invalid_set: samples/agent-manifest/invalid/
+        invalid_platform_rules_set: samples/agent-manifest/invalid-platform-rules/
+    # --- 真源：orchestration.schema.json ---
+    OrchestrationDsl:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      $id: https://agentvisor.dev/schemas/orchestration/1.0/orchestration.schema.json
+      title: AgentVisor 编排 DSL
+      description: 平台只负责 DSL 的定义、校验与执行态展示；实际执行由 Temporal Workflow 承载（ADR-0004）。DSL 描述业务意图，不暴露 Temporal 概念。
+      type: object
+      required:
+      - schema_version
+      - name
+      - nodes
+      - edges
+      additionalProperties: false
+      properties:
+        schema_version:
+          type: string
+          enum:
+          - '1.0'
+        name:
+          type: string
+          pattern: ^[a-z][a-z0-9_-]{1,63}$
+        description:
+          type: string
+          maxLength: 1024
+        variables:
+          description: 编排级变量声明，运行时由 inputs 注入。
+          type: object
+          additionalProperties:
+            type: object
+        inputs:
+          description: 编排入口参数定义。
+          type: object
+          additionalProperties:
+            type: object
+        nodes:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            required:
+            - id
+            - type
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                pattern: ^[a-z][a-z0-9_]{0,63}$
+              type:
+                type: string
+                enum:
+                - agent
+                - condition
+                - parallel
+                - human_approval
+                - delay
+                - transform
+                - subflow
+                - end
+              label:
+                type: string
+                maxLength: 128
+              agent:
+                description: type=agent 时必填。引用目标智能体。
+                type: object
+                required:
+                - agent_name
+                - capability
+                additionalProperties: false
+                properties:
+                  agent_name:
+                    type: string
+                  agent_id:
+                    description: 指定版本时填写。留空则按灰度权重路由到当前环境的 enabled 部署。
+                    type: string
+                  version:
+                    type: string
+                  capability:
+                    type: string
+              input_map:
+                description: 输入映射。键为能力入参名，值为表达式。
+                type: object
+                additionalProperties:
+                  type: string
+              output_map:
+                description: 输出提取。键为输出变量名，值为表达式。
+                type: object
+                additionalProperties:
+                  type: string
+              expr:
+                description: type=condition 时必填。条件表达式。
+                type: string
+                maxLength: 4096
+              branches:
+                description: type=condition 时可选。条件分支名到目标节点 id 的映射。
+                type: object
+                additionalProperties:
+                  type: string
+              cases:
+                description: type=condition 时可选。显式分支列表，优先于 branches。
+                type: array
+                items:
+                  type: object
+                  required:
+                  - when
+                  - to
+                  additionalProperties: false
+                  properties:
+                    when:
+                      type: string
+                    to:
+                      type: string
+              parallel_branches:
+                description: type=parallel 时必填。并行分支，每个分支是一条子图（边集合）。
+                type: array
+                minItems: 2
+                maxItems: 20
+                items:
+                  type: object
+                  required:
+                  - id
+                  additionalProperties: false
+                  properties:
+                    id:
+                      type: string
+                    nodes:
+                      type: array
+                      items:
+                        type: string
+                    edges:
+                      type: array
+                      items:
+                        type: string
+              aggregation:
+                description: type=parallel 时可选。并行分支结果的聚合策略。
+                type: string
+                enum:
+                - all
+                - any
+                - collect
+              assignee:
+                description: type=human_approval 时必填。审批人（OIDC sub）。
+                type: string
+              approval_timeout_ms:
+                type: integer
+                minimum: 1000
+                maximum: 604800000
+              delay_ms:
+                description: type=delay 时必填。
+                type: integer
+                minimum: 0
+                maximum: 604800000
+              transform:
+                description: type=transform 时必填。数据变换表达式或内置算子。
+                type: object
+                required:
+                - op
+                additionalProperties: false
+                properties:
+                  op:
+                    type: string
+                    enum:
+                    - jsonpath
+                    - template
+                    - jq
+                  expr:
+                    type: string
+                  template:
+                    type: string
+              subflow:
+                description: type=subflow 时必填。引用的编排名。
+                type: object
+                required:
+                - name
+                additionalProperties: false
+                properties:
+                  name:
+                    type: string
+                  input_map:
+                    type: object
+                    additionalProperties:
+                      type: string
+              retry:
+                type: object
+                additionalProperties: false
+                properties:
+                  max_attempts:
+                    type: integer
+                    minimum: 1
+                    maximum: 10
+                    default: 1
+                  backoff_ms:
+                    type: integer
+                    minimum: 0
+                    maximum: 600000
+                    default: 1000
+                  backoff_multiplier:
+                    type: number
+                    minimum: 1
+                    maximum: 10
+                    default: 2
+                  max_backoff_ms:
+                    type: integer
+                    minimum: 0
+                    maximum: 3600000
+                  retry_on:
+                    type: array
+                    items:
+                      type: integer
+                    description: 可重试的平台错误码白名单。空数组表示仅重试 retryable=true 的码。
+              timeout_ms:
+                type: integer
+                minimum: 100
+                maximum: 86400000
+              compensate_with:
+                description: 失败时执行的补偿节点 id。
+                type: string
+              allow_dangerous:
+                description: type=agent 且目标能力标记 dangerous 时，必须显式置 true 才能执行。
+                type: boolean
+                default: false
+        edges:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required:
+            - from
+            - to
+            additionalProperties: false
+            properties:
+              from:
+                type: string
+              to:
+                type: string
+              condition:
+                description: 边上的条件表达式。为空表示无条件流转。
+                type: string
+              label:
+                type: string
+                maxLength: 64
+        timeout_ms:
+          type: integer
+          minimum: 1000
+          maximum: 86400000
+        retry:
+          type: object
+          additionalProperties: false
+          properties:
+            max_attempts:
+              type: integer
+              minimum: 1
+              maximum: 10
+              default: 2
+            backoff_ms:
+              type: integer
+              minimum: 0
+              maximum: 600000
+              default: 1000
+        metadata:
+          type: object
+      x-platform-rules:
+      - id: O-01
+        title: 图中不得有环
+        expression: graph_is_acyclic(nodes, edges)
+        error_code: 20001
+        reason: DAG 校验由平台编排服务执行，JSON Schema 不做图算法。
+      - id: O-02
+        title: 所有边的 from/to 必须指向存在的节点
+        expression: all(e.from in node_ids && e.to in node_ids)
+        error_code: 20001
+      - id: O-03
+        title: 必须且只能有一个 end 节点（可多个但至少一个）
+        expression: count(nodes where type == 'end') >= 1
+        error_code: 20001
+      - id: O-04
+        title: type=agent 的节点必须声明 agent.agent_name 与 agent.capability
+        expression: all(n.type == 'agent' => n.agent != null && n.agent.capability != null)
+        error_code: 20001
+      - id: O-05
+        title: type=agent 引用的 agent_name + capability 必须存在于目标项目已部署的智能体中
+        expression: resolve(n.agent) exists in deployments(project, environment)
+        error_code: 20001
+      - id: O-06
+        title: 入口节点集合 = 入度为 0 的节点
+        expression: entry_nodes = nodes with indegree == 0
+        error_code: 20001
+    # >>> END GENERATED: schemas <<<
+    # ---------- 通用 ----------
+    Envelope:
+      type: object
+      required: [code, message, data, trace_id, request_id, timestamp]
+      properties:
+        code: { type: integer, minimum: 0 }
+        message: { type: string }
+        data: {}
+        trace_id: { type: string, pattern: '^tr_[0-9A-HJKMNP-TV-Z]{26}$' }
+        request_id: { type: string, pattern: '^req_[0-9A-HJKMNP-TV-Z]{26}$' }
+        timestamp: { type: string, format: date-time }
+        details: { type: object }
+    ErrorEnvelope:
+      type: object
+      required: [code, message, data, trace_id, request_id, timestamp]
+      properties:
+        code: { type: integer, minimum: 1 }
+        message: { type: string }
+        data: { type: "null" }
+        trace_id: { type: string }
+        request_id: { type: string }
+        timestamp: { type: string, format: date-time }
+        details: { type: object }
+    PageMeta:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      properties:
+        items: { type: array, items: {} }
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1, maximum: 200 }
+        total: { type: integer, minimum: 0 }
+        has_next: { type: boolean }
+
+    # ---------- 项目与环境 ----------
+    Project:
+      type: object
+      required: [id, name, owner_id, status, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        display_name: { type: string }
+        description: { type: string }
+        owner_id: { type: string }
+        status: { type: string, enum: [active, archived, deleted] }
+        settings: { type: object }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ProjectCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: '^[a-z][a-z0-9-]{1,63}$' }
+        display_name: { type: string, maxLength: 128 }
+        description: { type: string, maxLength: 1024 }
+    ProjectUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        display_name: { type: string, maxLength: 128 }
+        description: { type: string, maxLength: 1024 }
+        settings: { type: object }
+    Environment:
+      type: object
+      required: [id, project_id, name, is_default, created_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        name: { type: string }
+        display_name: { type: string }
+        is_default: { type: boolean }
+        config: { type: object }
+        created_at: { type: string, format: date-time }
+    EnvironmentCreate:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, pattern: '^[a-z][a-z0-9_-]{1,31}$' }
+        display_name: { type: string, maxLength: 128 }
+        is_default: { type: boolean, default: false }
+    Member:
+      type: object
+      required: [id, project_id, user_id, role, created_at]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        user_id: { type: string, description: "OIDC sub" }
+        role:
+          type: string
+          enum: [project_owner, project_admin, developer, operator, invoker, viewer]
+        created_at: { type: string, format: date-time }
+    MemberUpsert:
+      type: object
+      required: [role]
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum: [project_owner, project_admin, developer, operator, invoker, viewer]
+
+    # ---------- 智能体 ----------
+    AgentSummary:
+      type: object
+      required: [id, name, type, runtime_status]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        display_name: { type: string }
+        type:
+          type: string
+          enum: [llm_agent, workflow_agent, api_agent, rpa_agent, human_agent, tool_agent]
+        vendor: { type: string }
+        description: { type: string }
+        tags: { type: array, items: { type: string } }
+        owner_team: { type: string }
+        latest_version: { type: string }
+        status:
+          type: string
+          enum: [active, archived, deleted]
+          description: 目录对象生命周期，非部署态
+        runtime_status:
+          type: string
+          enum: [online, degraded, offline, disabled, unknown]
+          description: 派生态。由 deployment.status + instance.health_status 合成
+        deployment_id: { type: string }
+        version_id: { type: string }
+        environment_id: { type: string }
+        weight: { type: integer }
+        qps: { type: number }
+        error_rate: { type: number }
+        p99_latency_ms: { type: integer }
+        last_heartbeat_at: { type: string, format: date-time }
+    AgentDetail:
+      allOf:
+        - $ref: '#/components/schemas/AgentSummary'
+        - type: object
+          properties:
+            capabilities:
+              type: array
+              items: { $ref: '#/components/schemas/Capability' }
+            versions:
+              type: array
+              items: { $ref: '#/components/schemas/AgentVersion' }
+            endpoints:
+              type: object
+              properties:
+                base_url: { type: string }
+                invoke_path: { type: string }
+                health_path: { type: string }
+                contract_mode: { type: string, enum: [native, adapted] }
+                adapter: { type: string }
+            credential_status:
+              type: object
+              properties:
+                inbound_count: { type: integer }
+                outbound_count: { type: integer }
+                expiring_at: { type: string, format: date-time }
+            dependencies:
+              type: array
+              items: { $ref: '#/components/schemas/AgentDependency' }
+    Capability:
+      type: object
+      required: [name, description, input_schema, output_schema, supports_stream, supports_async]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        input_schema: { type: object }
+        output_schema: { type: object }
+        supports_stream: { type: boolean }
+        supports_async: { type: boolean }
+        dangerous: { type: boolean }
+        tags: { type: array, items: { type: string } }
+    AgentVersion:
+      type: object
+      required: [id, agent_id, version, status, created_at]
+      properties:
+        id: { type: string }
+        agent_id: { type: string }
+        version: { type: string }
+        status: { type: string, enum: [active, deprecated, retired] }
+        manifest_hash: { type: string }
+        changelog: { type: string }
+        deprecate_after: { type: string, format: date }
+        retire_after: { type: string, format: date }
+        created_at: { type: string, format: date-time }
+    AgentDependency:
+      type: object
+      properties:
+        source_agent_id: { type: string }
+        source_capability: { type: string }
+        target_agent_id: { type: string }
+        target_capability: { type: string }
+        kind: { type: string, enum: [runtime_dep, business_dep] }
+        source: { type: string, enum: [manifest, observed] }
+    AgentUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        display_name: { type: string, maxLength: 128 }
+        description: { type: string, maxLength: 1024 }
+        tags: { type: array, items: { type: string, maxLength: 32 }, maxItems: 20 }
+        owner_team: { type: string, maxLength: 64 }
+        status: { type: string, enum: [active, archived] }
+    AgentVersionCreateRequest:
+      type: object
+      required: [manifest]
+      additionalProperties: false
+      properties:
+        manifest:
+          $ref: '#/components/schemas/AgentManifest'
+      description: |
+        `createAgentVersion` 的请求体。
+
+        与 `registerAgent` 的 `RegisterRequest` **不同**：本端点**不支持** `dry_run`
+        （"只校验不落库"在版本链路里没有对应实现），出现未知字段一律
+        `10001 INVALID_PARAM`——静默忽略一个看起来合法的字段会让调用方
+        误以为"没落库"。
+        `allow_breaking` 是**查询参数**，不在请求体里。
+
+    DeploymentUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        weight:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          default: 100
+          description: |
+            灰度权重。同 `(project_id, environment_id, agent_id)` 下所有
+            `status='enabled'` 的部署按 `weight` 归一化加权随机命中（C-21）。
+            置 0 表示该部署不再被命中。调整立即生效。
+        display_name_override:
+          type: string
+          maxLength: 128
+          description: 控制台展示名覆盖；空字符串表示清除覆盖。
+        config:
+          type: object
+          description: |
+            部署层配置项（作用域 L5）。合并策略见 secrets-config.md：
+            逐层 deep-merge，数组整体替换。此处提交的键覆盖该部署上的同名键。
+
+    # ---------- 注册 ----------
+    RegisterRequest:
+      type: object
+      required: [manifest]
+      additionalProperties: false
+      properties:
+        manifest:
+          $ref: '#/components/schemas/AgentManifest'
+        dry_run:
+          type: boolean
+          default: false
+          description: 仅校验不落库
+    RegisterResponse:
+      type: object
+      required: [agent_id, version_id, deployment_id, instance_id, status]
+      properties:
+        agent_id: { type: string }
+        version_id: { type: string }
+        deployment_id: { type: string }
+        instance_id: { type: string }
+        environment_id: { type: string }
+        status: { type: string, enum: [registering, enabled] }
+        credential:
+          type: object
+          description: |
+            **入向 Agent Key**（智能体 → 平台方向）。智能体持有明文，平台侧**只存 argon2id 哈希与 `key_prefix`**（C-15 / AS-14）。
+            明文**仅本次返回，永不重复下发**；`GET .../credentials` 永远只返回 `key_prefix`（TC-CRED-LEAK-1）。
+            出向凭证（平台 → 智能体方向）**不走本字段**，由 `POST .../credentials`（`direction=outbound`）创建，明文同样仅返回一次（C-69）。
+          properties:
+            type: { type: string, enum: [api_key, mtls] }
+            key: { type: string, description: 入向 Agent Key 明文，仅本次返回 }
+            expires_at: { type: string, format: date-time }
+        idempotent:
+          type: boolean
+          description: true 表示本次为幂等命中（manifest_hash 相同），未创建新资源
+
+    ValidationResult:
+      type: object
+      required: [valid]
+      description: |
+        **校验结果**（`dry_run = true` 时的响应形态；与 `validateManifest` 的响应同形）。
+        `dry_run` **不落库、不写审计、不签发凭证**，因此 `data` 里没有资源字段。
+      properties:
+        valid:
+          type: boolean
+          description: true 表示 Manifest 通过全部校验（含跨字段规则 R-01/R-03/R-07/R-09 与依赖校验 R-11）
+        errors:
+          type: array
+          description: 逐条校验错误；`valid = true` 时为空数组
+          items:
+            type: object
+            required: [path, keyword, message, code]
+            properties:
+              path:
+                type: string
+                description: JSON Pointer 路径（指向出错的字段）
+              keyword:
+                type: string
+                description: 触发错误的 JSON Schema 关键字，或平台规则编号（如 `R-11`）
+              message:
+                type: string
+                description: 人类可读的原因
+              code:
+                type: integer
+                description: 平台错误码（取自 error-codes.yaml）
+
+    # ---------- 凭证 ----------
+    Credential:
+      type: object
+      required: [id, agent_id, type, status, key_prefix, created_at]
+      properties:
+        id:
+          type: string
+          description: 凭证 ID（`cred_` + ULID26）。**字段名是 `id`，不是 `credential_id`**
+        agent_id: { type: string }
+        direction:
+          type: string
+          enum: [inbound, outbound]
+          description: |
+            凭证方向。`outbound` = 平台持有（平台 → 智能体），
+            `inbound` = 智能体持有（智能体 → 平台）
+        type: { type: string, enum: [api_key, oauth2, mtls, bootstrap] }
+        key_prefix: { type: string }
+        status: { type: string, enum: [active, revoked, expired] }
+        expires_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    CredentialCreate:
+      description: |
+        新建凭证的请求体。**可签发集合随方向而变**（AS-27）：
+
+        | `direction` | 可签发 `type`                     | 其它字段            |
+        | ----------- | --------------------------------- | ------------------- |
+        | `inbound`   | **仅** `api_key`                   | 只接受 `expires_at` |
+        | `outbound`  | `api_key` / `oauth2` / `mtls`      | 另接受 `secret_ref` / `header` |
+
+        `bootstrap` 是**租户级**自举凭证，不经本端点（走自举链路）。
+      oneOf:
+        - title: 入向凭证（智能体 → 平台）
+          type: object
+          required: [direction, type]
+          additionalProperties: false
+          properties:
+            direction: { const: inbound }
+            type:
+              const: api_key
+              description: |
+                入向凭证**只**签发 `api_key`（AS-27）。
+                `mtls` 由 PKI 链路签发、`bootstrap` 由租户级自举链路签发，
+                都不经本端点。
+            expires_at:
+              type: string
+              format: date-time
+              description: 过期时刻；到期后凭证判为 `expired`（读取时实时计算）
+        - title: 出向凭证（平台 → 智能体）
+          type: object
+          required: [direction, type]
+          additionalProperties: false
+          properties:
+            direction: { const: outbound }
+            type: { type: string, enum: [api_key, oauth2, mtls] }
+            secret_ref:
+              type: string
+              description: |
+                指向密钥服务的引用（托管形态）。**只存引用，不存本体**（AS-16 / SC-10）。
+                传了它 = 托管形态：平台不签发密钥、响应里没有 `key`。
+            header:
+              type: string
+              description: |
+                密钥放哪个请求头。**只做入参透传，不落库**——
+                权威来源是 Manifest 的 `auth.header`（DDL `agent_credentials_outbound` 无此列）。
+            expires_at:
+              type: string
+              format: date-time
+              description: 过期时刻；到期后凭证判为 `expired`（读取时实时计算）
+
+    # ---------- 自举凭证（bootstrap）----------
+    BootstrapCredential:
+      type: object
+      required: [id, type, scope, status, key_prefix, created_at]
+      properties:
+        id:
+          type: string
+          description: 凭证 ID（`cred_` + ULID26）。**字段名是 `id`，不是 `credential_id`**
+        type:
+          const: bootstrap
+          description: |
+            自举凭证类型。本端点的**签发闭集只含 `bootstrap`**——
+            与 `createCredential` 的方向无关（那里 inbound 只签发 `api_key`，AS-27）。
+        scope:
+          const: tenant
+          description: |
+            凭证作用域。bootstrap **恒为 `tenant`**：
+            它**不绑定**任何智能体（`agent_id` 为空，DDL CHECK 强制），
+            授权面是**整个租户**的注册 / 校验端点（AS-29）。
+        status: { type: string, enum: [active, revoked, expired] }
+        key_prefix:
+          type: string
+          description: |
+            展示用前缀（如 `ak_live_ab12`）。**不参与反查**——
+            反查走 `key_lookup`（HMAC），前缀只有 16 bit（C-71）。
+            bootstrap 与 Agent Key **共用**同一个前缀配置
+            （`AUTH_AGENT_KEY_PREFIX`）——两者由 `type` 区分，不是由前缀区分。
+        expires_at: { type: string, format: date-time }
+        last_used_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    BootstrapCredentialCreate:
+      type: object
+      additionalProperties: false
+      description: |
+        签发自举凭证的请求体。**只有一个可选字段**——
+        有效期由服务端按 `AUTH_BOOTSTRAP_KEY_TTL_SEC` 定死（AS-30），
+        请求方**只能要更短的**，不能更长。
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          description: |
+            期望的到期时刻，**必须早于** `now + AUTH_BOOTSTRAP_KEY_TTL_SEC`。
+            缺省 = 平台默认（默认 24h）；超出上限 → `10001`，
+            `details.field = "expires_at"`。
+
+    # ---------- 调用 ----------
+    InvokeRequest:
+      type: object
+      required: [capability, input]
+      additionalProperties: false
+      properties:
+        capability: { type: string, pattern: '^[a-z][a-z0-9_]{1,63}$' }
+        input: { type: object }
+        options:
+          type: object
+          additionalProperties: false
+          properties:
+            stream: { type: boolean, default: false }
+            async: { type: boolean, default: false }
+            timeout_ms: { type: integer, minimum: 100, maximum: 600000 }
+            idempotency_key: { type: string, maxLength: 128 }
+    TaskAccepted:
+      type: object
+      required: [task_id, status, poll_url]
+      properties:
+        task_id: { type: string }
+        status: { type: string, enum: [pending, running] }
+        poll_url: { type: string }
+    Task:
+      type: object
+      required: [task_id, status, progress, created_at, updated_at]
+      properties:
+        task_id: { type: string }
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, canceled, timeout]
+        progress: { type: integer, minimum: 0, maximum: 100 }
+        result:
+          type: object
+          description: 结果。超过 256KB 时为 {"__ref":"s3://..."}
+        error_code: { type: integer }
+        error_message: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+
+    # ---------- 心跳与状态 ----------
+    HeartbeatRequest:
+      type: object
+      required: [instance_id, status, timestamp]
+      additionalProperties: false
+      properties:
+        instance_id: { type: string }
+        status: { type: string, enum: [healthy, degraded, unhealthy, unreachable] }
+        reason: { type: string, maxLength: 512 }
+        metrics:
+          type: object
+          additionalProperties: false
+          properties:
+            inflight: { type: integer, minimum: 0 }
+            qps: { type: number, minimum: 0 }
+            memory_mb: { type: number, minimum: 0 }
+            queue_depth: { type: integer, minimum: 0 }
+        timestamp: { type: string, format: date-time }
+    StatusReport:
+      type: object
+      required: [instance_id, status]
+      additionalProperties: false
+      properties:
+        instance_id: { type: string }
+        status: { type: string, enum: [healthy, degraded, unhealthy, unreachable] }
+        reason: { type: string, maxLength: 512 }
+
+    # ---------- 观测 ----------
+    MetricsResponse:
+      type: object
+      properties:
+        series:
+          type: array
+          items:
+            type: object
+            properties:
+              metric: { type: string }
+              labels: { type: object }
+              points:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    ts: { type: string, format: date-time }
+                    value: { type: number }
+        step_sec: { type: integer }
+        range_start: { type: string, format: date-time }
+        range_end: { type: string, format: date-time }
+    LogEntry:
+      type: object
+      required: [timestamp, service, agent_id, message]
+      description: |
+        一条日志。可选字段在**源端缺失时直接省略**（不出现 `null`）——
+        `level` 缺失表示该条日志没有声明级别（不是"级别是空"）。
+
+        `message` 是**已脱敏**的正文（O-29 / M-01~M-06 / M-11）：
+        `secret://<scope>/<id>/<name>` 形态的引用只保留 scope 与 id。
+      properties:
+        timestamp: { type: string, format: date-time }
+        level: { type: string, enum: [debug, info, warn, error] }
+        service: { type: string }
+        trace_id: { type: string }
+        span_id: { type: string }
+        agent_id: { type: string }
+        capability: { type: string }
+        event: { type: string }
+        message: { type: string }
+    LogsResponse:
+      type: object
+      required: [items, page, page_size, total, has_next]
+      description: |
+        日志分页体（C-17 offset 分页）。
+
+        `total` 是**时间范围内**的命中条数（与 `items` 无关），因此
+        `items` 为空而 `total > 0` 是合法组合（翻到了空的页）。
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LogEntry' }
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1, maximum: 200 }
+        total: { type: integer, minimum: 0 }
+        has_next: { type: boolean }
+    CallRecord:
+      type: object
+      required: [id, trace_id, result, started_at]
+      properties:
+        id: { type: string }
+        trace_id: { type: string }
+        request_id: { type: string }
+        project_id: { type: string }
+        environment_id: { type: string }
+        deployment_id: { type: string }
+        agent_id: { type: string }
+        version_id: { type: string }
+        capability: { type: string }
+        caller_id: { type: string }
+        call_kind:
+          type: string
+          enum: [invoke, stream, async, debug, orchestration]
+        result:
+          type: string
+          enum: [success, biz_error, timeout, rejected, adapter_error, platform_error]
+        biz_code: { type: integer }
+        http_status: { type: integer }
+        duration_ms: { type: integer }
+        hit_weight: { type: integer }
+        error_message: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+    CallTrace:
+      type: object
+      properties:
+        trace_id: { type: string }
+        spans:
+          type: array
+          items:
+            type: object
+            properties:
+              span_id: { type: string }
+              parent_span_id: { type: string }
+              name: { type: string }
+              service: { type: string }
+              agent_id: { type: string }
+              capability: { type: string }
+              start_time: { type: string, format: date-time }
+              duration_ms: { type: integer }
+              status: { type: string }
+              attributes: { type: object }
+    TopologyNode:
+      type: object
+      required: [id, type, label]
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum: [project, environment, agent, capability, dependency]
+        label: { type: string }
+        status: { type: string }
+        metrics: { type: object }
+        position: { type: object }
+    TopologyEdge:
+      type: object
+      required: [id, source, target, kind]
+      properties:
+        id: { type: string }
+        source: { type: string }
+        target: { type: string }
+        kind: { type: string, enum: [deploys, invokes, depends_on] }
+        label: { type: string }
+    Topology:
+      type: object
+      required: [nodes, edges]
+      properties:
+        nodes: { type: array, items: { $ref: '#/components/schemas/TopologyNode' } }
+        edges: { type: array, items: { $ref: '#/components/schemas/TopologyEdge' } }
+    Overview:
+      type: object
+      properties:
+        project_name: { type: string }
+        environment_count: { type: integer }
+        agent_count: { type: integer }
+        online_count: { type: integer }
+        offline_count: { type: integer }
+        today_calls: { type: integer }
+        success_rate: { type: number }
+        p99_latency_ms: { type: integer }
+        alert_count: { type: integer }
+        top_errors:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: integer }
+              count: { type: integer }
+
+    # ---------- 告警 ----------
+    AlertRule:
+      type: object
+      required: [id, name, target_type, metric, operator, threshold, window_sec, severity, enabled]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        target_type: { type: string, enum: [agent, deployment, project] }
+        target_id: { type: string }
+        metric:
+          type: string
+          enum: [error_rate, p99_latency_ms, qps, heartbeat_lost,
+                 offline_duration_sec, inflight, task_fail_rate]
+        operator: { type: string, enum: [gt, gte, lt, lte, eq] }
+        threshold: { type: number }
+        window_sec: { type: integer, minimum: 1 }
+        severity: { type: string, enum: [info, warning, critical] }
+        channels: { type: array, items: { type: string } }
+        expr: { type: string, description: 唯一 PromQL 语义，由平台预置 }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+    AlertRuleUpsert:
+      type: object
+      required: [name, target_type, metric, operator, threshold, window_sec, severity]
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 128 }
+        target_type: { type: string, enum: [agent, deployment, project] }
+        target_id: { type: string }
+        metric:
+          type: string
+          enum: [error_rate, p99_latency_ms, qps, heartbeat_lost,
+                 offline_duration_sec, inflight, task_fail_rate]
+        operator: { type: string, enum: [gt, gte, lt, lte, eq] }
+        threshold: { type: number }
+        window_sec: { type: integer, minimum: 1 }
+        severity: { type: string, enum: [info, warning, critical] }
+        channels: { type: array, items: { type: string } }
+        enabled: { type: boolean, default: true }
+    Alert:
+      type: object
+      required: [id, rule_id, severity, status, message, started_at]
+      properties:
+        id: { type: string, description: "alt_ 前缀（告警实例）" }
+        rule_id: { type: string, description: "alr_ 前缀（规则）" }
+        target_type: { type: string }
+        target_id: { type: string }
+        severity: { type: string, enum: [info, warning, critical] }
+        status: { type: string, enum: [firing, resolved, acked] }
+        message: { type: string }
+        metric_value: { type: number }
+        started_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time }
+        ack_by: { type: string }
+        ack_at: { type: string, format: date-time }
+
+    # ---------- 审计 ----------
+    AuditEvent:
+      type: object
+      required: [id, actor_id, actor_type, action, resource_type, created_at]
+      properties:
+        id: { type: string }
+        tenant_id: { type: string }
+        project_id: { type: string }
+        actor_id: { type: string }
+        actor_type: { type: string, enum: [user, system, agent] }
+        action: { type: string }
+        resource_type: { type: string }
+        resource_id: { type: string }
+        trace_id: { type: string }
+        ip: { type: string }
+        user_agent: { type: string }
+        detail: { type: object }
+        created_at: { type: string, format: date-time }
+
+    # ---------- 配置与事件 ----------
+    AgentConfig:
+      type: object
+      properties:
+        scope: { type: string }
+        scope_id: { type: string }
+        items: { type: object }
+        version: { type: integer }
+        updated_at: { type: string, format: date-time }
+    AgentEvent:
+      type: object
+      required: [event_type, payload]
+      properties:
+        event_type: { type: string }
+        payload: { type: object }
+        occurred_at: { type: string, format: date-time }
+
+    # ---------- 编排 ----------
+    Orchestration:
+      type: object
+      required: [id, name, version, status, dsl]
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        environment_id: { type: string }
+        name: { type: string }
+        version: { type: string }
+        dsl: { type: object }
+        status: { type: string, enum: [draft, active, disabled, archived] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    OrchestrationUpsert:
+      type: object
+      required: [name, version, dsl]
+      properties:
+        name: { type: string, pattern: '^[a-z][a-z0-9_-]{1,63}$' }
+        version: { type: string }
+        dsl:
+          $ref: '#/components/schemas/OrchestrationDsl'
+        description: { type: string, maxLength: 1024 }
+    OrchestrationRun:
+      type: object
+      required: [workflow_id, run_id]
+      properties:
+        workflow_id: { type: string }
+        run_id: { type: string }
+        execution_id: { type: string }
+    OrchestrationExecution:
+      type: object
+      required: [id, orchestration_id, status, started_at]
+      properties:
+        id: { type: string }
+        orchestration_id: { type: string }
+        temporal_run_id: { type: string }
+        status:
+          type: string
+          enum: [running, completed, failed, canceled, timeout]
+        trace_id: { type: string }
+        inputs: { type: object }
+        outputs: { type: object }
+        error_code: { type: integer }
+        error_message: { type: string }
+        node_states:
+          type: array
+          items:
+            type: object
+            properties:
+              node_id: { type: string }
+              status:
+                type: string
+                enum: [pending, running, succeeded, failed, skipped, canceled]
+              started_at: { type: string, format: date-time }
+              finished_at: { type: string, format: date-time }
+              error_code: { type: integer }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+
+    # ---------- 实时事件 ----------
+    RealtimeEvent:
+      type: object
+      required: [event_id, event_type, occurred_at]
+      properties:
+        event_id: { type: string }
+        event_type:
+          type: string
+          enum: [agent.online, agent.offline, agent.degraded, agent.disabled,
+                 agent.registered, agent.updated, credential.rotated, credential.revoked,
+                 call.started, call.finished, call.failed,
+                 task.created, task.updated, task.finished,
+                 alert.triggered, alert.resolved, config.updated,
+                 orchestration.started, orchestration.finished]
+        occurred_at: { type: string, format: date-time }
+        trace_id: { type: string }
+        aggregate:
+          type: object
+          properties:
+            type: { type: string }
+            id: { type: string }
+        payload: { type: object }
+    StreamEvent:
+      type: string
+      enum: [start, delta, ping, error, end]
+      description: SSE 事件类型。delta 必须带 seq 且单调递增；所有事件均带 trace_id
+    SseMessage:
+      type: object
+      properties:
+        event: { type: string, enum: [start, delta, ping, error, end] }
+        data:
+          type: object
+          properties:
+            trace_id: { type: string }
+            span_id: { type: string }
+            seq: { type: integer }
+            content: { type: string }
+            code: { type: integer }
+            message: { type: string }
+            finish_reason: { type: string }
+            usage: { type: object }
+
+# =====================================================================
+# 路径
+# =====================================================================
+paths:
+  # -------------------------------------------------------------------
+  # 项目
+  # -------------------------------------------------------------------
+  /v1/projects:
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: 创建项目
+      description: |
+        创建项目时自动创建内置环境 dev/test/staging/prod，
+        并按 platform_settings.alert_rules.default 创建默认告警规则。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectCreate' }
+      responses:
+        "201":
+          description: 创建成功
+          headers:
+            X-Trace-Id: { $ref: '#/components/headers/XTraceId' }
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Project' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: 项目列表
+      description: 仅返回当前用户作为成员的项目。
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Project' }
+                          page: { type: integer }
+                          page_size: { type: integer }
+                          total: { type: integer }
+                          has_next: { type: boolean }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [projects]
+      operationId: getProject
+      summary: 项目详情
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Project' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      summary: 更新项目
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectUpdate' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: 删除项目（软删除）
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 环境
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/environments:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [projects]
+      operationId: listEnvironments
+      summary: 环境列表
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Environment' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [projects]
+      operationId: createEnvironment
+      summary: 创建环境
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnvironmentCreate' }
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Environment' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/environments/{env_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/envId'
+    patch:
+      tags: [projects]
+      operationId: updateEnvironment
+      summary: 更新环境
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name: { type: string }
+                config: { type: object }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [projects]
+      operationId: deleteEnvironment
+      summary: 删除环境
+      description: 环境内有 enabled 部署时拒绝删除，返回 `20012`。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 成员
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [projects]
+      operationId: listMembers
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      summary: 成员列表
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Member' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - name: user_id
+        in: path
+        required: true
+        schema: { type: string }
+        description: OIDC sub
+    put:
+      tags: [projects]
+      operationId: upsertMember
+      summary: 添加或更新成员角色
+      description: 无邀请态。成员由 IdP 侧同步后直接写入本表。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemberUpsert' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Member' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [projects]
+      operationId: removeMember
+      summary: 移除成员
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 注册与生命周期
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/agents/register:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/idempotencyKey'
+    post:
+      tags: [registry]
+      operationId: registerAgent
+      summary: 注册智能体（幂等）
+      description: |
+        **幂等语义**（C-16 裁决）：
+        - 同 agent + 同 version + **同 manifest_hash** → HTTP 200 幂等成功，返回既有 id，
+          `idempotent=true`，**不返回 20002**。
+        - 同 agent + 同 version + **不同 manifest_hash** → `20002 AGENT_VERSION_EXISTS` (409)。
+        - 新 version → 正常创建。
+
+        平台在注册时生成**入向 Agent Key**（智能体持有，平台只存哈希），
+        **明文仅在本次响应返回一次**（C-69）。出向凭证另行通过
+        `POST /v1/projects/{project_id}/agents/{agent_id}/credentials` 创建。
+      security:
+        - agentBootstrapKey: []
+        - userJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/RegisterResponse' }
+        "200":
+          description: |
+            幂等命中（manifest_hash 相同）、或 `dry_run = true` 的校验结果。
+
+            - **幂等命中**：`data` 为 `RegisterResponse`，`idempotent = true`，**不含** `credential`（明文不重复下发）。
+            - **`dry_run = true`**：`data` 为 `ValidationResult`（`{valid, errors[]}`），**不落库、不写审计、不签发凭证**。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/RegisterResponse'
+                          - $ref: '#/components/schemas/ValidationResult'
+        "400":
+          description: Manifest 校验失败（20001 / 20006 / 20007 / 20016 / 20017）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "409":
+          description: 冲突（20002 版本已存在 / 20005 名称冲突 / 20009 环境不允许 / 10010 幂等键冲突）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "503":
+          description: 健康检查失败（`20008 HEALTH_CHECK_FAILED`）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/agents/validate:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    post:
+      tags: [registry]
+      operationId: validateManifest
+      summary: 仅校验 Manifest（不落库）
+      description: |
+        智能体接入自检用。返回逐条校验错误，每条带 JSON Pointer 路径与平台错误码。
+      security:
+        - agentBootstrapKey: []
+        - userJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [manifest]
+              properties:
+                manifest:
+                  $ref: '#/components/schemas/AgentManifest'
+      responses:
+        "200":
+          description: 校验完成（valid 字段指示是否通过）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          valid: { type: boolean }
+                          errors:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                path: { type: string }
+                                keyword: { type: string }
+                                message: { type: string }
+                                code: { type: integer }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [registry]
+      operationId: listProjectAgents
+      summary: 项目内智能体列表
+      description: |
+        返回**当前项目已部署**的智能体（经 agent_deployments 联表），
+        而非租户目录下全部智能体。同一 agent 在同环境多版本时按部署分行返回。
+      parameters:
+        - name: environment
+          in: query
+          schema: { type: string }
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [llm_agent, workflow_agent, api_agent, rpa_agent, human_agent, tool_agent]
+        - name: runtime_status
+          in: query
+          schema:
+            type: string
+            enum: [online, degraded, offline, disabled, unknown]
+        - name: tag
+          in: query
+          schema: { type: string }
+        - name: keyword
+          in: query
+          schema: { type: string }
+          description: 模糊匹配 name / display_name / description
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, archived]
+          description: 目录对象状态过滤（不含终态 deleted——已删除对象不可见）
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/AgentSummary' }
+                          page: { type: integer }
+                          page_size: { type: integer }
+                          total: { type: integer }
+                          has_next: { type: boolean }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    get:
+      tags: [registry]
+      operationId: getAgent
+      summary: 智能体详情
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentDetail' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [registry]
+      operationId: updateAgent
+      summary: 更新智能体定义
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentUpdate' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          agent_id: { type: string }
+                          changed: { type: boolean }
+                          changed_fields:
+                            type: array
+                            items: { type: string }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [registry]
+      operationId: deleteAgent
+      summary: 删除智能体（软删除目录对象）
+      description: 目录下删除后，所有引用它的部署一并置 deprecated。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          agent_id: { type: string }
+                          changed: { type: boolean }
+                          status: { type: string, enum: [active, archived, deleted] }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    get:
+      tags: [registry]
+      operationId: listAgentVersions
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      summary: 版本列表
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/AgentVersion' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [registry]
+      operationId: createAgentVersion
+      summary: 新增版本
+      description: |
+        破坏性变更（删除必填字段、修改类型）需带 `allow_breaking=true` 且具备
+        `agent:version_create` 权限 + 项目管理员角色。破坏性变更会自动把旧版本标记 deprecated。
+
+        **成功状态码是动态的**（AI-11）：真创建 **201**；同版本号 + 同 `manifest_hash`
+        → **200** 幂等命中，**不创建新版本**（此时 `data` 是既有版本，调用方据状态码
+        判断要不要刷新版本列表）。
+
+        破坏性变更被拒时返回 **400 `10001 INVALID_PARAM`**，`details.field = "allow_breaking"`、
+        `details.breaking_reasons` 列出具体差异；若调用方**同时**缺少管理员角色，
+        则**先**返回 **403 `40004 ROLE_FORBIDDEN`**（且**不**泄露破坏性细节）——
+        判定顺序见 [version-compat §8.2](./version-compat.md)。
+      parameters:
+        - name: allow_breaking
+          in: query
+          schema: { type: boolean, default: false }
+          description: |
+            调用方对"本次变更是破坏性的"的显式声明。查询串只接受 `true` / `false`
+            两个字面量，其余取值 → `10001 INVALID_PARAM`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentVersionCreateRequest' }
+      responses:
+        "200":
+          description: 幂等命中（同版本号 + 同 manifest_hash，未创建新版本）
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentVersion' }
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentVersion' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/versions/{version_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - $ref: '#/components/parameters/versionId'
+    get:
+      tags: [registry]
+      operationId: getAgentVersion
+      summary: 版本详情
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/AgentVersion'
+                          - type: object
+                            properties:
+                              manifest: { type: object }
+                              capabilities:
+                                type: array
+                                items: { $ref: '#/components/schemas/Capability' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/versions/{version_id}/deprecate:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - $ref: '#/components/parameters/versionId'
+    post:
+      tags: [registry]
+      operationId: deprecateAgentVersion
+      summary: 废弃版本
+      description: |
+        `active` → `deprecated`。`deprecated` 仍可调用，但响应带告警头
+        `X-Agent-Version-Deprecated: true`；`retired` 拒绝调用（`20010 VERSION_RETIRED`）。
+
+        版本状态机为 `active → deprecated → retired`（docs/contracts/version-compat.md §6）。
+        对已是 `deprecated` 的版本重复调用是**幂等**的（返回 200，状态不变）；
+        对 `retired` 版本调用属于非法状态迁移，返回 `20018 VERSION_STATE_INVALID`（HTTP 409）。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/offline:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    post:
+      tags: [registry]
+      operationId: offlineAgent
+      summary: 主动下线
+      description: |
+        **期望态不变**（仍为 `enabled`），但置位该智能体名下**全部实例**的
+        **人工下线标记** `agent_instances.manually_offlined`，使派生 `runtime_status`
+        变为 `offline`。恢复必须通过 `POST .../agents/{agent_id}/online`
+        清除标记（之后由 Health Evaluator 按证据重算）。
+
+        人工下线是**状态位**而不是观测证据（C-84）：证据是时间序列，
+        下一条心跳就会盖掉一条"人工下线"证据——那样"下线"就等于没做。
+        心跳与状态上报**不得**清除该标记（I-22）。
+
+        注意本端点是**智能体粒度**的观测操作，与**部署粒度**的期望态迁移
+        （`enableDeployment` / `disableDeployment`）是两件事。
+        人工下线不写 `agent_health_evidence` 证据行，但写审计 `agent.offline`。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/online:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    post:
+      tags: [registry]
+      operationId: onlineAgent
+      summary: 重新上线
+      description: |
+        **期望态不变**（仍为 `enabled`），清除该智能体名下**全部实例**的
+        **人工下线标记** `agent_instances.manually_offlined`，等待 Health Evaluator
+        按证据重算观测态。
+
+        与 `offlineAgent` 对称，两者都**不改期望态**；区别在于人工下线是
+        **状态位**（`manually_offlined`）而不是观测证据行（C-84）。
+
+        清除标记**不会**立即变健康：观测态由下一轮裁决（10 秒周期）按证据重算，
+        心跳不新鲜时仍为 `unreachable`（I-5）。
+
+        本端点**不返回 409**：期望态已是 `disabled` / `deleted` 时观测态由**规则 -2**
+        冻结在 `unknown`（I-8 / C-92），这是**设计**而不是状态冲突——期望态重新
+        `enable` 后，观测态由**下一次**裁决按当时的证据重新算出来。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - name: deployment_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^dep_[0-9A-HJKMNP-TV-Z]{26}$' }
+    patch:
+      tags: [registry]
+      operationId: updateDeployment
+      summary: 更新部署参数（灰度权重 / 展示名 / 部署层配置）
+      description: |
+        更新**部署（路由单元）**上的可变参数。部署是灰度路由的最小单元，
+        一个智能体在同一环境下可以有多条部署（同环境多版本共存）。
+
+        可更新字段：
+        - `weight`：**灰度权重**。同 `(project_id, environment_id, agent_id)` 下所有
+          `status='enabled'` 的部署按 `weight` 归一化**加权随机**命中（C-21）。
+          取值范围见 `DeploymentUpdate.weight` 的 schema 约束；置 0 表示该部署
+          不再被命中（但仍在候选集内）。
+        - `display_name_override`：控制台展示名覆盖。
+        - `config`：**部署层**配置项（配置作用域 L5，见 secrets-config.md）。
+
+        本端点**不改变期望态**。期望态迁移走
+        `POST .../deployments/{deployment_id}/enable` / `.../disable`
+        （`enableDeployment` / `disableDeployment`）。
+        `offline` / `online` 写的是**观测态的人工下线标记**，不是期望态迁移——见 `health-heartbeat.md`。
+        权重调整**立即生效**，不需要重启智能体或重新注册。
+
+        灰度收敛的终态约定：同一 `(project_id, environment_id, agent_id)` 下
+        应当最终只剩**一条** `enabled` 部署且 `weight=100`，其余为 `disabled`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeploymentUpdate' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/enable:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - name: deployment_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^dep_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [registry]
+      operationId: enableDeployment
+      summary: 启用部署（期望态 → enabled）
+      description: |
+        把**部署（路由单元）**的期望态迁移到 `enabled`。
+
+        期望态是**部署**的属性，不是智能体的属性：灰度期同一智能体在同一环境下
+        同时存在多条部署（同环境多版本共存，C-21），所以路径上带 `deployment_id`。
+
+        允许的来源态：`draft` / `registering` / `disabled` / `deprecated`
+        （`deprecated → enabled` 是回滚，恢复被新版本取代的旧部署）。
+        已是 `enabled` 时是**幂等命中**：返回 200 且 `data.changed = false`，
+        **不写库、不写审计**。
+
+        非法迁移返回 `20012 DEPLOYMENT_STATE_INVALID`（HTTP 409），`details` 含
+        `current_state`（当前期望态）/ `attempted_action`（`enable`）/
+        `allowed_actions`（当前态下可用的端点动作）。
+        部署不存在、或不属于该 project / agent 时返回
+        `20011 DEPLOYMENT_NOT_FOUND`（HTTP 404）。
+
+        状态变更写审计 `deployment.enable`（`resource_type = deployment`）。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/disable:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - name: deployment_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^dep_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [registry]
+      operationId: disableDeployment
+      summary: 禁用部署（期望态 → disabled）
+      description: |
+        把**部署（路由单元）**的期望态迁移到 `disabled`——该部署立即退出路由候选集
+        （同 `(project_id, environment_id, agent_id)` 下只有 `status='enabled'` 的部署
+        参与路由，I-2），调用返回 `20014 AGENT_DISABLED`（HTTP 403）。
+
+        这是灰度收敛的收尾动作：LF-08 要求终态是"单一版本 weight=100，其余 disabled"。
+        因为期望态落在**部署**粒度，停旧版本不会连带停掉新版本。
+
+        允许的来源态：`enabled`。已是 `disabled` 时是**幂等命中**：返回 200 且
+        `data.changed = false`，**不写库、不写审计**。
+        其它来源态（`draft` / `registering` / `deprecated` / `deleted`）属于非法迁移，
+        返回 `20012 DEPLOYMENT_STATE_INVALID`（HTTP 409），`details` 含
+        `current_state` / `attempted_action` / `allowed_actions`。
+
+        状态变更写审计 `deployment.disable`（`resource_type = deployment`）。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 心跳与状态（Agent 主体）
+  # -------------------------------------------------------------------
+  /v1/agents/{agent_id}/heartbeat:
+    parameters:
+      - $ref: '#/components/parameters/agentId'
+    post:
+      tags: [registry]
+      operationId: heartbeat
+      summary: 心跳上报
+      description: |
+        智能体按 `health.heartbeat_interval_sec` 周期调用。
+        服务端**以 Agent Key 反查出的 agent_id 为准**，路径中的 agent_id 仅作一致性校验，
+        不一致返回 `40009`。
+      security:
+        - agentKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HeartbeatRequest' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          instance_id: { type: string }
+                          next_heartbeat_in_sec: { type: integer }
+                          server_time: { type: string, format: date-time }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "429": { $ref: '#/components/responses/RateLimited' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/agents/{agent_id}/status:
+    parameters:
+      - $ref: '#/components/parameters/agentId'
+    post:
+      tags: [registry]
+      operationId: reportStatus
+      summary: 状态上报
+      description: |
+        智能体主动上报健康状态变化。**该来源在 Health Evaluator 中优先级最高**，
+        立即生效（见 health-heartbeat.md）。
+
+        限流与心跳同口径（项目级 QPS `D1` + 请求体大小 `D6`）——状态上报是
+        **周期性**调用，与心跳同样受项目级速率限制约束（api-index §7）。
+      security:
+        - agentKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/StatusReport' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          instance_id: { type: string }
+                          server_time: { type: string, format: date-time }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "429": { $ref: '#/components/responses/RateLimited' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 凭证
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/agents/{agent_id}/credentials:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    get:
+      tags: [credentials]
+      operationId: listCredentials
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      summary: 凭证列表
+      description: |
+        列出某智能体的**全部**凭证（**跨方向合并**：入向 + 出向在一条列表里，
+        每条带自己的 `direction`）。
+
+        仅返回 key_prefix，**永不返回密钥明文、哈希或 `secret_ref`**。
+        offset 分页（C-17）：`page` 从 1 起，`page_size` 默认 20、上限 200。
+        排序为全局的 `created_at DESC, id DESC`（跨方向一起排，不是各排各的再拼）。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items, page, page_size, total, has_next]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Credential' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [credentials]
+      operationId: createCredential
+      summary: 新建凭证
+      description: |
+        新建凭证。**方向由请求体的 `direction` 决定**，两个方向共用这一个端点。
+
+        **入向凭证**（`direction=inbound`，智能体 → 平台）：
+
+        - 平台签发一把新的 Agent Key，落库的是 `key_hash`（argon2id + pepper）
+          + `key_lookup`（HMAC 反查用）+ `key_prefix`（展示用），**永不存明文**
+          （AS-14 / ADR-0006 §29）。
+        - 明文**仅本次**返回（AS-22）。
+        - `type` **只接受 `api_key`**（AS-27）；`secret_ref` 与 `header` 一律拒绝
+          （入向凭证的本体在智能体手里，平台不引用密钥服务、不存请求头名）。
+        - 注册响应签发的那把入向凭证与本端点签发的是**同一类**——区别只在来源
+          （见 [auth-security.md §5.3](../../security/auth-security.md)）。
+
+        **出向凭证**（`direction=outbound`，平台 → 智能体）有两种形态：
+
+        | 形态 | 触发条件 | 平台是否持有密钥 | 响应里的 `key` |
+        | ---- | -------- | ---------------- | -------------- |
+        | **自持**（self-hosted） | 不传 `secret_ref` | 是（信封加密后落库） | **有**，且**仅本次**返回 |
+        | **托管**（managed） | 传 `secret_ref` | 否（只有引用） | **无**（平台从未持有过） |
+
+        - 托管形态下 `secret_ref` 原样落库，`ciphertext` 与 `kek_id` 为 `null`，
+          `key_prefix` 由 `sha256(secret_ref)` 派生（`sk_ref_<4hex>`），**不含密钥名**。
+        - `header`（密钥放哪个请求头）**只做入参透传，不落库**——权威来源是
+          Manifest 的 `auth.header`（DDL `agent_credentials_outbound` 无此列）。
+        - 明文**永不重复下发**（AS-22 / SC-19）。
+
+        `direction` 不在 `{inbound, outbound}` 内 → `10001 INVALID_PARAM`，
+        `details.field = "direction"`（**两个方向都不创建**）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CredentialCreate' }
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/Credential'
+                          - type: object
+                            properties:
+                              key:
+                                type: string
+                                description: 明文，**仅本次返回**
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}/rotate:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - name: cred_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^cred_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [credentials]
+      operationId: rotateCredential
+      summary: 轮换凭证
+      description: |
+        生成新凭证。新明文**仅本次**返回。
+
+        请求体**没有** `direction`——方向由**凭证目录**查到的 `direction` 决定
+        （凭证分存两张表，路径只有一个）。凭证不存在 → `10004 NOT_FOUND`。
+
+        **方向差异**（SC-22）：
+
+        | 方向 | 双活窗口 | 响应里的 `grace_until` | 旧凭证 |
+        | ---- | -------- | --------------------- | ------ |
+        | `inbound`（智能体持有） | **有**，默认 2 × `heartbeat_interval_sec`（`AUTH_CREDENTIAL_GRACE_MULTIPLIER`） | **有**（ISO 8601） | 窗口内新旧**均有效**，之后自动 `expired` |
+        | `outbound`（平台持有） | **无** | **恒为空** | **立即作废**（`status='revoked'`） |
+
+        出向轮换没有双活窗口，是因为平台自己持有密钥——不需要兼容"还在用旧版的智能体"，
+        旧密文立即作废反而更安全。
+
+        入向轮换的三个细节：
+
+        - 双活窗口长度 = `AUTH_CREDENTIAL_GRACE_MULTIPLIER` × 心跳间隔；
+          心跳间隔取自**当前活跃版本**的 Manifest，取不到就让窗口退化为 `0`
+          （fail-closed：宁可旧凭证早死）。
+        - 新凭证**继承**旧凭证的有效期——轮换既不延长也不缩短寿命。
+        - 轮换是**一个事务**：旧凭证的处置与新凭证落库要么都成功要么都失败
+          （入向是"缩短旧凭证的 `expires_at`"，出向是"置 `revoked`"）。
+        新凭证的 `rotated_from` 指向被轮换的上一把（可追溯轮换链）。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/Credential'
+                          - type: object
+                            properties:
+                              key:
+                                type: string
+                                description: 新明文，**仅本次返回**
+                              grace_until: { type: string, format: date-time }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - name: cred_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^cred_[0-9A-HJKMNP-TV-Z]{26}$' }
+    delete:
+      tags: [credentials]
+      operationId: revokeCredential
+      summary: 吊销凭证
+      description: |
+        立即失效（`status='revoked'`），**不等双活窗口**。泄漏应急吊销用此接口。
+
+        **方向**同样由凭证目录判定（请求体没有 `direction`）；凭证不存在 →
+        `10004 NOT_FOUND`。
+
+        **幂等**：对已吊销的凭证重复调用返回 `200` 且 `changed=false`，
+        **不写库、不写审计**（I-19 目标态幂等）。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [credential_id, status, changed]
+                        properties:
+                          credential_id:
+                            type: string
+                            description: 被吊销的凭证 ID
+                          status:
+                            type: string
+                            enum: [active, revoked, expired]
+                          changed:
+                            type: boolean
+                            description: true = 本次真的发生了状态变更；false = 幂等命中
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 自举凭证（bootstrap）
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/bootstrap-credentials:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [credentials]
+      operationId: listBootstrapCredentials
+      summary: 自举凭证列表
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      description: |
+        列出本租户的**自举凭证**（`type='bootstrap'`、`scope='tenant'`）。
+
+        只返回 `key_prefix`，**永不返回明文、哈希或 `key_lookup`**（AS-22）。
+        offset 分页（C-17）：`page` 从 1 起，`page_size` 默认 20、上限 200。
+        排序 `created_at DESC, id DESC`。
+
+        **列表按租户返回，不是按路径里的项目**——bootstrap 凭证的作用面是
+        **租户**（AS-29），路径里的 `project_id` 只用于**授权与审计归属**。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [items, page, page_size, total, has_next]
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/BootstrapCredential' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [credentials]
+      operationId: createBootstrapCredential
+      summary: 签发自举凭证
+      description: |
+        签发一把**租户级**自举凭证（bootstrap key），用于在**还没有任何已注册智能体**
+        的情况下完成首次注册——典型场景是 CI / CD 流水线持有它去注册智能体版本。
+
+        语义要点：
+
+        - **作用面是租户**：凭证落库为 `type='bootstrap'`、`scope='tenant'`、
+          `agent_id` 为空（DDL CHECK 强制），可用于**本租户内任意项目**的
+          `registerAgent` / `validateManifest`（AS-29）。
+          路径里的 `project_id` 只决定**谁能签发**与**审计归属**，
+          不收窄这把 key 的作用面。
+        - **明文仅本次返回**（AS-22）：落库的只有 `key_hash` / `key_lookup` /
+          `key_prefix`；之后任何接口都拿不回明文。
+        - **有效期由服务端定死**：`AUTH_BOOTSTRAP_KEY_TTL_SEC`（默认 24h）。
+          请求体可以指定**更早**的 `expires_at`，但**不能延长**（AS-30）。
+        - **不提供幂等语义**：本端点**不接受** `Idempotency-Key`（AI-23）。
+          重复调用会产生**多把**不同的 key——签发是"一次性动作"，
+          调用方应把明文立即持久化。
+        - **写审计** `credential.create`，`detail.credential_type = "bootstrap"`
+          （A-40）。审计详情里**不含**明文与哈希（ADR-0006 §29）。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BootstrapCredentialCreate' }
+      responses:
+        "201":
+          description: 签发成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/BootstrapCredential'
+                          - type: object
+                            properties:
+                              key:
+                                type: string
+                                description: 明文，**仅本次返回**
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/bootstrap-credentials/{cred_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - name: cred_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^cred_[0-9A-HJKMNP-TV-Z]{26}$' }
+    delete:
+      tags: [credentials]
+      operationId: revokeBootstrapCredential
+      summary: 吊销自举凭证
+      description: |
+        立即失效（`status='revoked'`）。**不等双活窗口**——
+        双活窗口只对**智能体级**入向凭证有意义，bootstrap 不适用（AS-31）。
+
+        吊销**不**连带吊销该租户下已签发的智能体 Agent Key：
+        自举能力可以被单独回收，已注册智能体的心跳与上报不受影响（AS-32）。
+
+        **幂等**：对已吊销 / 已过期的凭证重复调用返回 `200` 且 `changed=false`，
+        **不写库、不写审计**（I-19 目标态幂等）。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [credential_id, status, changed]
+                        properties:
+                          credential_id:
+                            type: string
+                            description: 被吊销的凭证 ID
+                          status:
+                            type: string
+                            enum: [active, revoked, expired]
+                          changed:
+                            type: boolean
+                            description: true = 本次真的发生了状态变更；false = 幂等命中
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 调用
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/agents/{agent_id}/invoke:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - $ref: '#/components/parameters/idempotencyKey'
+      - $ref: '#/components/parameters/traceparent'
+    post:
+      tags: [invoke]
+      operationId: invokeAgent
+      summary: 同步调用智能体能力
+      description: |
+        平台在 `(project_id, environment, agent_id)` 下按 `weight` 归一化加权随机
+        选中一个 enabled 部署并转发；命中的 `deployment_id` / `version_id` /
+        `hit_weight` 记入 call_records。
+        异步调用传 `options.async=true`，响应返回 `task_id` 与 `poll_url`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvokeRequest' }
+      responses:
+        "200":
+          description: 调用成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { type: object }
+        "400":
+          description: 参数/能力错误（10001 / 30003 / 30007 / 30008）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403":
+          description: 无权限 / 智能体已禁用（40001 / 40004 / 40005 / 20014）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "404":
+          description: 能力未声明（`30014 CAPABILITY_NOT_FOUND`）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "409": { $ref: '#/components/responses/Conflict' }
+        "429":
+          description: 限流或配额超限（10006 / 40007）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "502":
+          description: 上游异常（30004 / 30005 / 30013）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "503":
+          description: 离线/过载（30001 / 30006 / 50002）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        "504":
+          description: 超时（30002 / 50003）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/agents/{agent_id}/invoke/stream:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+      - $ref: '#/components/parameters/traceparent'
+    post:
+      tags: [invoke]
+      operationId: invokeAgentStream
+      summary: 流式调用
+      description: |
+        返回 `text/event-stream`。事件序列固定为
+        `start → (delta | ping)* → end | error`。
+        **每个事件都携带 trace_id 与 span_id**；delta 必须携带单调递增的 `seq`。
+        客户端断开时平台向智能体发送取消信号。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvokeRequest' }
+      responses:
+        "200":
+          description: SSE 流
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/SseMessage' }
+              examples:
+                sequence:
+                  summary: 完整事件序列
+                  value: |
+                    event: start
+                    data: {"trace_id":"tr_01HZY...","span_id":"sp_01HZY...","capability":"review_contract"}
+
+                    event: delta
+                    data: {"trace_id":"tr_01HZY...","span_id":"sp_01HZY...","seq":1,"content":"..."}
+
+                    event: ping
+                    data: {"trace_id":"tr_01HZY...","span_id":"sp_01HZY..."}
+
+                    event: end
+                    data: {"trace_id":"tr_01HZY...","span_id":"sp_01HZY...","finish_reason":"stop"}
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "503": { $ref: '#/components/responses/ServiceUnavailable' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/agents/{agent_id}/debug:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    post:
+      tags: [invoke]
+      operationId: debugAgent
+      summary: 调试调用
+      description: |
+        **仅 dev / test 环境可用**，其他环境返回 `40005 ENV_FORBIDDEN`。
+        调用记录写入 call_records 但标记 `call_kind=debug`，**不计入 SLA 指标**。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InvokeRequest' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403":
+          description: 无权限或环境不允许（`40005 ENV_FORBIDDEN`）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/tasks/{task_id}:
+    parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^tsk_[0-9A-HJKMNP-TV-Z]{26}$' }
+    get:
+      tags: [invoke]
+      operationId: getTask
+      summary: 查询异步任务
+      description: |
+        服务端从资源反查 project_id 后做权限校验。
+        任务失败时本接口仍返回 HTTP 200，失败信息在 `status` 与 `error_code` 中。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Task' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/tasks/{task_id}/cancel:
+    parameters:
+      - name: task_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^tsk_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [invoke]
+      operationId: cancelTask
+      summary: 取消异步任务
+      description: |
+        平台置 `tasks.status=canceled` 并经 Adapter 向智能体发送取消（幂等）。
+        取消失败仅记录 `cancel_failed` 并告警，不阻断取消结果。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Task' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  # -------------------------------------------------------------------
+  # 观测
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/agents/{agent_id}/metrics:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    get:
+      tags: [observability]
+      operationId: getAgentMetrics
+      summary: 智能体指标
+      description: |
+        走平台 `metric_query` 服务，**强制注入 tenant_id 白名单过滤**，
+        不直接暴露 Prometheus 查询。
+      parameters:
+        - name: metric
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [agent_call_total, agent_call_duration_ms, agent_errors_total,
+                   agent_inflight, agent_qps, agent_online, task_total, task_duration_ms]
+        - name: range_start
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: range_end
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: step_sec
+          in: query
+          schema: { type: integer, minimum: 10, default: 60 }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/MetricsResponse' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/agents/{agent_id}/logs:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - $ref: '#/components/parameters/agentId'
+    get:
+      tags: [observability]
+      operationId: getAgentLogs
+      summary: 智能体日志
+      description: |
+        智能体日志由 OTel Collector / Loki 直连上报，平台只提供查询（C-57）。
+        返回内容已按 [data-retention-and-masking.md](../security/data-retention-and-masking.md) 脱敏。
+
+        **租户边界只能由服务端注入**（O-24 / C-10）：本端点不接受 `tenant_id` /
+        `project_id` 查询参数，未知参数一律 `400`——调用方没有任何办法把查询
+        指到别的租户去。作用域来自调用者的项目上下文。
+
+        **时间范围必填**：`range_start` / `range_end` 缺失即 `400`。
+        时间范围的"默认值"只能是猜，猜错就是查到了调用方以为之外的那段时间。
+
+        **单次查询的时间跨度有上限**（O-26）：超过 `LOKI_QUERY_MAX_RANGE_SEC` → `400`。
+      parameters:
+        - name: level
+          in: query
+          description: 日志级别过滤（**闭集**，闭集外一律 `400`）。
+          schema: { type: string, enum: [debug, info, warn, error] }
+        - name: trace_id
+          in: query
+          schema: { type: string }
+        - name: range_start
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: range_end
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/LogsResponse' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/calls:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [observability]
+      operationId: listCalls
+      summary: 调用记录列表
+      description: |
+        `invoker` 角色只能看到 `caller_id` 等于自身的记录（服务端强制过滤）。
+      parameters:
+        - name: agent_id
+          in: query
+          schema: { type: string }
+        - name: capability
+          in: query
+          schema: { type: string }
+        - name: result
+          in: query
+          schema:
+            type: string
+            enum: [success, biz_error, timeout, rejected, adapter_error, platform_error]
+        - name: call_kind
+          in: query
+          schema: { type: string, enum: [invoke, stream, async, debug, orchestration] }
+        - name: range_start
+          in: query
+          schema: { type: string, format: date-time }
+        - name: range_end
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/CallRecord' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/calls/{trace_id}:
+    parameters:
+      - name: trace_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^tr_[0-9A-HJKMNP-TV-Z]{26}$' }
+    get:
+      tags: [observability]
+      operationId: getCallTrace
+      summary: 调用链详情
+      description: 服务端从 trace 反查 project_id 后做权限校验。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/CallTrace' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/topology:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [observability]
+      operationId: getTopology
+      summary: 拓扑图数据
+      description: |
+        节点：project / environment / agent / capability / dependency。
+        边：deploys / invokes / depends_on。
+        `depends_on` 边来自 `agent_dependencies` 表（business_dep 由 Manifest 声明，
+        runtime_dep 由调用链自动反填）。
+      parameters:
+        - name: environment
+          in: query
+          schema: { type: string }
+        - name: node_type
+          in: query
+          schema:
+            type: string
+            enum: [project, environment, agent, capability, dependency]
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Topology' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/overview:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [observability]
+      operationId: getProjectOverview
+      summary: 项目概览
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Overview' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 告警
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/alert-rules:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [alerting]
+      operationId: listAlertRules
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      summary: 告警规则列表
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/AlertRule' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [alerting]
+      operationId: createAlertRule
+      summary: 创建告警规则
+      description: |
+        `expr`（PromQL 语义）由平台按 `metric` 预置，用户不可自定义，
+        避免各租户写出语义不一致的表达式。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AlertRuleUpsert' }
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AlertRule' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/alert-rules/{rule_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - name: rule_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^alr_[0-9A-HJKMNP-TV-Z]{26}$' }
+    patch:
+      tags: [alerting]
+      operationId: updateAlertRule
+      summary: 更新告警规则
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AlertRuleUpsert' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [alerting]
+      operationId: deleteAlertRule
+      summary: 删除告警规则
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/projects/{project_id}/alerts:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [alerting]
+      operationId: listAlerts
+      summary: 告警实例列表
+      description: 告警实例 ID 前缀为 `alt_`，规则为 `alr_`。
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [firing, resolved, acked] }
+        - name: severity
+          in: query
+          schema: { type: string, enum: [info, warning, critical] }
+        - name: target_id
+          in: query
+          schema: { type: string }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Alert' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/alerts/{alert_id}/ack:
+    parameters:
+      - name: alert_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^alt_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [alerting]
+      operationId: ackAlert
+      summary: 确认告警
+      description: >-
+        服务端从告警反查 project_id 后做权限校验。
+        幂等：对已 acked 的实例再次确认返回原状态，且不重复写审计。
+        终态：resolved 是终态，对其 ack 返回 409。
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Alert' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 审计
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/audit-events:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [audit]
+      operationId: listAuditEvents
+      summary: 审计事件列表
+      description: 仅 `project_owner` / `project_admin` / `operator` 可见。
+      parameters:
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: actor_id
+          in: query
+          schema: { type: string }
+        - name: resource_type
+          in: query
+          schema: { type: string }
+        - name: resource_id
+          in: query
+          schema: { type: string }
+        - name: range_start
+          in: query
+          schema: { type: string, format: date-time }
+        - name: range_end
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/AuditEvent' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 配置与事件
+  # -------------------------------------------------------------------
+  /v1/agents/{agent_id}/config:
+    parameters:
+      - $ref: '#/components/parameters/agentId'
+    get:
+      tags: [config]
+      operationId: getAgentConfig
+      summary: 拉取配置（合并后）
+      description: |
+        返回按 platform→tenant→project→environment→deployment→instance
+        逐层 deep-merge 的结果（数组整体替换）。
+        支持 `If-None-Match` / `ETag`，未变更时返回 304。
+      security:
+        - agentKey: []
+        - userJwt: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentConfig' }
+        "304":
+          description: 配置未变更
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    put:
+      tags: [config]
+      operationId: putAgentConfig
+      summary: 更新配置
+      description: |
+        写入**部署层**配置项。变更后通过 `config.updated` 事件推送，
+        智能体可用 ETag 增量拉取。
+      security:
+        - userJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items: { type: object }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentConfig' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  /v1/agents/{agent_id}/events:
+    parameters:
+      - $ref: '#/components/parameters/agentId'
+    post:
+      tags: [config]
+      operationId: reportAgentEvent
+      summary: 智能体上报业务事件
+      description: |
+        事件进入平台事件总线。**日志与指标不走此接口**——
+        日志走 OTel Collector，指标走 Prometheus remote-write 直连。
+      security:
+        - agentKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentEvent' }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
+        "429": { $ref: '#/components/responses/RateLimited' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 实时
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/events/stream:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [realtime]
+      operationId: streamEvents
+      summary: 实时事件流（SSE 兜底通道）
+      description: |
+        与 WebSocket 通道推送同一批事件。SSE 不可用时的降级方案。
+        支持 `Last-Event-ID` 断线续传。
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          schema: { type: string }
+        - name: event_types
+          in: query
+          schema: { type: string }
+          description: 逗号分隔的事件类型过滤
+      responses:
+        "200":
+          description: SSE 流
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/RealtimeEvent' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+  # -------------------------------------------------------------------
+  # 编排
+  # -------------------------------------------------------------------
+  /v1/projects/{project_id}/orchestrations:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+    get:
+      tags: [orchestration]
+      operationId: listOrchestrations
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      summary: 编排列表
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/Orchestration' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [orchestration]
+      operationId: createOrchestration
+      summary: 创建编排
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrchestrationUpsert' }
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Orchestration' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/orchestrations/{orc_id}:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - name: orc_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^orc_[0-9A-HJKMNP-TV-Z]{26}$' }
+    get:
+      tags: [orchestration]
+      operationId: getOrchestration
+      summary: 编排详情
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Orchestration' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "500": { $ref: '#/components/responses/InternalError' }
+    patch:
+      tags: [orchestration]
+      operationId: updateOrchestration
+      summary: 更新编排
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrchestrationUpsert' }
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Envelope' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/orchestrations/{orc_id}/validate:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - name: orc_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^orc_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [orchestration]
+      operationId: validateOrchestration
+      summary: 校验 DSL
+      description: |
+        校验图结构（无环、引用存在、节点类型合法、引用智能体已部署）。
+        编排画布保存前必须通过此校验。
+      responses:
+        "200":
+          description: 校验完成
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          valid: { type: boolean }
+                          errors:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                rule_id: { type: string }
+                                node_id: { type: string }
+                                message: { type: string }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/orchestrations/{orc_id}/run:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - name: orc_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^orc_[0-9A-HJKMNP-TV-Z]{26}$' }
+    post:
+      tags: [orchestration]
+      operationId: runOrchestration
+      summary: 提交编排执行
+      description: |
+        平台只负责**向 Temporal 提交 workflow 执行**，返回 workflow_id 与 run_id。
+        平台不暴露 Temporal 内部操作 API；执行态通过 executions 接口读取。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inputs: { type: object }
+                idempotency_key: { type: string }
+      responses:
+        "202":
+          description: 已提交
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/OrchestrationRun' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+        "503":
+          description: 编排引擎不可用（`50008 TEMPORAL_UNAVAILABLE`）
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+        "413": { $ref: '#/components/responses/PayloadTooLarge' }
+        "415": { $ref: '#/components/responses/UnsupportedMediaType' }
+        "500": { $ref: '#/components/responses/InternalError' }
+        "410": { $ref: '#/components/responses/Gone' }
+  /v1/projects/{project_id}/orchestrations/{orc_id}/executions:
+    parameters:
+      - $ref: '#/components/parameters/projectId'
+      - name: orc_id
+        in: path
+        required: true
+        schema: { type: string, pattern: '^orc_[0-9A-HJKMNP-TV-Z]{26}$' }
+    get:
+      tags: [orchestration]
+      operationId: listOrchestrationExecutions
+      summary: 编排执行记录与执行态镜像
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          items:
+                            type: array
+                            items: { $ref: '#/components/schemas/OrchestrationExecution' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
+
+        "500": { $ref: '#/components/responses/InternalError' }

@@ -1,0 +1,60 @@
+# OTel Collector —— 本地形态（ADR-0011：OTel OTLP + Prometheus remote-write + Loki）
+# 真源：docs/engineering/deployment-topology.md §1
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+processors:
+  batch: {}
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+exporters:
+  otlphttp/loki:
+    endpoint: "http://loki:3100/otlp"
+  prometheusremotewrite:
+    endpoint: "http://prometheus:9090/api/v1/write"
+service:
+  pipelines:
+    # ── 链路：**故意不接**（2026-12-20 修正）────────────────────────────────
+    #
+    # 之前这里把 traces 也导到了 `otlphttp/loki`，理由是"本地没有 trace 后端，
+    # 先存 Loki 兜着"。**这个理由在日志读侧上线后就不成立了**：
+    #
+    # Loki 是**日志**的存储，`getAgentLogs` 的选择器是
+    # `{agentvisor_tenant_id, agentvisor_project_id, agentvisor_agent_id}`——
+    # span 携带**同一套**身份三元组，于是它会**混进日志结果里**。
+    # 后果不是"多几行噪音"，而是：
+    #   ① `total` 被 span 撑大，分页形状失真；
+    #   ② span 行**没有** `agentvisor.level`，会被 O-12a 的级别闭集判成"未声明"；
+    #   ③ span 行会走一遍日志脱敏管线——那是给日志正文设计的，对 span 无意义。
+    #
+    # ADR-0011 的对照表里，链路的存储是"**平台 trace 后端**"，不是 Loki。
+    # 该后端尚未接入（M3-7 未闭合，见 docs/roadmap/milestones.md §4.5），
+    # 所以本地形态就是**诚实地不接**：没有 traces pipeline 时，Collector 的 OTLP
+    # HTTP 端点**不注册** `/v1/traces` 这条路由——上报方拿到的是**明确的 404**，
+    # 而不是"看起来收下了其实丢在半路"。这比"静默丢弃 + 打 WARN"更好：
+    # 上报方能立刻知道"这条链路没人接"，不会误以为链路被采集了。
+    #
+    # **接回的条件**：平台 trace 后端就位后，在这里加一条
+    # `exporters: [<trace 后端 exporter>]`，并**不得**再指向 `otlphttp/loki`。
+    #
+    # 另注：span 一旦要落 Loki，**必须**与日志分开（加一个 `agentvisor.signal`
+    # 之类的 index label 区分）——但那会引入"日志必须带这个标签才可见"的
+    # 新不变量（缺标签的条目按 O-37 会被整条丢弃），所以这里选择不这么做。
+    #
+    # traces:
+    #   receivers: [otlp]
+    #   processors: [memory_limiter, batch]
+    #   exporters: []
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheusremotewrite]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/loki]

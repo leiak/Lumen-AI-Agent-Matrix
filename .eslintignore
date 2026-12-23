@@ -1,0 +1,9 @@
+node_modules/
+**/dist/
+**/coverage/
+**/.turbo/
+packages/protocol/src/generated/
+packages/sdk-python/visor_sdk/generated/
+packages/sdk-java/src/main/java/
+docs/_archive/
+docs/contracts/*.schema.json

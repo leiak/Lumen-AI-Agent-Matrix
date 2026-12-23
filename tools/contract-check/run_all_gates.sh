@@ -1,0 +1,225 @@
+#!/usr/bin/env bash
+# AgentVisor 本地门禁一键执行脚本
+#
+# 与 CI 的 Stage 1（部分）+ Stage 4（全部）等价。
+# 规则 CI-27：本地脚本与 CI 配置必须同源 —— CI 调用本脚本，而不是各写一套命令。
+#
+# 用法：
+#   bash tools/contract-check/run_all_gates.sh
+#   bash tools/contract-check/run_all_gates.sh --skip-docker   # 跳过需要 Docker 的项
+#   AGENTVISOR_RUN_CAPACITY=1 bash tools/contract-check/run_all_gates.sh   # 额外跑 L-16 容量实测（~4 分钟）
+#
+# 退出码：0 = 全部通过；1 = 有失败项
+
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
+
+SKIP_DOCKER=0
+[ "${1:-}" = "--skip-docker" ] && SKIP_DOCKER=1
+
+# Windows 下 Python 默认按 GBK 输出，管道采集 CI 日志时遇到 "−"/"↔" 等字符会抛
+# UnicodeEncodeError 中断门禁。统一强制 UTF-8 输出。
+export PYTHONIOENCODING=utf-8
+
+FAILED=0
+PASSED=0
+
+run() {
+  local name="$1"; shift
+  echo ""
+  echo "======================================================================"
+  echo ">>> $name"
+  echo "======================================================================"
+  if "$@"; then
+    echo "<<< PASS  $name"
+    PASSED=$((PASSED + 1))
+  else
+    echo "<<< FAIL  $name"
+    FAILED=$((FAILED + 1))
+  fi
+}
+
+# ---------------------------------------------------------------- Stage 4
+run "L0  文档体系一致性"        python docs/_lint_docs.py
+run "V1-8 契约一致性（含样例语料）" python docs/contracts/verify-contracts.py --samples
+run "V5  Schema 镜像零漂移"     python docs/contracts/sync-openapi-schemas.py --check
+run "M0-6 OpenAPI 离线校验"     python -m openapi_spec_validator docs/contracts/openapi.yaml
+run "M0-12 控制台字段覆盖率"    python docs/platform/_check_console_coverage.py
+run "AI-C7 旧路径清零"          python docs/contracts/_check_legacy_paths.py
+run "M0-15 裁决台账完整性"      python tools/contract-check/check_ledger_entry.py
+run "B4-①  归档逐字节 + 迁移覆盖" python tools/contract-check/check_archive_migration.py
+run "OQ-1~5 未决问题台账完整性" python tools/contract-check/check_open_issues.py
+run "RM-1~7  资源模型一致性"    python tools/contract-check/check_resource_model.py
+run "CS-1~6  本地编排一致性"    python tools/contract-check/check_compose_sync.py
+run "NM-1~6  迁移链一致性"      python tools/contract-check/check_migration_baseline.py
+run "ID-1~5  ID 前缀一致性"     python tools/contract-check/check_id_prefixes.py
+run "PM-1~4  权限矩阵一致性"    python tools/contract-check/check_permission_matrix.py
+run "MC-1~7  指标目录闭集一致"  python tools/contract-check/check_metric_catalog.py
+run "SS-1~6  文档规模统计一致"   python tools/contract-check/sync_doc_stats.py --check
+
+# ---------------------------------------------------------------- Stage 4（需 Docker）
+if [ "$SKIP_DOCKER" -eq 0 ]; then
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    PG=agentvisor-pg-verify
+    echo ""
+    echo ">>> 启动临时 PostgreSQL 16 容器（$PG）"
+    docker rm -f "$PG" >/dev/null 2>&1 || true
+    docker run -d --name "$PG" \
+      -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=agentvisor \
+      postgres:16-alpine >/dev/null
+    for i in $(seq 1 40); do
+      docker exec "$PG" pg_isready -U postgres >/dev/null 2>&1 && break
+      sleep 1
+    done
+    run "M0-7  DDL 可执行（PostgreSQL 16）" bash -c "
+      set -e
+      docker exec -i $PG psql -U postgres -d agentvisor -v ON_ERROR_STOP=1 -f - \
+        < docs/data/database-ddl.sql
+    "
+    run "M0-8  DDL 冒烟（T1~T11 + RLS-1~RLS-9）" bash -c "
+      set -e
+      out=\$(docker exec -i $PG psql -U postgres -d agentvisor -v ON_ERROR_STOP=1 -f - \
+        < docs/data/ddl-smoke-test.sql 2>&1)
+      echo \"\$out\" | grep -E 'PASS|FAIL' || true
+      # 脚本用 DO \$\$ 捕获异常，失败不中断 —— 必须解析输出中的 FAIL 关键字
+      if echo \"\$out\" | grep -q 'FAIL'; then
+        echo '>>> 冒烟测试存在 FAIL'
+        exit 1
+      fi
+    "
+    # 迁移链必须能独立建库：基线迁移 + 迁移 runner 的记账表
+    run "NM-7  迁移链可建库（0001 基线 + 记账）" bash -c "
+      set -e
+      docker exec -i $PG psql -U postgres -c 'DROP DATABASE IF EXISTS agentvisor_migrated' >/dev/null
+      docker exec -i $PG psql -U postgres -c 'CREATE DATABASE agentvisor_migrated' >/dev/null
+      docker exec -i $PG psql -U postgres -d agentvisor_migrated -v ON_ERROR_STOP=1 -f - \
+        < docs/data/migrations/0001_baseline.sql
+      docker exec -i $PG psql -U postgres -d agentvisor_migrated -v ON_ERROR_STOP=1 -c \
+        \"INSERT INTO schema_migrations(version, name, checksum, applied_at, execution_ms) VALUES ('0001', 'baseline', 'test', now(), 0)\"
+      docker exec -i $PG psql -U postgres -d agentvisor_migrated -t -c \
+        \"SELECT count(*) FROM information_schema.tables WHERE table_schema='public'\"
+    "
+    # L-9：部署期望态迁移的**真实库**联调（脚本自起容器，不复用 $PG）
+    if command -v pnpm >/dev/null 2>&1; then
+      run "L-9  部署期望态真实库联调（TC-DEP-STATE-LIVE-1~9）" \
+        pnpm exec tsx apps/api/test/live/deployment-state.live-check.ts
+    else
+      echo ""
+      echo ">>> 跳过 L-9 真实库联调（pnpm 不可用）"
+    fi
+    # L-15：凭证仓储的**真实库**联调（脚本自起容器，不复用 $PG）
+    if command -v pnpm >/dev/null 2>&1; then
+      run "L-15 凭证真实库联调（TC-CRED-LIVE-1~14）" \
+        pnpm exec tsx apps/api/test/live/credentials.live-check.ts
+    else
+      echo ""
+      echo ">>> 跳过 L-15 凭证真实库联调（pnpm 不可用）"
+    fi
+    # L-18：M2 运行期的**真实依赖联调**（脚本自起 PG / Redis / MinIO 容器）
+    #
+    # 为什么用 `ts-node -T` 而不是 `pnpm exec tsx`：`tsx`（esbuild）**不发射**
+    # `emitDecoratorMetadata`，NestJS 的构造注入拿不到 `design:paramtypes`——
+    # `InvokeController` / `TaskController` 会直接报 "can't resolve dependencies"。
+    # `ts-node -T`（transpileOnly）**仍然发射**，于是能驱动**真实**的 DI 图。
+    if command -v pnpm >/dev/null 2>&1; then
+      run "L-18 运行期真实依赖联调（TC-RUNTIME-LIVE-1~17）" \
+        node node_modules/ts-node/dist/bin.js -T -P apps/api/tsconfig.json \
+        apps/api/test/live/runtime.live-check.ts
+    else
+      echo ""
+      echo ">>> 跳过 L-18 运行期联调（pnpm 不可用）"
+    fi
+    # L-19：告警管理的**真实库**联调（脚本自起容器，不复用 $PG）
+    if command -v pnpm >/dev/null 2>&1; then
+      run "L-19 告警管理真实库联调（TC-ALERT-LIVE-1~14）" \
+        pnpm exec tsx apps/api/test/live/alerting.live-check.ts
+    else
+      echo ""
+      echo ">>> 跳过 L-19 真实库联调（pnpm 不可用）"
+    fi
+    # L-16：容量基线的**首次实测**（脚本自起容器 + 自跑 k6；耗时 ~4 分钟）
+    #
+    # 为什么是**显式开关**而不是默认项：
+    #   ① 耗时 ~4 分钟（三个 k6 场景各跑 40~50 秒 + 一次全量构建），
+    #      放进默认门禁会让每次本地跑批都等 4 分钟；
+    #   ② 它需要本机**已有** `grafana/k6:latest` 镜像（脚本不主动拉镜像，
+    #      拉镜像会把"跑一次压测"变成"下载几百兆"），
+    #      没有该镜像的机器会直接前置失败。
+    # 因此它默认**不跑**，需要时用 AGENTVISOR_RUN_CAPACITY=1 显式打开；
+    # CI 里由专门的 capacity job 设置该变量（见 docs/engineering/ci-cd.md）。
+    if [ "${AGENTVISOR_RUN_CAPACITY:-0}" = "1" ]; then
+      if command -v pnpm >/dev/null 2>&1; then
+        run "L-16 容量基线实测（CAP-LIVE-1~11）"           pnpm exec tsx apps/api/test/live/capacity.live-check.ts
+      else
+        echo ""
+        echo ">>> 跳过 L-16 容量实测（pnpm 不可用）"
+      fi
+    else
+      echo ""
+      echo ">>> 跳过 L-16 容量实测（设置 AGENTVISOR_RUN_CAPACITY=1 可打开）"
+    fi
+    echo ""
+    echo ">>> 清理临时容器 $PG"
+    docker rm -f "$PG" >/dev/null 2>&1 || true
+  else
+    echo ""
+    echo ">>> 跳过 Docker 相关门禁（Docker 不可用）"
+  fi
+else
+  echo ""
+  echo ">>> 按 --skip-docker 跳过 Docker 相关门禁"
+fi
+
+# ---------------------------------------------------------------- 本地栈自检（需**已起**的完整栈）
+#
+# 为什么单独一节、还要显式开关：这两项检查的对象是 `docker compose up -d`
+# 起出来的**整套 15 服务栈**（Keycloak / Temporal / MinIO / OTel / …），
+# 上面那节只起了一个临时 PostgreSQL 容器，两者不是一回事。
+# CI 的机器上并没有这套栈，跑它只会必然失败，所以默认**不跑**。
+#
+#   AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
+#
+if [ "${AGENTVISOR_RUN_STACK:-0}" = "1" ]; then
+  run "L-1  本地栈存活自检（ST-1~ST-9）"      python tools/contract-check/check_stack_up.py
+  run "L-1  演示链路端到端自检（DF-1~DF-11）" python tools/contract-check/check_demo_flow.py
+  run "L-1  观测读侧实栈自检（OR-1~OR-26）"    python tools/contract-check/check_observability_read.py
+  run "L-1  告警管理实栈自检（AL-1~AL-23）"    python tools/contract-check/check_alerting.py
+  run "L-1  指标读侧实栈自检（MR-1~MR-21）"    python tools/contract-check/check_metrics_read.py
+  run "L-1  日志读侧实栈自检（LR-1~LR-20）"    python tools/contract-check/check_logs_read.py
+else
+  echo ""
+  echo ">>> 跳过本地栈自检（设置 AGENTVISOR_RUN_STACK=1 可打开，需要已 up 的完整栈）"
+fi
+
+# ---------------------------------------------------------------- Stage 1（Node 侧）
+# 说明：Node 侧门禁依赖已初始化的代码仓库（package.json + pnpm workspace）。
+# 仓库已进入开发阶段（ADR-0012 Monorepo），这些门禁全部生效。
+if [ ! -f package.json ]; then
+  echo ""
+  echo ">>> 跳过 Node 侧门禁（尚未初始化代码仓库：根目录无 package.json）"
+elif command -v pnpm >/dev/null 2>&1; then
+  run "S1  生成物零漂移"   pnpm codegen:check
+  run "S1  ESLint"        pnpm lint
+  run "S1  ESLint 插件规则自测" node tools/eslint-plugin/test/rules.test.js
+  run "S1  Prettier"      pnpm format:check
+  run "S1  TypeScript"    pnpm typecheck
+  run "S2  构建"          pnpm build
+  run "S3  单元测试"      pnpm test:unit
+  run "S3  覆盖率门槛"    pnpm test:coverage
+  # 前端 SPA 用 **Vitest**（Vite 原生 + jsdom），不并入 Jest（ES-43）：
+  # Jest 是 Node 运行时，跑不了 DOM 环境；控制台的用例由 `vitest run` 执行。
+  # 规则 CI-27：CI 与本地同源，所以这一行进了 CI 也自动生效。
+  run "S3  控制台单元测试（Vitest）" pnpm --filter @agentvisor/console test
+else
+  echo ""
+  echo ">>> 跳过 Node 侧门禁（pnpm 不可用）"
+fi
+
+echo ""
+echo "======================================================================"
+echo "门禁汇总：通过 $PASSED 项，失败 $FAILED 项"
+echo "======================================================================"
+[ "$FAILED" -eq 0 ] || exit 1
+exit 0

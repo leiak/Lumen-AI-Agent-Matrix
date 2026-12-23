@@ -1,0 +1,25 @@
+node_modules/
+dist/
+coverage/
+.turbo/
+.pnpm-store/
+# 锁文件由 pnpm 生成，格式化它只会在下次 `pnpm install` 时被改回去——
+# 那是纯粹的噪音漂移（CI 会因此报"格式不一致"）。
+pnpm-lock.yaml
+docs/_archive/
+docs/contracts/*.schema.json
+docs/contracts/openapi.yaml
+docs/data/database-ddl.sql
+docs/data/ddl-smoke-test.sql
+docs/data/local-dev-seed.sql
+docs/data/migrations/
+packages/protocol/src/generated/
+packages/sdk-python/visor_sdk/generated/
+packages/sdk-java/src/main/java/io/agentvisor/sdk/generated/
+# 控制台的限值生成物（CV-11：权重范围来自 openapi.yaml 的 schema）。
+# 同样按"生成物不参与排版校验"处理——它的**内容**由 `pnpm codegen:check` 守，
+# 不是由 Prettier 守；让 Prettier 改它只会让生成物与生成器输出漂移。
+apps/console/src/generated/
+# 压测产物目录是**脚本生成的输出**（每次跑的时延数字都不同）——
+# 拿它做格式校验等于要求"压测结果必须长得一样"，那是错的。
+capacity/results/

@@ -1,0 +1,13 @@
+# AgentVisor —— pnpm workspace 成员
+#
+# 目录结构真源：docs/engineering/engineering-standards.md §1
+#   apps/*        每个子目录 = 一个可部署单元（ES-01）
+#   packages/*    每个子目录 = 一个发布单元（ES-02）
+#   tools/eslint-plugin   仓库私有的 ESLint 规则包（local/* 规则的承载）
+#
+# 注意：tools/contract-check 与 tools/k6 是**纯脚本目录**（Python / k6），
+# 不是 npm 包，因此不列入 workspace 成员。
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tools/eslint-plugin"

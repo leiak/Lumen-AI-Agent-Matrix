@@ -1,0 +1,8 @@
+{
+  "name": "@agentvisor/sdk-java",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Java 调用方 SDK（Maven 工程，pnpm 仅用于登记 workspace 成员）",
+  "main": "src/main/java/io/agentvisor/sdk",
+  "scripts": {}
+}

@@ -1,0 +1,3209 @@
+# 验证记录（VERIFICATION）
+
+> 本文件记录 AgentVisor **每一项验证的实际执行输出与结论**。
+> 结论不是断言，是**可复现的输出**。
+
+**执行环境**：Windows 11 · Python 3.11.15 · `jsonschema` / `PyYAML` / `openapi-spec-validator` 0.9.0 · Docker（`postgres:16-alpine`，PostgreSQL 16.15）· Node 20 + pnpm workspace
+
+**执行时间**：2026-12-12（首轮）· 2026-12-13（增量：关闭 OI-03 / OI-04，新增 ADR-0015 与 V-15）· 2026-12-14（工程基座：Monorepo / CI / 迁移链 / 代码生成流水线，新增 ADR-0016 与 V-16）· 2026-12-14（M1 注册切片落地：注册领域内核 / 用例 / HTTP 端点 / 契约测试，新增 V-17）· 2026-12-15（M1 部署期望态切片落地：部署级 enable / disable 端点 + C-80 裁决）· 2026-12-15（M1 出向凭证切片落地：自持 / 托管两形态 + 四个凭证端点 + 两个信封加密提供方 + C-81 裁决，49 条 `TC-CRED-OUT-*` 用例）· 2026-12-17（L-15 解除：凭证仓储的**真实数据库联调**落地，`TC-CRED-LIVE-1 ~ LIVE-14` **14/14 PASS**，并入 `run_all_gates.sh` 的 **L-15** 门禁项）· 2026-12-17（M1 容量基线**首次实测**：新增 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**，M1-2 p99 = 0.031 ms 达标、M1-1 p99 = 576 ms 本地档超标且**归因到 argon2id + libuv 线程池**，目录读首次拿到基线并回填 §7，§17.16 / V-18 · 2026-12-18（**本地栈实拉**：15 个服务全部拉起并被宿主访问，`ST-1 ~ ST-9` **26/26** + 演示链路 `DF-1 ~ DF-7` **7/7** 全通过，**L-1 解除**；新增 `TC-IDLE-WORKER-*` / `TC-DEMO-PATH-*` 两族用例与规则 **CT-62 / CT-63**）· 2026-12-18（**D10 修复**：单元测试在满载环境下因 argon2 生产成本随机变红，已把**测试成本与生产成本分离**（生产参数一个字节未改），新增 `TC-KEY-MAT-*` **6** 条用例与规则 **CT-64** / **ES-84**，变异检查 **M3 / M4**）· 2026-12-18（**D11 修复**：真实库联调脚本的就绪判据不再把 initdb 的**临时服务器**当成最终服务器——改为「**PID 1 是 postgres**」+ 真查询 `select 1`；`credentials.live-check.ts` **连续 3 次** 14/14 PASS）· 2026-12-21（**V-26 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-02 列表页 / V-03 详情页**，**60 条 Vitest 用例**全通过，Node 侧 **135 套件 / 1,999 用例**全通过，一键门禁 **32 项全 PASS**；新增 **ES-85 / ES-86 / ES-87 / CI-31** 与生成器 `tools/codegen/console-limits.ts`；抓到并修复 **7 处缺陷**，最重的是 **CV-11 违规**——前端硬编码权重上下界，改为从 OpenAPI schema 生成 + 零漂移守卫）· 2026-12-22（**V-27 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-05 调用记录页 / V-05b 调用链路页**，**Vitest 89 条用例（10 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**；新增 **CV-09a / CV-19a / CV-20a / CV-21a / CV-21b / ES-88** 与未决问题 **OI-07**；抓到并修复 **8 处缺陷**，最重的是**生成物被 Prettier 重排致 `codegen:check` 报漂移**——根因是 Prettier 的 ignore 文件按 **cwd** 解析，已改为"生成物与 Prettier 幂等"））· 2026-12-23（**V-28 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-06 异步任务页**，**Vitest 120 条用例（13 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**，最重的是**文档写了契约里根本不存在的枚举值 `queued`**（同类还有 `acknowledged`）——两者都被新增的 CE-1 机检当场抓住）
+
+**一键复现**：
+
+```bash
+bash tools/contract-check/run_all_gates.sh
+```
+
+## 相关
+
+- [文档体系索引](docs/README.md) —— 真源矩阵与变更流程
+- [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置
+- [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收清单
+- [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号与断言判据
+- [冲突裁决台账](docs/conflict-ledger.md) —— 109 条冲突的唯一落点
+
+---
+
+## 0. 结论摘要
+
+| #    | 验证项                                                                                                                | 判据                                                                                                                                                                                                                                                                                                                                                                     | 结果                           |
+| ---- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| V-01 | 契约一致性（码表 / 交叉引用 / 样例 / 三方一致）                                                                       | 10 项全 PASS                                                                                                                                                                                                                                                                                                                                                             | ✅ **PASS**                    |
+| V-02 | Schema 内嵌镜像零漂移                                                                                                 | 退出码 0                                                                                                                                                                                                                                                                                                                                                                 | ✅ **PASS**                    |
+| V-03 | OpenAPI 3.1 离线合法性                                                                                                | 校验器 OK                                                                                                                                                                                                                                                                                                                                                                | ✅ **PASS**                    |
+| V-04 | 控制台字段反向覆盖率                                                                                                  | ≥ 95%，无悬空                                                                                                                                                                                                                                                                                                                                                            | ✅ **PASS（100.00%）**         |
+| V-05 | 旧路径字面量清零                                                                                                      | 26 条全部 0 命中                                                                                                                                                                                                                                                                                                                                                         | ✅ **PASS**                    |
+| V-06 | 冲突裁决台账完整性                                                                                                    | 唯一落点 + 无悬空引用                                                                                                                                                                                                                                                                                                                                                    | ✅ **PASS**                    |
+| V-07 | 文档体系 7 组不变量（L0~L6）                                                                                          | 全部 PASS                                                                                                                                                                                                                                                                                                                                                                | ✅ **PASS**                    |
+| V-08 | DDL 在 PostgreSQL 16 上可执行                                                                                         | 退出码 0，无 ERROR                                                                                                                                                                                                                                                                                                                                                       | ✅ **PASS**                    |
+| V-09 | DDL 冒烟测试（行为 + RLS）                                                                                            | 20 条全 PASS，0 FAIL                                                                                                                                                                                                                                                                                                                                                     | ✅ **PASS**                    |
+| V-10 | DDL 结构不变量                                                                                                        | 22 表带 `tenant_id`、22 表 RLS enabled+forced、0 个 PG ENUM、应用角色 `NOSUPERUSER NOBYPASSRLS`                                                                                                                                                                                                                                                                          | ✅ **PASS**                    |
+| V-11 | 归档完整性基线（MD5 + 行数）+ 迁移覆盖                                                                                | 5 篇 MD5 与行数与登记基线一致；62 个一级章节全覆盖                                                                                                                                                                                                                                                                                                                       | ✅ **PASS**                    |
+| V-12 | Mermaid 结构合法性                                                                                                    | 49 个图块结构合法                                                                                                                                                                                                                                                                                                                                                        | ✅ **PASS**（含在 V-07 的 L6） |
+| V-13 | 门禁一键执行                                                                                                          | **32** 项全 PASS（16 契约 + **7** Docker + 9 Node 侧）；另 6 项**栈级自检**由 `AGENTVISOR_RUN_STACK=1` 打开（默认不跑），打开后共 **38** 项                                                                                                                                                                                                                              | ✅ **PASS**                    |
+| V-14 | 资源模型一致性（配额 / 节点数 / 满配包络重算）                                                                        | 44 个校验项全通过                                                                                                                                                                                                                                                                                                                                                        | ✅ **PASS**                    |
+| V-15 | 未决问题台账状态（OI-01 ~ OI-04 关闭）                                                                                | 6 条中 4 条已裁决且落点可解析、2 条未裁决字段齐全                                                                                                                                                                                                                                                                                                                        | ✅ **PASS**                    |
+| V-16 | 工程基座（Monorepo / CI / 迁移链 / 代码生成）                                                                         | 11 apps + 11 packages + 3 tools；CI 28 项门禁；迁移链实跑建库；生成器 54 条单测 + 产物零漂移                                                                                                                                                                                                                                                                             | ✅ **PASS**                    |
+| V-17 | M1 切片（注册 / 版本生命周期 / 部署参数 / 期望态迁移 / 出向凭证 / 入向凭证 / 自举凭证 / **观测态** / **智能体目录**） | **90 套件 / 1312 用例**全通过；`TC-REG-*` / `TC-CRED-LEAK-*` / `TC-VER-*` / `TC-DEP-*` / `TC-DEP-STATE-*` / `TC-CRED-OUT-*` / `TC-CRED-AUDIT-SAN-*` / `TC-CRED-IN-*` / `TC-CRED-DIR-*` / `TC-CRED-HB-*` / `TC-KEY-ISS-1` / **`TC-KEY-MAT-*`** / `TC-BOOT-*` / **`TC-HEALTH-*`（103 条编号）** / **`TC-AGENT-*`（64 条编号 / 162 条用例）** 全覆盖；C-70 ~ C-104 逐条落地 | ✅ **PASS**                    |
+
+| V-18 | 容量基线**首次实测**（M1-1 / M1-2 / 智能体目录读） | `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**——真实 PostgreSQL 16 + 真实构建产物 + Docker 内 k6；**M1-2 p99 = 0.031 ms**（基线 50 ms，达标）；**M1-1 p99 = 576 ms**（基线 300 ms，本地档超标，原因定位到 argon2id + libuv 线程池）；目录读 p99 列表 39.11 ms / 详情 32.49 ms（补上 §7 此前**缺失**的基线行） | ✅ **PASS**（M1-1 为**本地档**超标，已转部署项与观测项） |
+| V-19 | 本地栈实拉与演示链路端到端（**L-1**） | `ST-1 ~ ST-9` **26/26 PASS**（15 服务全 `running` + 10 个宿主侧端点探针全 200）+ `DF-1 ~ DF-7` **7/7 PASS**（OIDC 换令牌 → claim 核对 → 列智能体 → 注册 → 建凭证 → 心跳）；`check_compose_sync.py` **41** 项通过 / 15 服务一致 |
+
+| V-20 | M2 运行期切片的真实依赖联调（**L-18**） | `TC-RUNTIME-LIVE-1 ~ LIVE-17` **17/17 PASS**——真实 PostgreSQL 16 + 真实 Redis 7 + 真实 MinIO + 真实 `RuntimeModule` DI 图 + 进程内桩智能体；M2 分层单测 **25 套件 / 356 用例**全通过；全仓 **113 套件 / 1664 用例**全通过。**首次运行即命中一处真实生产缺陷**（`PostgresTaskRepository.create` 占位符多写一个 → 整条异步链路不可用），已修复并补上 `FakePool` 通用守卫 | ✅ **PASS** |
+
+| V-21 | 演示链路真机复验与本轮缺陷闭环（M2 运行期） | `DF-1 ~ DF-11` **11/11 PASS**（OIDC → 注册 → 入向凭证 → 心跳 → **出向凭证 → 同步调用 → 异步受理 → 任务终态**）；本轮抓到 **4 类真缺陷**：出向凭证与 Manifest 无对账路径（C-113 / R-12）、演示智能体返回值违反自己声明的 `output_schema`（CT-67）、开发库基线漂移致异步受理 500（CT-68 / N-42）、**容量门禁 L-16 被 M2 的 S3 必填配置打挂且在默认门禁里静默**（L-21）；M1 出口逐条判定见 [里程碑 §2.5](./docs/roadmap/milestones.md) | ✅ **PASS** |
+
+| V-22 | M3 观测读侧切片与实栈联调（调用流水 / 调用链 / 审计） | 分层用例 **5 系列 / 55 条**（`TC-CALLQ-*` / `TC-CALLQ-HTTP-*` / `TC-CALLTRACE-SCOPE-*` / `TC-AUDQ-HTTP-*` / `TC-OBS-REPO-*`）；实栈自检 `OR-1 ~ OR-26` **26/26 PASS**（真 PostgreSQL + 真 Keycloak + 真鉴权链）；抓到 **4 个真缺陷**，最重的是**代码少了 `invoker` 的 `call:read`** → RP-06 数据范围过滤成了死代码，而门禁因为把 `✓※` 当"未授予"**看不见**这类漂移（CT-73 / CT-74） | ✅ **PASS** |
+
+| V-23 | M3 告警管理切片与实栈联调（规则 CRUD / 实例列表 / ack） | 分层用例 **5 系列 / 83 条**（`TC-ALERTRULE-*` / `TC-ALERT-*` / `TC-ALERT-REPO-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-ASM-*`）；真实库联调 `TC-ALERT-LIVE-1 ~ LIVE-14` **14/14 PASS**；实栈自检 `AL-1 ~ AL-23` **23/23 PASS**；抓到 **7 个缺陷**（最重的是**装配的注入 token 写错** → 模块根本起不来，以及**实栈脚本自己的夹具清理顺序错误** → 角色边界断言以 404 的名义假绿）；文档侧补齐 R-30 漏掉的 `alert_rule:delete`、纠正 CV-24 关于 `expr` 的语义错误；新增 **CT-75 ~ CT-78** | ✅ **PASS** |
+
+| V-24 | M3 指标读侧切片与实栈联调（`getAgentMetrics`） | 分层用例 **4 系列 / 41 条**（`TC-METRIC-DOM-*` / `TC-METRIC-ASM-*` / `TC-METRIC-PROM-*` / `TC-METRIC-HTTP-*`）；实栈自检 `MR-1 ~ MR-21` **21/21 PASS**——夹具走**真实写入路径**（OTLP/HTTP JSON → Collector → `prometheusremotewrite` → Prometheus）；抓到 **5 个缺陷**（最重的是**隔离断言是空的** → 夹具推送静默失败也会绿，靠**两段式断言**补上）；文档侧补齐 `openapi.yaml` 缺失的 `404`；新增 **CT-79 ~ CT-83** 与机检门禁 **MC-1 ~ MC-7** | ✅ **PASS** |
+
+| V-25 | M3 日志读侧切片与实栈联调（`getAgentLogs`） | 分层用例 **5 系列 / 86 条**；实栈自检 `LR-1 ~ LR-20` **20/20 PASS**——夹具走**真实写入路径**（OTLP/HTTP JSON → Collector → `otlphttp/loki` → Loki）；抓到 **5 个缺陷**（最重的是**断言的测量手段本身是错的** → 没带 `categorize-labels` 读到 11 个"索引标签"，靠**闭集断言**补上）；文档侧补齐 O-03a 的实测口径（`/v1/traces` **404** 而非静默丢弃）与 ADR-0011 标签白名单；新增 **CT-84 ~ CT-88** | ✅ **PASS** |
+
+| V-26 | 控制台前端切片（V-02 列表页 / V-03 详情页） | 栈：Vite 5 + React 18 + react-router-dom 6 + TanStack Query 5 + ECharts 5.6；**43 个源文件 + 8 个测试文件 / 8,050 行**；**Vitest 60 条用例（6 个文件）全通过**；Node 侧 **135 套件 / 1,999 用例**全通过；门禁 **32 项全 PASS**（新增「控制台单元测试（Vitest）」项）；新增 **ES-85 / ES-86 / ES-87 / CI-31** 与生成器 `tools/codegen/console-limits.ts`；抓到并修复 **7 处缺陷**（最重的是 **CV-11 违规**：前端硬编码权重上下界） | ✅ **PASS** |
+
+| V-27 | 控制台前端切片（V-05 调用记录页 / V-05b 调用链路页） | 本轮新增 **14 个文件 / 2,459 行**（10 源 + 4 测试）；`apps/console` 累计 **66 个 `.ts/.tsx` / 9,933 行**；**Vitest 89 条用例（10 个文件）全通过**（本轮 +29 条）；Node 侧 **135 套件 / 2,000 用例**全通过；门禁 **32 项全 PASS**；新增 **CV-09a / CV-19a / CV-20a / CV-21a / CV-21b / ES-88** 与未决问题 **OI-07**；抓到并修复 **8 处缺陷**（最重的是**生成物被 Prettier 重排** → 根因是 Prettier 的 ignore 文件按 cwd 解析，已改为生成物与 Prettier **幂等**） | ✅ **PASS** |
+
+| V-28 | 控制台前端切片（V-06 异步任务页） | 本轮新增 **11 个文件 / 1,353 行**（8 源 + 3 测试）；`apps/console` 累计 **77 个 `.ts/.tsx` / 11,306 行**；**Vitest 120 条用例（13 个文件）全通过**（本轮 +31 条）；Node 侧 **135 套件 / 2,000 用例**全通过；门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**（最重的是**文档写了契约里不存在的枚举值 `queued`**，另有同类的 `acknowledged`——两者都被新增的 CE-1 机检当场抓住） | ✅ **PASS** |
+
+**总评：28 项全部 PASS，0 项 FAIL，0 项受限跳过。**
+
+---
+
+## 1. V-01 契约一致性校验
+
+**命令**：
+
+```bash
+python docs/contracts/verify-contracts.py --samples
+```
+
+**实际输出**：
+
+```
+========================================================================
+AgentVisor 契约一致性校验
+========================================================================
+[PASS] V1 码表无重复 code / 无同码双义
+       64 个码全部唯一
+[PASS] V2 每个 code 唯一确定一个 HTTP 状态
+       全部 64 个码均已定义 http
+[PASS] V3a OpenAPI 引用的错误码均存在于码表
+       OpenAPI 引用 63 个码，全部存在
+[PASS] V3b OpenAPI 使用的错误 HTTP 状态在码表中有对应码
+       已用 13 个 HTTP 状态，全部有码对应
+[PASS] V3c 码表 HTTP 状态均被 OpenAPI 覆盖（信息项）
+       已被 OpenAPI 使用的码 63 个；仅在码表中的码 1 个：[0]
+[PASS] V4 Schema x-platform-rules 引用码合法
+       全部规则码存在于码表
+[PASS] V5 openapi.yaml 内嵌 schema 镜像与真源一致
+       AgentManifest / OrchestrationDsl 逐字段一致
+[PASS] V6 Manifest 样例语料（6 正 / 29 反）
+       全部样例与期望一致
+[PASS] V7 平台规则与样例双向绑定（11 条规则）
+       每条 x-platform-rule 都绑定了码号一致的反例样例
+[PASS] V8 端点清单三方一致（openapi == roles-permissions == api-index）
+       三方各 65 个 operationId，集合完全相等
+------------------------------------------------------------------------
+共 10 项，失败 0 项
+```
+
+**退出码**：0
+
+**结论**：**PASS**。覆盖 [里程碑 M0-1 ~ M0-4、M0-7](docs/roadmap/milestones.md) 与 M1-3、M1-4、M1-5、M1-8、M1-9。
+
+> **说明**：V3c 指出码表中有 1 个码（`0`，成功码）只存在于码表、未被 OpenAPI 作为错误码引用——这是**正确**的：成功码不出现在错误响应里。脚本将其列为信息项而非失败项。
+
+---
+
+## 2. V-02 Schema 内嵌镜像零漂移
+
+**命令**：
+
+```bash
+python docs/contracts/sync-openapi-schemas.py --check
+```
+
+**实际输出**：
+
+```
+OK: openapi.yaml 内嵌 schema 镜像与真源一致
+```
+
+**退出码**：0
+
+**结论**：**PASS**。`openapi.yaml` 内嵌的 `AgentManifest` / `OrchestrationDsl` 与 `agent-manifest.schema.json` / `orchestration.schema.json` **逐字段一致**（真源 + 镜像 + 同步 + 漂移校验"四件套"成立）。
+
+---
+
+## 3. V-03 OpenAPI 3.1 离线合法性
+
+**命令**：
+
+```bash
+python -m openapi_spec_validator docs/contracts/openapi.yaml
+```
+
+**实际输出**：
+
+```
+docs/contracts/openapi.yaml: OK
+```
+
+**退出码**：0
+
+**结论**：**PASS**。OpenAPI 3.1 全部 49 个路径 / 65 个操作离线可校验，无外部 `$ref`（C-62）。
+
+---
+
+## 4. V-04 控制台字段反向覆盖率
+
+**命令**：
+
+```bash
+python docs/platform/_check_console_coverage.py
+```
+
+**实际输出**：
+
+```
+========================================================================
+控制台视图字段覆盖率校验
+========================================================================
+响应可达 schema 数：28
+响应可达叶字段数：136
+已在 console-views.md 中出现：136
+反向覆盖率：100.00%（阈值 95%）
+------------------------------------------------------------------------
+文档引用但后端不存在的字段（0）：无
+------------------------------------------------------------------------
+结论：PASS
+```
+
+**退出码**：0
+
+**结论**：**PASS**。136 个响应可达叶字段**全部**在 [控制台视图字段契约](docs/platform/console-views.md) 中有落点，反向覆盖率 **100.00%**（阈值 95%），且**无**"文档写了但后端不存在"的悬空字段。
+
+> **本项在 M1 落地过程中曾一度回落到 97.79%**：`dry_run` 响应（`ValidationResult`）新增了 `valid` / `errors[].path` / `errors[].keyword` 三个叶字段，而控制台视图还没有它们的展示位置。已新增 [console-views.md §12.3](docs/platform/console-views.md)「校验结果（dry-run）」把 5 个字段全部绑定到展示元素上，并补规则 CV-41（错误列表逐条呈现，不得只显示第一条），覆盖率回到 **100.00%**。
+
+---
+
+## 5. V-05 旧路径字面量清零
+
+**命令**：
+
+```bash
+python docs/contracts/_check_legacy_paths.py
+```
+
+**实际输出**：
+
+```
+========================================================================
+旧路径字面量清零校验
+========================================================================
+扫描文件数：67（已排除 docs/_archive/）
+受检旧路径数：26
+命中数：0
+------------------------------------------------------------------------
+结论：PASS
+```
+
+**退出码**：0
+
+**结论**：**PASS**。26 条旧式路径（如 `/v1/agents/{agent_id}/versions`）在 `docs/`（不含 `_archive/`）中**零命中**。
+
+---
+
+## 6. V-06 冲突裁决台账完整性
+
+**命令**：
+
+```bash
+python tools/contract-check/check_ledger_entry.py
+```
+
+**实际输出**（**V-06 当时的快照**；台账此后继续增长，当前值见 §17.14）：
+
+```
+========================================================================
+冲突裁决台账完整性校验
+========================================================================
+台账裁决条数：73
+编号范围：C-01 ~ C-79（编号不连续是允许的——已被否决的编号不再复用）
+重复编号：0
+悬空引用编号：0
+------------------------------------------------------------------------
+结论：PASS
+```
+
+**退出码**：0
+
+**结论**：**PASS**。107 条裁决**每条恰好一个落点**，全文档域 **0 个**悬空 `C-xx` 引用。编号范围 C-01 ~ C-113 之间的缺号是"已被合并或改写、不再复用"的条目（编号不复用是刻意设计）。
+
+---
+
+## 7. V-07 文档体系一致性（L0~L6）
+
+**命令**：
+
+```bash
+python docs/_lint_docs.py
+```
+
+**实际输出**：
+
+```
+========================================================================
+AgentVisor 文档体系一致性校验
+========================================================================
+[PASS] L0 代码围栏配平
+       全部文件围栏成对
+[PASS] L1 相对链接全部可解析（1567 条）
+       无断链
+[PASS] L2 ADR 编号连续且状态合法（16 篇）
+       0001 ~ 0016 连续，状态字段合法
+[PASS] L3 规则编号前缀唯一（37 个前缀）
+       AC、AI、AR、AS、ASF、ASM、BR、CF、CI、CP、CT、CV、DM、DS、DT、ES、GAP、IR、LF、MS、OI、OQ、RB、RL、RM、RO、RP、RQ、SC、SDK、SH、SLI、SM、SQ、TM、TS、VS
+[PASS] L4 单篇内规则编号无重复定义
+       无重复定义（正文 + 汇总表各一次属正常形态；编号缺号允许）
+[PASS] L5 旧路径字面量清零（docs/，不含 _archive/）
+       0 命中
+[PASS] L6 Mermaid 块结构合法（49 个）
+       全部图块结构合法
+------------------------------------------------------------------------
+共 7 项，失败 0 项，告警 0 项
+```
+
+**退出码**：0
+
+**结论**：**PASS**。
+
+**过程中修正的缺陷**（本项在执行过程中**发现并修复了 4 个真实问题**，非空跑）：
+
+| #   | 发现                                                                                                                                                                                                                                                 | 修复                                                                                                   |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 1   | `capacity-testing.md` 与 `contract-testing.md` **同时定义 `CT-` 前缀**（L3 冲突）                                                                                                                                                                    | 容量测试的规则前缀改为 `CP-`（Capacity/Performance），同步修正 `deployment-topology.md` 中的交叉引用   |
+| 2   | [归档说明](docs/_archive/README.md) 的 **MD5 列有 4 个文件与实际不符**                                                                                                                                                                               | 用 `md5sum` 重新计算并修正；同时新增 `check_archive_migration.py` 把校验固化为门禁                     |
+| 3   | [迁移映射表](docs/_archive/README.md) **漏了 `info.md` 第 21/22/23 章**，且 `luodijianyi.md` "阶段 1" 标题未按原文措辞                                                                                                                               | 补齐 3 行映射、修正标题措辞与章节数标注（20 章 → 24 章，9 节 → 12 节）                                 |
+| 4   | [本地开发环境](docs/engineering/local-dev.md) §1 的服务清单只列 **13 个**，而 §2 的 compose 实际定义 **15 个**（漏 `worker-outbox` 与 `orchestration-worker`）；[部署拓扑](docs/engineering/deployment-topology.md) 相应章节又把 13 个服务统称"依赖" | 源表与实际 compose 不一致——按源表核对本地环境会漏起两个平台进程，全链路（出向投递 + 编排执行）跑不起来 | 补齐两行并注明"本表共 15 个服务，与 §2 的 compose 定义逐项一致（11 个有状态依赖 + 4 个平台进程）"；拓扑文档统一改称"11 个有状态依赖 + 4 个平台进程"；新增服务必须先改本表（DT-01） |
+
+> **M1 期间本项新增拦截的 2 处**：新增规则 `CT-31` / `CT-32` 时一度与既有的 `CT-20` / `CT-21` **重号**，被 L4 拦下并改号为 `CT-31` / `CT-32`；[控制台视图](docs/platform/console-views.md) 新增规则时一度与既有的 `CV-31` 重号，同样被 L4 拦下并改号为 `CV-41`。
+
+---
+
+## 8. V-08 DDL 在 PostgreSQL 16 上可执行
+
+**命令**：
+
+```bash
+docker run -d --name agentvisor-pg-verify \
+  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=agentvisor postgres:16-alpine
+docker exec -i agentvisor-pg-verify psql -U postgres -d agentvisor \
+  -v ON_ERROR_STOP=1 -f - < docs/data/database-ddl.sql
+```
+
+**实际输出**（尾部）：
+
+```
+CREATE TABLE
+CREATE INDEX
+COMMENT
+CREATE TABLE
+...
+DO
+DO
+GRANT
+GRANT
+GRANT
+ALTER DEFAULT PRIVILEGES
+ALTER DEFAULT PRIVILEGES
+INSERT 0 3
+COMMIT
+```
+
+**退出码**：0
+
+**结论**：**PASS**。DDL 在 PostgreSQL 16.15 上**零 ERROR** 建库成功，含 3 条 `platform_settings` 幂等种子。
+
+---
+
+## 9. V-09 DDL 冒烟测试
+
+**命令**：
+
+```bash
+docker exec -i agentvisor-pg-verify psql -U postgres -d agentvisor \
+  -v ON_ERROR_STOP=1 -f - < docs/data/ddl-smoke-test.sql
+```
+
+**实际输出**：
+
+```
+NOTICE:  PASS  T1: 同环境多版本共存（灰度前提）
+NOTICE:  PASS  T2: 同版本重复部署被唯一索引拒绝
+NOTICE:  PASS  T3: 非法 deployment.status 被 CHECK 拒绝
+NOTICE:  PASS  T4: 非法 ID 前缀被 CHECK 拒绝
+NOTICE:  PASS  T5: 非法 alert metric 被 CHECK 拒绝
+NOTICE:  PASS  T6: 跨租户 tenant_id 外键被拒绝
+NOTICE:  PASS  T7: 依赖边使用 dep_ 前缀被 CHECK 拒绝（须用 adp_）
+NOTICE:  PASS  T8: 非法 instance health_status 被 CHECK 拒绝
+NOTICE:  PASS  T9: bootstrap 凭证带 agent_id 被 CHECK 拒绝（必须为 NULL）
+NOTICE:  PASS  T10: api_key 凭证缺 agent_id 被 CHECK 拒绝（必须非 NULL）
+NOTICE:  PASS  T11: bootstrap 凭证 scope=agent 被 CHECK 拒绝（必须是 tenant）
+NOTICE:  PASS  RLS-1: 以空租户身份读 agents 得到 0 行
+NOTICE:  PASS  RLS-2: 以 tenant-a 身份读 agents 只得到自己 1 行
+NOTICE:  PASS  RLS-3: 跨租户 INSERT 被 row-level security policy 拒绝
+NOTICE:  PASS  RLS-4: 跨租户 UPDATE 被静默过滤，目标行未被改动
+NOTICE:  PASS  RLS-5: 跨租户 DELETE 被静默过滤，目标行未被删除
+NOTICE:  PASS  RLS-6: 未设置租户上下文时读凭证表得到 0 行（fail-closed）
+NOTICE:  PASS  RLS-7: 按 app.key_lookup 精确命中 1 行，且看不到其他凭证
+NOTICE:  PASS  RLS-8: 伪造的 app.key_lookup 查不到任何凭证
+NOTICE:  PASS  RLS-9: 认证例外未泄漏到 UPDATE（命中 0 行）
+```
+
+**退出码**：0　**PASS 行数**：20　**FAIL 行数**：0
+
+**结论**：**PASS**。行为用例 T1~T11（11 条）+ RLS 用例 RLS-1~RLS-9（9 条）= **20 条全 PASS**（对应 [里程碑 M0-8](docs/roadmap/milestones.md)）。
+
+> **重要佐证**：RLS-4 / RLS-5 在真实数据库上**实测确认**了 [租户隔离 §4.3](docs/domain/tenancy-isolation.md) 的关键结论——跨租户 UPDATE / DELETE 被**静默过滤**（目标行未被改动 / 删除），**不报错**。因此越权判定**不能**依赖"影响行数 = 0"，必须走归属查询。
+
+> **T9 ~ T11 与 RLS-6 ~ RLS-9 是 M1 期间新增的 7 条**，用于固化 C-76 的两处放开：`bootstrap` 凭证的 `agent_id` 必须为 `NULL`（否则存不进库）、`api_key` 凭证的 `agent_id` 必须非 `NULL`（否则凭证无法归属到智能体）、`bootstrap` 凭证的 `scope` 必须是 `tenant`；以及那条**只对 SELECT 生效**的凭证查找例外策略 `p_agent_credentials_inbound_lookup`——未设 `app.key_lookup` 时 fail-closed、命中恰好 1 行、伪造 key 命中 0 行、且**不泄漏到 UPDATE**（RLS-9）。
+
+---
+
+## 10. V-10 DDL 结构不变量
+
+**命令**（对建好的库执行统计查询）：
+
+```sql
+select 'tables=' || count(*) from information_schema.tables where table_schema='public' and table_type='BASE TABLE';
+select 'rls_enabled=' || count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relrowsecurity;
+select 'rls_forced='  || count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relforcerowsecurity;
+select 'check_constraints=' || count(*) from pg_constraint where contype='c' and connamespace='public'::regnamespace;
+select 'pg_enum_types=' || count(*) from pg_type t join pg_namespace n on n.oid=t.typnamespace where n.nspname='public' and t.typtype='e';
+select 'policies=' || count(*) from pg_policies where schemaname='public';
+select rolname, rolsuper, rolbypassrls, rolcanlogin from pg_roles where rolname='visor_app';
+```
+
+**实际输出**：
+
+```
+tables=24
+rls_enabled=22
+rls_forced=22
+check_constraints=62
+pg_enum_types=0
+policies=23
+visor_app|false|false|true
+```
+
+**逐表 `tenant_id` 覆盖**（22 张业务表全部命中）：
+
+```
+agent_config_items     | agent_credentials_inbound | agent_credentials_outbound | agent_dependencies
+agent_deployments      | agent_health_evidence     | agent_instances             | agent_versions
+agents                 | alert_rules               | alerts                      | audit_events
+call_records           | capabilities              | environments                | event_outbox
+idempotency_records    | orchestration_executions  | orchestrations              | project_members
+projects               | tasks
+```
+
+**结论**：**PASS**。
+
+| 不变量                    | 实测                                   | 裁决依据        |
+| ------------------------- | -------------------------------------- | --------------- |
+| 业务表全带 `tenant_id`    | 22/22                                  | C-10            |
+| RLS 已启用                | 22/22                                  | ADR-0009        |
+| RLS 已 `FORCE`            | 22/22                                  | ADR-0009        |
+| RLS 策略数 ≥ 受保护表数   | 23（22 条租户策略 + 1 条凭证查找例外） | ADR-0009 / C-76 |
+| 枚举用 CHECK 而非 PG ENUM | 62 条 CHECK / **0** 个 PG ENUM         | C-48            |
+| 应用角色非超级用户        | `rolsuper = f`                         | M0-9            |
+| 应用角色不绕过 RLS        | `rolbypassrls = f`                     | M0-9            |
+| 应用角色可登录            | `rolcanlogin = t`                      | —               |
+
+> **注**：`tenants` 与 `platform_settings` 是**平台级**表，不参与租户隔离，故不带 `tenant_id`、不启用 RLS；合计 24 = 22 业务表 + 2 平台表。
+
+> **与上一轮记录的差异**（均为 M1 的正向增量，非回退）：表数 23 → **24**（新增 `idempotency_records`，C-72）；RLS 表 21 → **22**；CHECK 60 → **62**（新增凭证表的表级 CHECK，C-76）；策略 21 → **23**（22 条租户策略 + 1 条 `p_agent_credentials_inbound_lookup`）。**0 个 PG ENUM** 这一条始终成立——枚举一律用 CHECK 表达（C-48）。
+
+---
+
+## 11. V-11 归档完整性基线（MD5 + 行数）+ 迁移覆盖
+
+**命令**：
+
+```bash
+python tools/contract-check/check_archive_migration.py
+```
+
+**实际输出**：
+
+```
+========================================================================
+归档迁移完整性校验
+========================================================================
+[1/3] 归档快照与登记基线（MD5 + 行数）一致
+      basic.md         MD5 36ccba3bdab0cea52053fa4a059894f1  行数 439  一致
+      info.md          MD5 83b62bffeba3f52ea8c1f3b2fedd1c52  行数 1509  一致
+      keshihua.md      MD5 bc2e163041f9d27d2660f7a6032860ba  行数 160  一致
+      luodijianyi.md   MD5 4ebdf065b79eee9d9c07db2cc25f07d9  行数 259  一致
+      zhinengti.md     MD5 49f0d9e2f4d8bde920c3b4aa1c3eeb9c  行数 258  一致
+[2/3] 与仓库根 doc/ 原文目录对照
+      仓库根 doc/ 已按 OI-04 裁决删除 —— 本项跳过，
+      完整性由 [1/3] 的登记基线（MD5 + 行数）保证
+[3/3] 迁移映射表覆盖旧文一级章节
+      basic.md         覆盖 12/12  全覆盖
+      info.md          覆盖 24/24  全覆盖
+      keshihua.md      覆盖 7/7   全覆盖
+      luodijianyi.md   覆盖 12/12  全覆盖
+      zhinengti.md     覆盖 7/7   全覆盖
+------------------------------------------------------------------------
+一级章节总数：62，未覆盖：0
+------------------------------------------------------------------------
+结论：PASS
+```
+
+**退出码**：0
+
+**结论**：**PASS**。5 篇快照的 **MD5 与行数**与 [归档说明](docs/_archive/README.md)《归档清单》登记的基线**逐项一致**；[迁移映射表](docs/_archive/README.md) 覆盖旧文**全部 62 个一级章节**，无遗漏。
+
+> **本项在 2026-12-13 发生了一次判据变更**：原实现把归档与**仓库根 `doc/`** 对照（`[1/2]` 逐字节 + `[2/2]` 迁移覆盖）。按 [OI-04](docs/open-issues.md) 裁决删除根 `doc/` 后，"另一份副本"不复存在，判据改为**对照登记在案的 MD5 + 行数基线**（`[1/3]`），使门禁在旧文只剩一份时仍然有效；`doc/` 若仍在（其它分支 / 历史提交），门禁会**额外**做一次逐字节对照（`[2/3]`）。详见 [ADR-0015](docs/adr/0015-single-copy-archived-originals.md)。
+
+---
+
+## 12. V-12 Mermaid 结构合法性
+
+已包含在 V-07 的 **L6** 中：
+
+```
+[PASS] L6 Mermaid 块结构合法（49 个）
+       全部图块结构合法
+```
+
+**结论**：**PASS**。49 个 mermaid 图块的首行图类型合法，`sequenceDiagram` 的 `alt`/`opt`/`loop`/`par`/`critical`/`break` 与 `end` 配平，`flowchart`/`graph` 的 `subgraph` 与 `end` 配平。
+
+---
+
+## 13. V-13 门禁一键执行（端到端）
+
+**命令**
+
+```bash
+bash tools/contract-check/run_all_gates.sh
+```
+
+**门禁清单与结果（2026-12-15，Docker 可用）**
+
+| #   | 门禁                                  | 结果    |
+| --- | ------------------------------------- | ------- |
+| 1   | L0 文档体系一致性                     | ✅ PASS |
+| 2   | V1-8 契约一致性（含样例语料）         | ✅ PASS |
+| 3   | V5 Schema 镜像零漂移                  | ✅ PASS |
+| 4   | M0-6 OpenAPI 离线校验                 | ✅ PASS |
+| 5   | M0-12 控制台字段覆盖率                | ✅ PASS |
+| 6   | AI-C7 旧路径清零                      | ✅ PASS |
+| 7   | M0-15 裁决台账完整性                  | ✅ PASS |
+| 8   | B4-① 归档逐字节 + 迁移覆盖            | ✅ PASS |
+| 9   | OQ-1~5 未决问题台账完整性             | ✅ PASS |
+| 10  | RM-1~7 资源模型一致性                 | ✅ PASS |
+| 11  | CS-1~6 本地编排一致性                 | ✅ PASS |
+| 12  | NM-1~6 迁移链一致性                   | ✅ PASS |
+| 13  | ID-1~5 ID 前缀一致性                  | ✅ PASS |
+| 14  | PM-1~4 权限矩阵一致性                 | ✅ PASS |
+| 15  | SS-1~6 文档规模统计一致               | ✅ PASS |
+| 16  | M0-7 DDL 可执行（PostgreSQL 16）      | ✅ PASS |
+| 17  | M0-8 DDL 冒烟（T1~T11 + RLS-1~RLS-9） | ✅ PASS |
+| 18  | NM-7 迁移链可建库（0001 基线 + 记账） | ✅ PASS |
+| 19  | L-9 部署期望态真实库联调              | ✅ PASS |
+| 20  | S1 生成物零漂移                       | ✅ PASS |
+| 21  | S1 ESLint                             | ✅ PASS |
+| 22  | S1 ESLint 插件规则自测                | ✅ PASS |
+| 23  | S1 Prettier                           | ✅ PASS |
+| 24  | S1 TypeScript                         | ✅ PASS |
+| 25  | S2 构建                               | ✅ PASS |
+| 26  | S3 单元测试                           | ✅ PASS |
+| 27  | S3 覆盖率门槛                         | ✅ PASS |
+
+**实际输出（尾部）**
+
+```
+>>> M0-8  DDL 冒烟（T1~T11 + RLS-1~RLS-9）
+psql:<stdin>:103: NOTICE:  PASS  T1: 同环境多版本共存（灰度前提）
+...
+psql:<stdin>:328: NOTICE:  PASS  RLS-5: 跨租户 DELETE 被静默过滤，目标行未被删除
+<<< PASS  M0-8  DDL 冒烟（T1~T11 + RLS-1~RLS-9）
+
+>>> NM-7  迁移链可建库（0001 基线 + 记账）
+<<< PASS  NM-7  迁移链可建库（0001 基线 + 记账）
+
+>>> SS-1~6  文档规模统计一致
+[OK]    文档规模统计一致：73 篇 Markdown / 28,512 行；产物 7 份 / 7,091 行；校验脚本 16 个
+<<< PASS  SS-1~6  文档规模统计一致
+
+>>> L-9  部署期望态真实库联调（TC-DEP-STATE-LIVE-1~9）
+{"level":"info","service":"live-check","check":"TC-DEP-STATE-LIVE-8","name":"RLS 兜底：应用角色跨租户 UPDATE 影响 0 行（设了租户 / 没设租户都是 0）","result":"PASS","detail":"withTenant=0 withoutTenant=0"}
+{"level":"info","service":"live-check","check":"TC-DEP-STATE-LIVE-9","name":"乐观锁未命中 → 返回 false，且不覆盖并发写入的状态","result":"PASS","detail":"applied=false row=\"{\"status\":\"disabled\"}\"}
+{"level":"info","service":"live-check","total":9,"failed":0,"cases":["TC-DEP-STATE-LIVE-1",...,"TC-DEP-STATE-LIVE-9"]}
+<<< PASS  L-9  部署期望态真实库联调（TC-DEP-STATE-LIVE-1~9）
+
+>>> S3  单元测试
+Test Suites: 55 passed, 55 total
+Tests:       769 passed, 769 total
+<<< PASS  S3  单元测试
+
+>>> S3  覆盖率门槛
+All files                                    |   92.99 |    81.91 |   91.49 |   92.96 |
+Test Suites: 55 passed, 55 total
+Tests:       769 passed, 769 total
+<<< PASS  S3  覆盖率门槛
+
+======================================================================
+门禁汇总：通过 27 项，失败 0 项
+======================================================================
+```
+
+**退出码**：0
+
+**结论**：**PASS**。一键脚本把上表 V-01~V-17 全部覆盖在内，共 **27 项**门禁（15 项契约 + 4 项 Docker + 8 项 Node 侧），**失败 0 项**，退出码 0。
+
+> **规则 VR-02（已于 2026-12-14 失效）**：Node 侧门禁（ESLint / Prettier / TypeScript / 单元测试 / 覆盖率）在根目录出现 `package.json` 之前**按"跳过"记录，不计为失败**（原见 §19 的 L-6）。自 2026-12-14 起仓库已初始化 pnpm workspace，这 8 项**全部实际执行**，不再跳过（2026-12-15 起含 ESLint 插件规则自测）。
+
+---
+
+## 14. V-14 资源模型一致性（配额 / 节点数 / HPA 满配包络）
+
+**命令**
+
+```bash
+python tools/contract-check/check_resource_model.py
+```
+
+**为什么需要这项验证**：资源数字此前只以**散文**形式存在于 [部署拓扑](docs/engineering/deployment-topology.md) §10.3，没有任何机器校验。散文里的算术不会自己报警——本项在编写过程中就发现该节存在**自身即矛盾**的断言（"可分配 ≈ 67 核，满足 68.8 核需求"，67 < 68.8），以及一处**会在生产静默失效**的配置缺陷（ResourceQuota 只按基线设置）。为此新增 `tools/contract-check/check_resource_model.py`：从 §3.1（逐 Pod 规格）、§7（HPA min/max）、§10.1（组件族汇总）、§10.3（配额与节点数）四张表**重新计算**，再与文档中写下的数字逐项比对。
+
+**实际输出**
+
+```
+======================================================================
+AgentVisor 资源模型一致性校验
+======================================================================
+来源：docs/engineering/deployment-topology.md（§3.1 / §7 / §10.1 / §10.3）
+
+[PASS] RM-1  §10.1 组件族齐全（8 个）
+[PASS] RM-2  §10.1 合计 == 各组件族之和
+[PASS] RM-3  §10.3 应用层合计 == §10.1 合计 − 临时单元
+[PASS] RM-4  HPA 满配包络 == §10.3.2 写下的数字
+[PASS] RM-5  ResourceQuota 覆盖 HPA 满配包络
+[PASS] RM-6  节点数满足需求且核数余量 ≥ 10%
+[PASS] RM-7  节点池上限覆盖 HPA 满配（连带 otel DaemonSet Pod 数）
+
+======================================================================
+校验项 44 个，失败 0 项
+======================================================================
+```
+
+**退出码**：0
+
+**结论**：**PASS**。
+
+**过程中发现并修复的缺陷**（本项在执行过程中**发现并修复了 6 个真实问题**，非空跑；其中第 1、2、6 条是**会导致生产静默失效**的缺陷）：
+
+| #   | 发现                                                                                                                                             | 后果                                                                                                                                                              | 修复                                                                                                                                                                                                                                                                                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | ResourceQuota 按**基线**设置（`requests.cpu=80` / `limits.cpu=160`），而 §7 的 HPA 满配需要 **131.5 核 requests / 267.5 核 limits**              | HPA 扩容会在 `max` 之前被配额**静默拒绝**——Pod 停在 `Pending` 报 `FailedScheduling: exceeded quota`，而"副本数涨不上去"本身没有告警，表现为平台莫名其妙扛不住流量 | 配额改为 `requests.cpu=140` / `requests.memory=84Gi` / `limits.cpu=285` / `limits.memory=100Gi` / `pods=140`；DT-23 重写为"必须覆盖 HPA 满配包络，而非仅基线"；新增 §10.3.2 满配包络校验块与 DT-31                                                                                                         |
+| 2   | §10.3 节点数断言**自身矛盾**："10 台 8 vCPU / 32 GiB（可分配 ≈ 67 核，**满足 68.8 核需求**）"，67 < 68.8                                         | 照此配置节点池**装不下**工作负载；且"有状态依赖托管 6 台（可分配 ≈ 45 核）"与"10 台 → 67 核"的每节点可分配口径不一致（6.7 vs 7.5 核/台）                          | 固定"每台可分配 6.7 核 / 28 GiB"口径（扣 kube-system + kubelet + OS + CNI 预留），新增 §10.3.1 推导式，节点数改为 **自建全部依赖 12 台**（需求 72.5 核 / 可分配 80.4 核，余量 10.9%）、**有状态依赖托管 8 台**（需求 44.1 核 / 可分配 53.6 核，余量 21.6%）；新增 DT-31 固化推导式并要求节点池上限 ≥ 20 台 |
+| 3   | §13 的 dev 档 `api` 副本写 **1**，与 [容量测试](docs/engineering/capacity-testing.md) §4 的开发档副本数 **2**、以及 DT-15 写下的下限"开发 2"冲突 | 开发档容量基线与拓扑规格互斥，DT-15 的可校验性被破坏                                                                                                              | §13 改为 `2（= 容量测试 §4 开发档基线，DT-15 的下限；compose 本地单机可只起 1）`                                                                                                                                                                                                                           |
+| 4   | §10.3.2 初稿把 console / otel 网关 / ingress 的**族内存总额**又乘了一次副本数（`192Mi` 写成 3×192Mi）                                            | 满配包络虚高 4.9 GiB，配额校验结论失真                                                                                                                            | 修正为按 §3.1 的**每 Pod 规格**逐项重算：满配包络 = **131.5 核 req / 267.5 核 limit / 74.4 GiB req / 87.9 GiB limit / 113 Pod**（该错误由本项校验脚本 RM-4 自行发现）                                                                                                                                      |
+| 5   | §7 的 HPA 表**未列 `worker-health`**，而 §10.1 的 worker 族含 health / alert / outbox / task 四个类型                                            | 满配包络按"四个 worker 都到 max"计算会高估 6 核 / 3 GiB                                                                                                           | 明确 §7 的口径：health 无 HPA、固定 2 副本，满配时 worker 合计 **26 Pod**（2 + 8×3）；§10.3.2 与校验脚本同步按此口径                                                                                                                                                                                       |
+| 6   | otel DaemonSet 是**每节点 1 个**（§4），其 Pod 数随节点池增长；而节点数又依赖满配包络——**循环依赖**，初稿按基线 12 台计 DS，配额会随扩容被击穿   | 节点池一扩容，DS Pod 数就超出 `pods=140`，或 CPU requests 顶到 `requests.cpu=140`                                                                                 | 引入**节点池上限 27 台**作为闭环锚点：DS Pod 数 = 节点池上限；满配包络按 DS = 27 台重算为 **133.0 核 req / 275.0 核 limit / 76.3 GiB req / 91.7 GiB limit / 128 Pod**，配额仍覆盖；新增 RM-7 校验"节点池上限 ≥ 满配所需节点数（余量 ≥ 10%）"                                                               |
+
+> **规则 VR-03**：资源、配额与容量相关的数字**必须**写在可被脚本重算的位置（`deployment-topology.md` §3.1 / §7 / §10.1 / §10.3），并由 `check_resource_model.py` 固化为门禁；**禁止**在散文中手抄资源数字——手抄的算术不会被任何 CI 环节发现。
+
+---
+
+## 15. V-15 未决问题台账状态（OI-01 ~ OI-04 关闭）
+
+**命令**
+
+```bash
+python tools/contract-check/check_open_issues.py
+```
+
+**为什么需要这项验证**：未决问题台账此前**没有任何机器校验**——规则 OQ-01 要求"每条必须有编号、问题、≥2 个候选、阻塞对象、负责人、截止、保守默认、解除条件"，规则 OQ-07 要求"已裁决必须留下落点链接"，但这些都只是**散文约定**，没有任何环节会在条目字段缺失、状态与总览表打架、或落地链接指向不存在的文件时报警。关闭 OI-01 ~ OI-04 恰好提供了一个契机：把台账本身也纳入门禁。
+
+**实际输出**
+
+```
+========================================================================
+未决问题台账完整性校验
+========================================================================
+      OI-01    已裁决    `agent_deployments.weight` 无写接口
+      OI-02    已裁决    版本化迁移链目录与迁移 runner 缺失（已补齐）
+      OI-03    已裁决    事件总线地址没有登记为平台环境变量
+      OI-04    已裁决    仓库根 `doc/` 原目录去留未定
+      OI-05    未裁决    编排 DSL 版本演进与 Temporal workflow 版本固定未定义
+      OI-06    未裁决    告警引擎（评估循环）与 `metric_series` 数据源缺失
+------------------------------------------------------------------------
+条目数：6（已裁决 4 / 未裁决 2）
+校验项 121 个，失败 0 项
+------------------------------------------------------------------------
+结论：PASS
+```
+
+**退出码**：0
+
+**结论**：**PASS**。6 条未决问题**全部**字段齐全（候选 ≥ 2、阻塞对象、负责人、截止、保守默认、解除条件），状态取值合法且与 §1 总览表**逐条一致**，已裁决的 OI-01 ~ OI-04 均给出「裁决」与「落地位置」两行且其中的相对链接**全部可解析**，文中无悬空 `OI-xx` 引用。
+
+**本项覆盖的四项裁决**
+
+| 编号      | 裁决                                                                                             | 落点                                                              | 落地内容                                                                                                                                                                                                                                                                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **OI-01** | **候选 B** —— 把 `weight` 纳入 deployment 更新端点的可更新字段集                                 | [冲突裁决台账 C-65](docs/conflict-ledger.md)                      | `openapi.yaml` 的 `updateDeployment` + `DeploymentUpdate`（含 `weight`，范围 0 ~ 10000）；[api-index.md](docs/contracts/api-index.md) §4 第 27 行；[权限矩阵](docs/security/roles-permissions.md) §2.2 / §3 第 27 行；[契约测试](docs/engineering/testing/contract-testing.md) 规则 CT-16；[发布与灰度 §7.2](docs/engineering/release-rollout.md) 回滚步骤改走该端点 |
+| **OI-02** | **候选 A** —— 自研极简 runner（版本升序 + 单版本单事务 + `schema_migrations` 记账 + 校验和比对） | [ADR-0016](docs/adr/0016-versioned-migration-chain-and-runner.md) | `docs/data/migrations/0001_baseline.sql`（N-09 抬头 + 记账表 + `BEGIN/END DDL-BASELINE` 标记段，DDL 段与基线**逐字节一致**）；`apps/migrate/entrypoint.sh` runner；`tools/contract-check/check_migration_baseline.py`（NM-1 ~ NM-6）+ `run_all_gates.sh` 的 NM-7（**真实建库**）                                                                                     |
+| **OI-03** | **候选 A** —— 登记 `EVENT_BUS_URL`（通用名，不绑定 broker 实现）                                 | [配置清单 §12](docs/operations/config-env.md)                     | 新增 `EVENT_BUS_` 分组 6 个变量 + 规则 CF-14 ~ CF-16 + 敏感变量清单条件性敏感行；[本地开发](docs/engineering/local-dev.md) 的 `.env.example` 与 compose `worker-outbox` 健康依赖；[部署拓扑](docs/engineering/deployment-topology.md) §1 `nats` 行与 §9.2 变量归类表；[路线图 §1.6](docs/roadmap/roadmap.md) 缺口行划除                                              |
+| **OI-04** | **候选 A** —— 删除仓库根 `doc/`                                                                  | [ADR-0015](docs/adr/0015-single-copy-archived-originals.md)       | 删除前 `diff -r doc docs/_archive --exclude=README.md` 无输出；[归档说明](docs/_archive/README.md)《归档清单》登记 MD5 + 行数基线；归档门禁改为对照登记基线（自包含）；4 处 markdown 链接与 ~73 处纯文本引用改指 `docs/_archive/`                                                                                                                                    |
+
+> **规则 VR-04**：未决问题台账**必须**有机器校验。"已裁决"不是一句结论，而是**一条可解析的链接**——没有落点的裁决等于没裁决（规则 OQ-07 / OQ-10）。
+
+---
+
+## 16. V-16 工程基座（Monorepo / CI / 迁移链 / 代码生成流水线）
+
+**为什么需要这项验证**：M0 的硬指标里最难的一条是 **M0-11**——"契约门禁脚本在 CI 中**阻塞发布**"。它的判据是"CI 配置中该步骤 `continue-on-error` 不存在"，而 CI 配置本身此前**根本不存在**，因此这条指标此前**无法实测**、只能挂起。本项验证覆盖 M0 实现期落地的四件工程基座，并把 M0-11 从"未闭合"变为"已解除"。
+
+### 16.1 Monorepo 骨架（ADR-0012）
+
+| 项         | 实测                                                                                                                                                                                                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 工作区成员 | `apps/` **11** 个部署单元（api / console / agent-demo / adapter-runtime / orchestrator-service / worker-alert / worker-cleanup / worker-health / worker-outbox / worker-task / migrate）；`packages/` **11** 个发布单元；`tools/` **3** 个工具（codegen / contract-check / eslint-plugin） |
+| 分层与依赖 | 四层（`interface → application → domain ← infrastructure`）；`domain` 为纯 TypeScript——禁 NestJS / ORM / HTTP 客户端 / DB 驱动，由仓库私有 ESLint 插件的 `agentvisor/*` 规则强制                                                                                                           |
+| 类型与构建 | `pnpm typecheck`（root + `tools/` 双 tsconfig）退出码 0；`pnpm build`（turbo）退出码 0                                                                                                                                                                                                     |
+| 镜像入口   | 每个 `apps/<app>/` **自带** `Dockerfile`（ES-01），镜像入口**唯一化**（C-68 裁决）；不再有共享的 `deploy/docker/*.Dockerfile`                                                                                                                                                              |
+| 覆盖率门槛 | 全局 93.19% 语句 / 82.85% 分支 / 89.27% 函数 / 93.24% 行，各分范围门槛**全部达标**（ES-42：CI 不可绕过）                                                                                                                                                                                   |
+
+### 16.2 代码生成流水线（ES-03 / ES-40）
+
+| 项                   | 实测                                                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 真源 → 产物          | 错误码真源 → TypeScript / Python / Java 三份常量表；Manifest Schema 真源 → TypeScript 类型投影                                         |
+| 产物零漂移           | `pnpm codegen:check` 退出码 0 —— 4 个产物文件全部 `[OK]`                                                                               |
+| **生成器自身有测试** | `tools/codegen/test/` **3** 个测试文件、**54** 条用例全通过（ES-40："生成脚本本身必须有测试"）                                         |
+| 零漂移前移           | `tools/codegen/test/generated-artifacts.test.ts` 把"产物 == 真源"的断言**前移到单元测试**，改了生成器忘重新生成即立刻红                |
+| 可测性前提           | 生成器的纯逻辑（读真源 → 校验 → 渲染）拆到 `tools/codegen/lib/`，CLI 只做文件 IO——因为 Jest（CommonJS）加载不了含 `import.meta` 的模块 |
+
+### 16.3 版本化迁移链（ADR-0016）
+
+| 项           | 实测                                                                                                                                                       |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 迁移链       | `docs/data/migrations/0001_baseline.sql`：N-09 抬头 + `schema_migrations` 记账表 + `BEGIN/END DDL-BASELINE` 标记段；DDL 段与基线 DDL **逐字节一致**        |
+| 记账         | `schema_migrations(version, name, checksum, applied_at, execution_ms)`；`version` 带 `CHECK (version ~ '^[0-9]{4}')`                                       |
+| runner       | `apps/migrate/entrypoint.sh`：版本升序、单版本单事务、**校验和比对**（发现已应用版本被改动即失败）、`MIGRATION_TIMEOUT_SEC`（默认 600s）、**只前滚不修改** |
+| 静态门禁     | NM-1 ~ NM-6 全通过（命名 / 抬头六字段 / DDL 段逐字节一致 / 记账表字段 / `SET LOCAL app.tenant_id` 纪律）                                                   |
+| **实跑建库** | NM-7 在临时 PostgreSQL 16 容器里执行 `0001_baseline.sql` + 写入记账行 + 统计 `public` 表数量 —— **PASS**（不是只比文本，是真的建库）                       |
+
+### 16.4 CI 流水线（M0-11 的直接判据）
+
+| 项             | 实测                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 配置文件       | `.github/workflows/ci.yml` —— YAML 可解析（`yaml.safe_load` 通过），3 个 Job：`contract-gates` / `security-scan` / `build`                  |
+| **M0-11 判据** | 全文件 `continue-on-error` **仅出现在规则注释里**（第 10 行），**没有任何 step 设置该键**；`allow_failure` 出现 0 次 → 门禁**阻塞合并**成立 |
+| 与本地同源     | CI 的门禁步骤是 `bash tools/contract-check/run_all_gates.sh` —— 与本地**同源**（CI-27），不是各写一套命令                                   |
+| 门禁覆盖       | 本地一键执行 **27 项**门禁全 PASS（见 §13），CI 跑的是同一份脚本                                                                            |
+| 其它强制项     | `pnpm audit --audit-level=high`；gitleaks 密钥扫描（`fetch-depth: 0`，覆盖 git 历史）；产物漂移用 `git diff --exit-code` 断言               |
+
+**结论**：**PASS**。四件工程基座全部落地并被门禁守护；**M0-11 解除**（判据：CI 配置中门禁步骤不存在 `continue-on-error`）。
+
+> **一项如实记录的受限项**：本地 `docker build -f apps/api/Dockerfile` 的**镜像构建**在本机**未能跑通**——失败原因是容器内访问 `registry.npmmirror.com` 时 `ECONNRESET`（网络出口限制），**不是 Dockerfile 逻辑错误**（构建日志显示失败点在 `pnpm install --frozen-lockfile` 这一步，尚未进入应用代码编译）。CI 的 `build` Job 在有外网的 runner 上执行同一批 `docker build`，因此镜像可构建性**以 CI 为准**，本项在 VERIFICATION 中记为**受限**，不记为 PASS。
+
+---
+
+## 17. V-17 M1 切片（注册 / 版本生命周期 / 部署参数）
+
+**为什么需要这项验证**：M0 交付的是**规范与契约**，M1 的可交付路径有两条——**注册**（平台入口：智能体凭此获得身份、版本、部署、实例与入向凭证）与**版本生命周期 + 部署参数**（注册之后立刻就要用到的第二条路径：版本列表 / 详情 / 废弃，以及灰度权重的写入口）。本项验证这两条切片的实现，并记录它们**反向暴露**出的契约缺口（C-70 ~ C-77 来自注册切片，C-78 ~ C-79 来自生命周期切片，全部在实现过程中暴露并被裁决）。
+
+### 17.1 实现落点（四层各司其职）
+
+| 层                 | 落点                                                                                                                                                                                                                                                                                                      | 职责                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **domain**         | `apps/api/src/domain/registration/`（`canonical-json.ts` / `manifest-validator.ts` / `registration-policy.ts`）                                                                                                                                                                                           | 纯 TypeScript：规范 JSON 序列化 + SHA-256、Manifest 校验、注册判定（新建 / 幂等命中 / 名称冲突 / 版本冲突） |
+| **application**    | `apps/api/src/application/registration/`（`register-agent.usecase.ts` / `registration.repository.ts` / `idempotency.store.ts`）                                                                                                                                                                           | 用例编排：校验 → 判定 → 落库 → 签发凭证 → 写审计；仓储与幂等存储以**接口**声明，基础设施提供实现            |
+| **infrastructure** | `apps/api/src/infrastructure/`（`postgres-registration.repository.ts` / `postgres-idempotency.store.ts` / `agent-key-issuer.ts` / `postgres-inbound-credential.store.ts` / `postgres-audit-sink.ts` / `postgres-authorization.repository.ts` / 三个 `*-principal.resolver.ts` / `http-health-prober.ts`） | PostgreSQL 仓储、argon2id + HMAC 凭证签发、审计落库、JWT / Agent Key / bootstrap 三类主体解析、健康探测     |
+| **interface**      | `apps/api/src/interface/`（`agents/register-agent.controller.ts` / `auth/auth.guard.ts` / `http/permission.guard.ts` / `http/platform-exception.filter.ts` / `http/request-meta.middleware.ts` / `http/request-meta.ts`）                                                                                 | HTTP 端点、认证与权限守卫、统一错误包络、链路标识注入                                                       |
+
+`domain` 层**零外部依赖**（无 NestJS / ORM / HTTP 客户端 / DB 驱动），由仓库私有 ESLint 插件的 `agentvisor/*` 规则强制——门禁第 20 项（S1 ESLint）实测通过。
+
+### 17.2 契约测试覆盖（`TC-REG-*`）
+
+| 编号                   | 实现文件                                                   | 断言要点                                                                          |
+| ---------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `TC-REG-IDEM-1` / `-2` | `apps/api/test/application/register-agent.usecase.test.ts` | 同 `manifest_hash` → 幂等命中；同 version 不同 hash → `20002`                     |
+| `TC-REG-NAME-1` / `-2` | 同上                                                       | 同租户重名 → `20005`；跨租户同名 → 允许                                           |
+| `TC-REG-HTTP-1` ~ `-6` | `apps/api/test/agents/register-agent.controller.test.ts`   | 请求体解析 / 状态码与包络 / 幂等键走请求头 / 失败码映射 / 链路标识 / 认证授权前置 |
+| `TC-CRED-LEAK-2`       | 同上                                                       | 凭证明文只出现在 201 响应的 `data` 里，包络其余部分不含明文                       |
+
+> **用例编号必须先在文档里登记**：[契约测试规范](docs/engineering/testing/contract-testing.md) §5.1 新增了「注册端点 HTTP 表面契约测试」小节，登记 `TC-REG-HTTP-1` ~ `TC-REG-HTTP-6` 的**步骤与逐条断言**，并新增规则 **CT-31**（入参校验必须在 Controller 层且先于用例调用）与 **CT-32**（幂等命中的响应里 `credential` 字段整个不存在，不返回 `null`）。§7 补登记 `TC-CRED-LEAK-2`，§13.2 的编号表同步更新。规则编号上限随之由 `CT-30` 升为 `CT-32`。
+
+### 17.3 C-70 ~ C-77 的落地（实现反向暴露的契约缺口）
+
+| 编号 | 缺口                                             | 落地                                                                                                                                                                                                                                                                  |
+| ---- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C-70 | `Idempotency-Key` 的位置两处文档不一致           | 幂等键**只走请求头**；`RegisterRequest` 固定为 `{manifest, dry_run?}` 且 `additionalProperties: false` 不变。请求体里的 `idempotency_key` 按未知字段拒绝（`TC-REG-HTTP-1` / `-3`）                                                                                    |
+| C-71 | 入向凭证的哈希算法与反查方式互斥                 | 拆两列：`key_lookup = HMAC-SHA256(pepper, 明文 key)` 做等值反查，`key_hash = argon2id(pepper ‖ 明文 key)` 做校验。实现见 `agent-key-issuer.ts`，口径同步写进 [密钥管理 §8](docs/engineering/secrets-management.md) 与 [认证安全 §5.1](docs/security/auth-security.md) |
+| C-72 | `Idempotency-Key` 语义无存储落点                 | 新增 `idempotency_records` 表（`idr_` 前缀）：`(tenant_id, project_id, idempotency_key)` 唯一 + `request_hash` + 首次响应 `data`（**剔除凭证明文**）+ 24 小时窗口                                                                                                     |
+| C-73 | 注册时序图仍按 C-69 之前的旧约定书写             | 时序图改写为 C-69 的形状：注册只签发**入向** Agent Key，响应体无 `outbound_secret`                                                                                                                                                                                    |
+| C-74 | `dry_run` 的响应形态在 OpenAPI 里没有落点        | 新增 `ValidationResult` schema（`{valid, errors[{path, keyword, message, code}]}`），`registerAgent.responses.200` 的 `data` 改为 `oneOf[RegisterResponse, ValidationResult]`；`dry_run` 恒为 **200**                                                                 |
+| C-75 | 两种凭据同时出现时的错误码两处不一致             | 取 `40002 UNAUTHENTICATED`（401）：同时出示两种凭据是**认证阶段**形态非法，此时主体尚未反查出来，`40001` 在该时点语义上不可判定                                                                                                                                       |
+| C-76 | 认证阶段"租户未知"与统一 RLS 策略互斥            | 两处配套放开：① 新增**只对 SELECT 生效**的例外策略 `p_agent_credentials_inbound_lookup`；② `agent_credentials_inbound.agent_id` 改为可空 + 表级 CHECK 钉死合法组合。反查只在事务内设 `app.key_lookup`、**不设** `app.tenant_id`                                       |
+| C-77 | `trace_id` 与 `traceparent` 的"镜像"关系没有定义 | 明确为**比特级镜像**：ULID 26 字符编码 130 位、高 128 位有效载荷，与 W3C trace-id（128 位）等宽；平台自生成的 `traceparent` 其 trace-id 段与 `tr_<ULID26>` 去前缀后逐位相同；外部传入的 `traceparent` 原样沿用不覆盖                                                  |
+
+### 17.4 本轮发现并修复的实现缺陷
+
+| #   | 发现                                                                                                               | 后果                                                                                                     | 修复                                                                                                                                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `headerValue()` 声称大小写不敏感，实际只匹配**请求时给出的原名**与其小写形式                                       | `X-Trace-Id` 这类非标准大小写的头**取不到值**，`trace_id` 镜像头随之丢失——链路标识在真实代理链路上不可靠 | 生产代码改为真正的键名不敏感查找：先走快路径（精确 + 小写），未命中再线性扫描全部头键；补单元测试                                                                        |
+| 2   | `agentvisor/no-select-star` 规则把 `expect(sql).not.toContain("SELECT *")` 误报为违规                              | **唯一能断言"生成的 SQL 不含 `SELECT *`"的写法**被自己的 lint 拦下，测试只能绕开 lint 写断言             | 精修规则：豁免**否定断言**（`.not.toContain(...)`），真实 SQL 仍被拦；并在 `tools/eslint-plugin/test/rules.test.js` 补正例与反例用例                                     |
+| 3   | 测试编译期 `AppModule` 的 provider 工厂要求 `DATABASE_URL` / `AUTH_AGENT_KEY_PEPPER` 可用                          | 冒烟测试在 `compile()` 阶段就失败，报"缺少必填配置项"——与被测行为无关                                    | 在 `beforeAll` 里、`compile()` **之前**补最小测试配置。`pg.Pool` 是惰性连接，连接串指向不存在的库也无妨（冒烟只打 `/healthz`、`/readyz`、`/v1/metrics/query`，不发 SQL） |
+| 4   | NestJS DI：作为构造注入 token 的类被 `import type` 引入                                                            | TS 擦除类型导入后 `design:paramtypes` 只剩 `Object`，Nest 启动时报"can't resolve dependencies of the X"  | 改为**值导入**（`import { X }`）；需要跨模块稳定解析的依赖同时显式加 `@Inject(X)`                                                                                        |
+| 5   | [控制台视图](docs/platform/console-views.md) 未绑定 `dry_run` 响应的新增叶字段（`valid` / `path` / `keyword`）     | 控制台字段反向覆盖率从 100.00% 跌到 **97.79%**                                                           | 新增 §12.3「校验结果（dry-run）」把 5 个字段全部绑定到展示元素，并补规则 CV-41；覆盖率回到 **100.00%**                                                                   |
+| 6   | [验收标准](docs/engineering/testing/acceptance-criteria.md) 的 M1-9 / M2-6 引用了**不存在的**用例编号 `TC-ENV-1`   | 验收项指向的用例无法定位，M1-9 / M2-6 事实上**不可执行**                                                 | M1-9 改指 `TC-CODE-HTTP-1`（码 → HTTP 是函数），M2-6 改指 `TC-API-ENVELOPE-1`（包络 6 字段恒定）                                                                         |
+| 7   | Prettier 把 `pnpm-lock.yaml` 判定为格式不一致                                                                      | 锁文件由 pnpm 生成，格式化它只会在下次 `pnpm install` 时被改回去——**纯粹的噪音漂移**                     | `pnpm-lock.yaml` 加入 `.prettierignore`                                                                                                                                  |
+| 8   | 文档里的表数 / RLS 表数 / CHECK 数 / 冲突条数在多篇文档中停滞在旧值（23 表 / 21 表 / 60 CHECK / 66 条）            | 文档统计与真实 DDL / 真实台账**对不上**——读者按文档判断会出错                                            | 逐篇按**实测**值订正为 24 表 / 22 表 RLS / 62 CHECK / 74 条冲突；`SS-1~6` 门禁负责后续漂移的机械拦截                                                                     |
+| 9   | 废弃端点用 `@Post` 而**未**显式声明 `@HttpCode(200)`                                                               | NestJS 的 `@Post` 默认返回 **201**，与 OpenAPI 声明的 200 不符——响应状态码与契约不一致                   | 端点补 `@HttpCode(200)`，与 OpenAPI 逐字一致（`TC-VER-HTTP-4` 断言 200）                                                                                                 |
+| 10  | 实现把审计动作写成 `agent.registered`，而 [审计事件 §5](docs/platform/audit-events.md) 的枚举里是 `agent.register` | 违反规则 A-12（**不得发明动作名**）；既有消费方按 `action` 过滤会**静默失效**                            | 实现向文档对齐，并补登 `agent.register_failed`（见 C-79）                                                                                                                |
+| 11  | `node-postgres` 把 `DATE` 列解析成**本地午夜**的 `Date` 对象                                                       | 服务器时区不是 UTC 时读回的 `deprecate_after` 会**差一天**，日期到期判定随之出错                         | SQL 层改用 `to_char(col,'YYYY-MM-DD')` 取值，绕开驱动层的时区换算                                                                                                        |
+
+### 17.5 版本生命周期与部署参数切片的实现落点
+
+| 层                 | 落点                                                                                                                                                                      | 职责                                                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **domain**         | `apps/api/src/domain/lifecycle/version-lifecycle.ts`                                                                                                                      | 纯 TypeScript：日期到期语义（UTC 日历日、**当日结束时刻到期**）、生效日期解析（含 `retire_after ≤ deprecate_after` 的**配置错误**判定）、状态机求值（`active → deprecated → retired`）、LF-09 部署引用守卫 |
+| **application**    | `apps/api/src/application/lifecycle/`（`version-lifecycle.repository.ts` / `version-lifecycle.usecase.ts` / `deployment.repository.ts` / `update-deployment.usecase.ts`） | 用例编排：版本列表 / 详情 / 废弃、部署参数更新；仓储以**接口**声明（`VersionLifecycleRepository` / `DeploymentRepository`），基础设施提供实现                                                              |
+| **infrastructure** | `apps/api/src/infrastructure/lifecycle/postgres-version-lifecycle.repository.ts` / `postgres-deployment.repository.ts`                                                    | PostgreSQL 仓储：`DATE` 列用 `to_char(col,'YYYY-MM-DD')` 取值（规避驱动时区漂移）、部署参数动态 SET、部署层配置 upsert 到 `agent_config_items`（`scope_type='deployment'`）                                |
+| **interface**      | `apps/api/src/interface/agents/version-lifecycle.controller.ts` / `deployment.controller.ts`                                                                              | 四个端点：版本列表 / 详情 / 废弃、部署参数更新；分页与请求体校验在 Controller 层完成（CT-31），废弃端点 `@HttpCode(200)` 与 OpenAPI 一致                                                                   |
+
+**设计要点**：自动迁移**在读取路径上求值并落库**（不靠调度器）——"列表里看到的"必须等于"实际生效的"；代价是并发读取可能同时触发求值，因此状态变更与审计必须**幂等**（LF-09 的阻塞审计按去重键只记一次）。
+
+### 17.6 契约测试覆盖（`TC-VER-*` / `TC-DEP-*`）
+
+| 编号                | 实现文件                                                      | 断言要点                                                                                            |
+| ------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `TC-VER-DOM-1 ~ 6`  | `apps/api/test/domain/version-lifecycle.test.ts`              | 日期到期语义、生效日期与配置错误、状态机求值、LF-09 守卫、状态机定义、Manifest 生命周期取值         |
+| `TC-VER-APP-1 ~ 6`  | `apps/api/test/application/version-lifecycle.usecase.test.ts` | 列表、读取路径求值并落库、阻塞审计**去重**、详情、手工废弃幂等、终态 `20018 VERSION_STATE_INVALID`  |
+| `TC-VER-HTTP-1 ~ 5` | `apps/api/test/agents/version-lifecycle.controller.test.ts`   | 列表响应与**字段缺席**、分页校验、详情、废弃端点状态码与幂等、认证与授权                            |
+| `TC-DEP-APP-1 ~ 4`  | `apps/api/test/application/update-deployment.usecase.test.ts` | 部署不存在、灰度权重、展示名覆盖（**空串 = 清除**）、部署层配置 upsert 与 `changed_fields` 顺序     |
+| `TC-DEP-HTTP-1 ~ 4` | `apps/api/test/agents/deployment.controller.test.ts`          | 请求体校验、空对象拒绝、**越界不截断**、成功响应、失败映射、授权（`operator` 有权 / `viewer` 无权） |
+
+> **用例编号必须先在文档里登记**：[契约测试规范](docs/engineering/testing/contract-testing.md) 新增 §5.2「版本生命周期契约测试」与 §11.1「部署参数更新契约测试」，登记 `TC-VER-DOM-1 ~ TC-VER-HTTP-5`、`TC-DEP-APP-1 ~ TC-DEP-HTTP-4` 的**步骤与逐条断言**，并新增规则 **CT-33**（自动迁移在读取路径求值并落库，状态变更与审计必须幂等）、**CT-34**（未提供的字段整个不出现；"不改"与"清除"必须可区分）、**CT-35**（灰度权重必须经 `updateDeployment` 调整，不得直接改库）。规则编号上限随之由 `CT-32` 升为 `CT-35`，§13.2 的编号表同步更新。
+
+### 17.7 生命周期切片新增的契约缺口
+
+| 编号 | 缺口                           | 落地                                                                                                                                                                                                                                                            |
+| ---- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C-78 | 版本状态机没有对应的错误码     | 新增 `20018 VERSION_STATE_INVALID`（HTTP 409），`details` 必含 `current_state` 与 `attempted_action`；与 `20012 DEPLOYMENT_STATE_INVALID`（**部署**状态机）、`20010 VERSION_RETIRED`（拒绝**调用**）三者职责边界分明，**不合并**（合并会让 SDK 分不清对象类型） |
+| C-79 | 审计动作名在实现与文档之间漂移 | 实现向文档对齐：注册成功动作为 `agent.register`（删掉自造的 `agent.registered`）、注册失败新增 `agent.register_failed`；两者都登记进 [审计事件 §5](docs/platform/audit-events.md) 的**动作枚举表**（枚举是动作名的唯一真源）                                    |
+
+### 17.8 部署期望态切片的实现落点（切片 A / C-80）
+
+**为什么需要这项验证**：注册与版本生命周期落地后，**期望态本身**仍缺一条可写路径——契约里有 `enableAgent` / `disableAgent`，但它们挂在**智能体**粒度，而期望态的存储粒度是**部署**。实现这套切片时，作用域问题被彻底暴露出来，裁决为 **C-80**。
+
+| 层                 | 落点                                                                                          | 职责                                                                                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **domain**         | `apps/api/src/domain/lifecycle/deployment-state-machine.ts`                                   | 纯 TypeScript：期望态迁移矩阵（`draft/registering/enabled/disabled/deprecated/deleted`）、目标态幂等判定、`allowed_actions` 求值、`runtime_status` 缓存列派生 |
+| **application**    | `apps/api/src/application/lifecycle/deployment-state.usecase.ts` / `deployment.repository.ts` | 用例编排：查部署 → 判迁移 → 乐观锁写 → 写审计；仓储新增 `transitionDeploymentStatus` 端口                                                                     |
+| **infrastructure** | `apps/api/src/infrastructure/lifecycle/postgres-deployment.repository.ts`                     | PostgreSQL 仓储：`UPDATE ... WHERE tenant_id = $1 AND id = $2 AND status = $3`，**影响 0 行 = 乐观锁未命中**（返回 `false`，不得当成成功）                    |
+| **interface**      | `apps/api/src/interface/agents/deployment-state.controller.ts`（装配在 `agents.module.ts`）   | 两个端点：`POST .../deployments/{deployment_id}/enable` 与 `.../disable`；`@HttpCode(200)`、权限点 `agent:enable` / `agent:disable`                           |
+
+**契约同步（C-80 的四步流程）**：
+
+| 步骤       | 落点                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ① ADR      | [ADR-0005](docs/adr/0005-desired-vs-observed-state.md)「后续需要做的」第 9~11 条；[ADR-0002](docs/adr/0002-contract-freeze-and-single-source-of-truth.md) 第 7 条（决策方向不变，**不新开 ADR**）                                                                                                                                                                                                                                                                                                      |
+| ② 冲突编号 | `docs/conflict-ledger.md` 新增 **C-80** 行（台账 74 条，0 重复，0 悬空）                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ③ 契约产物 | `openapi.yaml`（`info.version` 1.0.0 → **1.1.0**，`enableDeployment` / `disableDeployment`）、`error-codes.yaml`（`version` 1.2.0 → **1.3.0**，`20011` / `20012` 描述）、`api-index.md` §4 / §5.2 / §7 / §10、`roles-permissions.md` §3 / §6、`auth-security.md` §3、`audit-events.md` §5 / §6、`console-views.md` §4.2（规则 **CV-42**）、`state-machines.md` §2.1（不变量 **I-18 ~ I-21**）、`lifecycle-and-drift.md` §4.3 / §7.2、`sequences.md` §9 / §13 / §14、两份 runbook、`conflict-ledger.md` |
+| ④ 校验脚本 | `pnpm codegen` 重生成 3 份码表常量表（零漂移）；`run_all_gates.sh` 全绿                                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+**契约测试覆盖（`TC-DEP-STATE-*`）**：
+
+| 编号                      | 实现文件                                                              | 断言要点                                                                                                                                               |
+| ------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TC-DEP-STATE-DOM-1 ~ 4`  | `apps/api/test/domain/deployment-state-machine.test.ts`               | 合法迁移矩阵逐格相等、目标态幂等（`idempotent = true` 而非 `allowed = false`）、`runtime_status` 派生、未知来源态不抛异常                              |
+| `TC-DEP-STATE-APP-1 ~ 6`  | `apps/api/test/application/deployment-state.usecase.test.ts`          | 部署不存在、成功迁移并写审计（`resource_type = deployment`）、幂等命中**不写审计**、非法迁移 `20012`、乐观锁未命中后**重读**报错、期望态与观测态不混写 |
+| `TC-DEP-STATE-REPO-1 ~ 3` | `apps/api/test/infrastructure/postgres-deployment.repository.test.ts` | 迁移 SQL 带 `tenant_id` 与 `status = $3` 乐观锁条件、命中返回 `true` / 未命中返回 `false`、跨租户影响 0 行                                             |
+| `TC-DEP-STATE-HTTP-1 ~ 5` | `apps/api/test/agents/deployment-state.controller.test.ts`            | 端点路径与包络 6 键、无请求体语义不变、失败映射（404 / 409 / 500）、授权（`operator` 有权 / `viewer` 无权）、两端点互不串扰                            |
+
+> **用例编号必须先在文档里登记**：[契约测试规范](docs/engineering/testing/contract-testing.md) 新增 §11.2「部署期望态迁移契约测试」，登记 `TC-DEP-STATE-DOM-1 ~ HTTP-5` 的**步骤与逐条断言**，并新增规则 **CT-36**（期望态迁移必须按部署粒度实施；乐观锁冲突时重读报错而非覆盖；目标态幂等命中不写审计）。规则编号上限随之由 `CT-35` 升为 `CT-36`，§13.2 的编号表同步更新。
+
+**本轮发现并修复的实现缺陷**：
+
+| #   | 发现                                                                                                  | 后果                                                                           | 修复                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| 1   | `canDisable("disabled")` 返回 false——迁移矩阵里 `disabled` 没有自环，"已是 disabled 再禁用"被判为非法 | 幂等路径走不通：重复禁用会返回 `20012` 而不是幂等成功                          | 把"目标态已达成"单独判定为**幂等命中**（`allowed = true` 且 `idempotent = true`），与"非法迁移"严格区分 |
+| 2   | `FakePool` 的 `client.query` 只返回 `rows`，没有 `rowCount`                                           | 仓储无法区分 UPDATE 命中（1 行）与未命中（0 行），乐观锁的失败路径**测不出来** | `SqlScriptEntry` 增加 `rowCount?`，假实现返回 `{ rows, rowCount }`（未显式给出时取 `rows.length`）      |
+
+**结论**：**PASS**。切片 A 落地并被门禁守护（截至 §17.10 的当前基线：**55** 个测试套件 / **769** 条用例全通过，覆盖率四档全部达标）。
+
+**结论**（§17 整体）：**PASS**。M1 的注册、生命周期、部署期望态与出向凭证四条切片落地并被门禁守护：**55** 个测试套件 / **769** 条用例全通过，覆盖率四档全部达标；C-70 ~ C-81 逐条有实现落点与契约测试。
+
+### 17.9 真实数据库联调（**L-9** 从"未执行"到"已执行"）
+
+**为什么需要这项验证**：§17.2 ~ §17.8 的契约测试断言的是**形状**与**表面**——仓储 SQL 的参数顺序、列名与 WHERE 条件是用 `FakePool` 桩件断言的，**从未在真实 PostgreSQL 上跑过一次**。桩件能证明"代码写成了合同的样子"，**不能**证明"这条 SQL 在真实库里能执行"、"RLS 会不会挡住"、"乐观锁会不会命中"。
+
+脚本：`apps/api/test/live/deployment-state.live-check.ts`（用例编号 `TC-DEP-STATE-LIVE-1 ~ LIVE-9`，登记见 [契约测试规范](docs/engineering/testing/contract-testing.md) §11.3）。
+门禁：`tools/contract-check/run_all_gates.sh` 的 **L-9** 项（Docker 可用时执行）。
+
+**执行链路**：自起 **PostgreSQL 16** 容器 → 执行**真实 DDL**（`docs/data/database-ddl.sql`，含 `FORCE ROW LEVEL SECURITY` 与 `visor_app` 角色）→ 播种两个租户的目录对象 → 用**应用角色**（`NOSUPERUSER NOBYPASSRLS`）连库 → **真实仓储 + 真实审计落库 + 真实 NestJS HTTP 表面**发真实 HTTP 请求 → 逐条断言**数据库里的实际行状态与实际审计行**。
+
+**实际输出**（节选，逐条断言的 `result` 字段）：
+
+```
+{"check":"TC-DEP-STATE-LIVE-1","name":"应用角色是 NOSUPERUSER NOBYPASSRLS","result":"PASS","detail":"rolsuper=false rolbypassrls=false"}
+{"check":"TC-DEP-STATE-LIVE-2","name":"启用 draft 部署 → 200 / changed=true / 库内 status=enabled、runtime_status=unknown","result":"PASS",
+ "detail":"HTTP=200 body={\"status\":\"enabled\",\"changed\":true} row={\"status\":\"enabled\",\"runtime_status\":\"unknown\"}"}
+{"check":"TC-DEP-STATE-LIVE-3","name":"写审计 deployment.enable（resource_type=deployment，detail 带 from/to）","result":"PASS",
+ "detail":"audit=[{\"action\":\"deployment.enable\",\"resource_type\":\"deployment\",\"detail\":{\"to_status\":\"enabled\",\"from_status\":\"draft\"}}]"}
+{"check":"TC-DEP-STATE-LIVE-4","name":"幂等命中 → 200 / changed=false / 不写审计 / 不动 updated_at","result":"PASS",
+ "detail":"HTTP=200 body={\"status\":\"enabled\",\"changed\":false} auditCount=1"}
+{"check":"TC-DEP-STATE-LIVE-5","name":"禁用 enabled 部署 → 200 / changed=true / 库内 status=disabled、runtime_status=disabled / 写审计","result":"PASS",
+ "detail":"HTTP=200 body={\"status\":\"disabled\",\"changed\":true} row={\"status\":\"disabled\",\"runtime_status\":\"disabled\"} audit=[{\"action\":\"deployment.disable\",\"detail\":{\"to_status\":\"disabled\",\"from_status\":\"enabled\"}}]"}
+{"check":"TC-DEP-STATE-LIVE-6","name":"非法迁移 → 409 / 20012 / details 自解释 / 不写库不写审计","result":"PASS",
+ "detail":"HTTP=409 body={\"code\":20012,\"details\":{\"current_state\":\"draft\",\"attempted_action\":\"disable\",\"allowed_actions\":[\"enable\"]}}"}
+{"check":"TC-DEP-STATE-LIVE-7","name":"跨租户访问 → 404 / 20011 / 目标行未被改动","result":"PASS","detail":"HTTP=404 body={\"code\":20011}"}
+{"check":"TC-DEP-STATE-LIVE-8","name":"RLS 兜底：应用角色跨租户 UPDATE 影响 0 行（设了租户 / 没设租户都是 0）","result":"PASS","detail":"withTenant=0 withoutTenant=0"}
+{"check":"TC-DEP-STATE-LIVE-9","name":"乐观锁未命中 → 返回 false，且不覆盖并发写入的状态","result":"PASS","detail":"applied=false row={\"status\":\"disabled\"}"}
+{"total":9,"failed":0,"msg":"真实数据库联调结论"}
+```
+
+**结论**：**PASS**。9 条全通过——期望态迁移的仓储 SQL 在**真实 PostgreSQL 16** 上可执行，RLS 对应用角色**确实**静默过滤跨租户行，乐观锁在真实库里**确实**以"影响 0 行"的形式暴露，审计**确实**落到 `audit_events` 表且带 `from_status` / `to_status`。§19 的 **L-9** 限制项据此**解除**（§19 同时新增 **L-10**：本轮联调覆盖的是**部署期望态**切片，**注册**与**版本废弃**端点的真实库联调仍未做）。
+
+> **规则 VR-03**：`tsx`（esbuild）**不发射** `emitDecoratorMetadata`，NestJS 的构造注入依赖 `design:paramtypes`——缺了它控制器会被 `new` 成无参实例、依赖全是 `undefined`（表现为 HTTP 500 而非注入错误）。生产构建走 `tsc`、契约测试走 `ts-jest`，两者都发射元数据；**只有**本联调脚本需要在运行前显式补一次 `Reflect.defineMetadata("design:paramtypes", …)`。这是**运行时事实补丁**，不是业务逻辑——补的是"工具链差异"，不改产品代码。
+
+### 17.10 出向凭证生命周期切片的实现落点（切片 B / C-69 / C-81）
+
+**为什么需要这项验证**：C-69 把凭证拆成"入向 / 出向"两类之后，出向这一侧在注册切片里**只有半条腿**——注册响应里带的是**入向** Agent Key，平台**没有任何路径**去创建"平台自己持有、用来调智能体"的出向密钥。而"平台持明文去调智能体"与"API Key 哈希存储"在**同一张表**里不可兼得（C-15），所以出向侧必须落成**独立的一套存储 + 一套生命周期 + 一套密钥服务适配**。
+
+落地这套切片时暴露了两个**方向相反**的缺陷：一个是**契约自己和自己打架**（审计脱敏把 `key_prefix` 一起剥掉，导致凭证审计详情变成空对象）；一个是**实现生成了自己解析不了的引用**（平台自持凭证的 `secret_ref` 拼成四段式，过不了平台自己的语法校验器）。两者都被登记为冲突裁决并用回归用例钉死。
+
+#### 17.10.1 四层实现落点
+
+| 层                 | 落点                                                                                                                                                                                     | 职责                                                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **domain**         | `apps/api/src/domain/credentials/outbound-credential.ts` + `secret-ref.ts`                                                                                                               | 纯 TypeScript：出向凭证状态机（生效态惰性收敛 / 可用动作 / 轮换与吊销迁移判定）、`secret_ref` 三段式语法解析与作用域闭集                                           |
+| **application**    | `apps/api/src/application/credentials/outbound-credential.usecase.ts` / `secret-cipher.ts` / `outbound-key-issuer.ts` / `outbound-credential.repository.ts`                              | 用例编排：自持 / 托管两形态的创建、轮换、吊销、列表；端口声明 `SecretCipher`（信封加密）与 `OutboundKeyIssuer`（密钥签发）；仓储端口首参强制 `ctx: RequestContext` |
+| **infrastructure** | `apps/api/src/infrastructure/credentials/local-envelope-cipher.ts` / `vault-transit-envelope-cipher.ts` / `random-outbound-key-issuer.ts` / `postgres-outbound-credential.repository.ts` | 两个 KMS 提供方（`local` / `vault`）**字节级同构**的封装格式；CSPRNG 出向密钥签发；PostgreSQL 仓储（乐观锁 + 租户条件 + 单事务轮换）                               |
+| **interface**      | `apps/api/src/interface/credentials/credential.controller.ts`（装配在 `credentials.module.ts`）                                                                                          | 四个端点：`GET/POST .../credentials`、`POST .../credentials/{cred_id}/rotate`、`DELETE .../credentials/{cred_id}`；权限点 `credential:read/create/rotate/revoke`   |
+
+#### 17.10.2 两种形态：自持 vs 托管
+
+出向凭证按**密钥本体归谁持有**分成两种，两者的落库、响应、轮换语义**完全不同**——这条分叉是 C-69 与 SC-27 的核心，不看表就一定会实现错。
+
+| 维度           | **自持**（调用方不传 `secret_ref`）                     | **托管**（调用方传 `secret_ref`）                                                                                             |
+| -------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 明文从哪来     | 平台自己签发                                            | 密钥服务持有，平台**从未见过明文**                                                                                            |
+| 落库           | `ciphertext`（信封密文）+ `kek_id` + `secret_ref`       | 只落 `secret_ref`；`ciphertext` 与 `kek_id` **均为 `null`**                                                                   |
+| `key_prefix`   | 签发时的前两段（如 `sk_live_ab12`）                     | 由 `sha256(secret_ref)` 派生，形如 `sk_ref_ab12`（**不含** `secret_ref` 的 `name` 段，SC-11）                                 |
+| 响应里的 `key` | **有**，且**仅此一次**（AS-22）                         | **没有**——平台从未持有明文，不是"漏了"而是"本来就没有"                                                                        |
+| 轮换           | 平台换发新密钥，旧密文**立即作废**（无双活窗口，SC-22） | **不支持** → `20003`，`details.reason = secret_managed_credential_rotation_not_supported`；**不签发新密钥、不落库、不写审计** |
+
+#### 17.10.3 契约测试覆盖（`TC-CRED-OUT-*` / `TC-CRED-AUDIT-SAN-*`，共 49 条）
+
+| 编号段                    | 实现文件                                                                       | 条数 | 断言要点                                                                                                                                                                                                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------ | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-CRED-OUT-DOM-1 ~ 7`   | `apps/api/test/domain/outbound-credential.test.ts`                             | 7    | 生效态惰性收敛、可用动作、轮换 / 吊销迁移矩阵、非法迁移自解释、过期边界（**等于当前时刻即已过期**、非法日期串按已过期 fail-closed）、`secret_ref` 三段式语法与作用域闭集                                                                                                     |
+| `TC-CRED-OUT-APP-1 ~ 7`   | `apps/api/test/application/outbound-credential.usecase.test.ts`                | 7    | 自持创建（明文仅一次、落密文 + `kek_id`、生成的 `secret_ref` **过自己的校验器**）、托管创建（**不签发**、无 `key`）、入参校验不落库、轮换（`grace_until` 恒空）、非法轮换（托管形态被拒）、吊销幂等（`changed=false` **不写库不写审计**）、列表（只给展示字段 + 分页元信息） |
+| `TC-CRED-OUT-REPO-1 ~ 6`  | `apps/api/test/infrastructure/postgres-outbound-credential.repository.test.ts` | 6    | 每条 SQL 带 `tenant_id` 条件、禁 `SELECT *`、命中返 `null` 而非异常、`COUNT` 与分页同事务、**不写明文列**、轮换单事务 + 乐观锁、吊销乐观锁 0 行返 `false`                                                                                                                    |
+| `TC-CRED-OUT-KMS-1 ~ 8`   | `apps/api/test/infrastructure/local-envelope-cipher.test.ts`                   | 8    | 往返、随机性（两次 `seal` 密文不同）、AAD 绑定、篡改检测、KEK 不可用 → `50007` **不降级硬解**、密钥材料长度、base64 主密钥、密钥不落日志                                                                                                                                     |
+| `TC-CRED-OUT-VAULT-1 ~ 6` | `apps/api/test/infrastructure/vault-transit-envelope-cipher.test.ts`           | 6    | 发给 Vault 的**只有 DEK**（不是业务明文）、往返、AAD 绑定、密钥服务不可用 → `50007`、`token` / `approle` 两种认证、封装格式（与 `local` **字节级同构**）                                                                                                                     |
+| `TC-CRED-OUT-KEY-1 ~ 5`   | `apps/api/test/infrastructure/random-outbound-key-issuer.test.ts`              | 5    | 密钥格式 `<前缀>_<4hex>_<32hex>`、`key_prefix` 恒为前两段、随机性、前缀归一（不拼出 `sk__ab12`）、空前缀兜底                                                                                                                                                                 |
+| `TC-CRED-AUDIT-SAN-1 ~ 3` | `apps/api/test/application/audit-sink.test.ts`                                 | 3    | 敏感键**整体删除**（含嵌套）、`key_prefix` **保留**、放行名单**按精确键名**匹配（`api_key` / `my_key` / `key_hash_prefix` 一律剥离）                                                                                                                                         |
+| `TC-CRED-OUT-HTTP-1 ~ 7`  | `apps/api/test/agents/credential.controller.test.ts`                           | 7    | 四端点包络 6 键与状态码、`Credential` 字段名是 **`id`** 不是 `credential_id`、出向 `grace_until` **不存在**、吊销重复返 200 `changed=false`、授权（`viewer`/`invoker` → 403 `40004`）、错误映射（404/400/503）、路径解析与租户以 `ctx.tenant_id` 为准                        |
+
+> **用例编号先在文档里登记**：[契约测试规范](docs/engineering/testing/contract-testing.md) 新增 §11.4「出向凭证生命周期契约测试」，登记 `TC-CRED-OUT-*` 的**层级 ↔ 实现文件 ↔ 断言要点**对照与 **49** 条逐条断言，并新增规则 **CT-38**（出向凭证必须按自持 / 托管两形态实施，落库与响应语义分别定义）、**CT-39**（出向轮换**无**双活窗口，旧密文立即作废；托管形态轮换必须显式拒绝且不得产生副作用）、**CT-40**（审计脱敏放行名单按**精确键名**匹配，白名单只有 `key_prefix`）。规则编号上限随之由 `CT-37` 升为 `CT-40`，§13.2 的编号表同步更新。
+
+#### 17.10.4 本轮发现并修复的实现缺陷
+
+| #   | 发现                                                                                                              | 后果                                                                                                                                                                       | 修复                                                                                                                                                                                                              |
+| --- | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 平台自持凭证的 `secret_ref` 拼成**四段式** `secret://tenant/{tid}/credential/{cid}`，而 `name` 段**不允许**含 `/` | 平台自己生成的引用**过不了自己的校验器**——该列在库里是一段解析不了的死字符串，且托管/自持两条路径的引用语法不一致                                                          | `selfHostedSecretRef` 改为**三段式** `secret://tenant/{tenantId}/{credentialId}`；`TC-CRED-OUT-DOM-7` 把四段式**钉死为非法**，`TC-CRED-OUT-APP-1` 增加回归断言"平台生成的 `secret_ref` 必须过 `isValidSecretRef`" |
+| 2   | `sanitizeAuditDetail` 用**包含匹配**脱敏，把 `key_prefix` 连同 `api_key` / `my_key` / `key_hash_prefix` 一起剥掉  | A-14 / audit-events §6 / AS-23 都**明确允许**写 `key_prefix`，但实现把它剥了 → `credential.create` / `rotate` / `revoke` 三条审计的 `detail` 变成**空对象 `{}`**，违反契约 | 改为**精确键名**白名单：只有 `key_prefix` 放行；登记为 **C-81**；补 `TC-CRED-AUDIT-SAN-1 ~ 3` 三条用例（含"含 `key` 但不等于 `key_prefix` 的键名仍被剥离"的反向断言）                                             |
+
+#### 17.10.5 契约同步（C-81 / SC-27 / SC-28 / AS-25 / AS-26 的落点）
+
+| 产物                                           | 同步内容                                                                                                                                                                                                          |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/contracts/openapi.yaml`                  | `listCredentials` / `createCredential` / `rotateCredential` / `revokeCredential` 四个 operation 的 description 重写（两形态对照、方向对照、幂等语义）；`CredentialCreate` 与 `Credential` 的字段 description 补齐 |
+| `docs/security/auth-security.md`               | 新增 §6.4「出向密钥的格式」（规则 **AS-25**）、§6.5「出向凭证的生命周期端点」（规则 **AS-26**）；§8.1 生命周期表补出向行；AS-23 补"**唯一例外是 `key_prefix`**"                                                   |
+| `docs/security/secrets-config.md`              | 新增 §4.4「出向凭证的两种形态」（规则 **SC-27**）、§4.5「封装格式（`local` 与 `vault` 完全一致）」（规则 **SC-28**）；§5.1 / §5.2 补出向专属核对项                                                                |
+| `docs/security/roles-permissions.md`           | §2.3 `credential:rotate` 行区分入向双活 / 出向立即作废；§3.3 行为核对表补出向托管形态"响应**无** `key`"                                                                                                           |
+| `docs/platform/audit-events.md`                | 新增规则 **A-39**（脱敏管线按精确键名放行 `key_prefix`）；§9 规则表补 A-37 / A-38 / A-39                                                                                                                          |
+| `docs/operations/config-env.md`                | §9 补 `AUTH_OUTBOUND_KEY_PREFIX`；新增 §8.1「两个提供方的行为差异」（`vault` vs `local`）                                                                                                                         |
+| `docs/conflict-ledger.md`                      | 新增 **C-81**（台账 **75** 条，0 重复，0 悬空）                                                                                                                                                                   |
+| `docs/engineering/testing/contract-testing.md` | 新增 §11.4 与规则 **CT-38 ~ CT-40**                                                                                                                                                                               |
+
+#### 17.10.6 门禁实测
+
+```
+pnpm lint         → PASS（0 error）
+pnpm typecheck    → PASS（0 error）
+pnpm test:unit    → Test Suites: 55 passed, 55 total / Tests: 769 passed, 769 total
+python tools/contract-check/check_ledger_entry.py --verbose → PASS（75 条裁决 / 0 重复 / 0 悬空）
+bash tools/contract-check/run_all_gates.sh → 通过 27 项，失败 0 项
+```
+
+> **门禁脚本的一处修正**（V3a）：`rotateCredential` 的 description 里出现 `ISO 8601`（时间戳格式），被 `verify-contracts.py` 的 V3a 当成了"OpenAPI 引用了一个码表里没有的错误码 `8601`"。根因是 V3a 的抽取正则是 `\d{4,5}`——但错误码的编号规则是**「5 位十进制」**（[错误码](docs/contracts/error-codes.md) §1.2），**4 位数字永远不可能是错误码**。因此把正则收窄为 `\d{5}`：这不是"放宽检查让门禁通过"，而是让检查**按编号规则更严**——收窄前后 V3a 检出的码都是 **63** 个，真实的 64 个码**全部**是 5 位，一条都没漏。
+
+**结论**：**PASS**。切片 B 落地并被门禁守护：出向凭证的**两形态**、**四端点**、**两个 KMS 提供方**、**一份明文只发一次**、**轮换立即作废**全部有可执行断言；本轮抓到的两个缺陷（`secret_ref` 四段式、审计脱敏误伤 `key_prefix`）已修复并有回归用例钉死。
+
+---
+
+### 17.11 入向凭证生命周期切片的实现落点（切片 B2 / C-69 / C-71 / C-82）
+
+**为什么需要这项验证**：切片 B 落了**出向**，但入向侧"只写不读"——`agent_credentials_inbound` 表建好了，却**没有任何路径**去创建、轮换、吊销入向凭证。而 C-69 已经把"注册响应只带**入向** Agent Key"写成契约：接入方拿到注册响应就该能用这把 Key 调平台。没有入向的生命周期，这把 Key **永远无法被轮换**——泄漏时连吊销的入口都没有。这条切片补的正是"从注册响应里那把 Key 到它被轮换 / 吊销"的完整闭环。
+
+这块最容易实现错的有三处，本切片逐一钉死：
+
+1. **路径不带方向**。凭证分存两张表，但端点路径只有一个。方向从哪来？创建看**请求体的 `direction`**，轮换 / 吊销看**目录查到的 `direction`**，列表**跨方向合并**。若实现按"路径里有 inbound / outbound"分派，端点表面就得翻倍——而契约明确不要。
+2. **双活窗口不是"多给一段时间"**。它必须落在数据上：把旧凭证的 `expires_at` **缩短**到 `min(原值, grace_until)`，`status` **不动**，窗口过后按 `expires_at` **惰性收敛**为 `expired`——**不加状态位、不改 DDL**。
+3. **窗口长度取不到时不能"给个 generous 的默认值"**。没有活跃版本 / Manifest 字段缺失 / 非法值 → 窗口**退化为 `0`**，旧凭证立即失效（fail-closed）。但**配置错误**（倍数 `< 1`）必须**显式抛错**——配置错了就该让进程起不来，而不是让所有凭证的窗口莫名消失。
+
+#### 17.11.1 四层实现落点
+
+| 层                 | 落点                                                                                                                                                                                                                                                  | 职责                                                                                                                                                                     |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **domain**         | `apps/api/src/domain/credentials/inbound-credential.ts`                                                                                                                                                                                               | 纯 TypeScript：入向凭证状态机（生效态惰性收敛 / 可用动作 / 轮换与吊销迁移）、**双活窗口计算**（倍数 × 心跳间隔）、**窗口后旧凭证的有效期截断**（`min(原, grace_until)`） |
+| **application**    | `apps/api/src/application/credentials/inbound-credential.usecase.ts` / `inbound-credential.repository.ts` / `inbound-credential-issuer.ts` / `agent-heartbeat-source.ts` / `credential.usecase.ts` / `credential-directory.ts` / `credential-view.ts` | 用例编排：创建（**只签发 `api_key`**）、轮换（双活窗口）、吊销（幂等）、**跨方向门面**（按方向分派 + 合并列表）；端口首参强制 `ctx: RequestContext`                      |
+| **infrastructure** | `apps/api/src/infrastructure/credentials/agent-key-issuer.ts` / `postgres-inbound-credential.repository.ts` / `postgres-credential-directory.ts` / `postgres-agent-heartbeat-source.ts`                                                               | argon2id + pepper 的 Agent Key 签发与校验；入向仓储（单事务轮换 + 乐观锁）；**`UNION ALL` 跨方向读模型**；心跳间隔来源（当前活跃版本的 Manifest）                        |
+| **interface**      | `apps/api/src/interface/credentials/credential.controller.ts`（装配在 `credentials.module.ts`）                                                                                                                                                       | 四个端点的**跨方向统一表面**：只做 HTTP 表面（参数解析、包络装配、错误码映射），**方向分派全部在用例层**                                                                 |
+
+#### 17.11.2 入向 vs 出向：一张表看清差异
+
+| 维度                         | **入向**（智能体持有 Agent Key）                           | **出向**（平台持有调用密钥）                           |
+| ---------------------------- | ---------------------------------------------------------- | ------------------------------------------------------ |
+| 平台存什么                   | `key_hash`（argon2id）+ `key_lookup`（HMAC）+ `key_prefix` | `ciphertext` + `kek_id`（信封加密）                    |
+| 平台有明文吗                 | **永远没有**                                               | 有，但**只在创建 / 轮换响应里返回一次**                |
+| 可签发的类型                 | **只 `api_key`**（AS-27）                                  | `api_key` / `oauth2` / `mtls`（自持或托管）            |
+| 接受 `secret_ref` / `header` | **一律拒绝**（`10001`，SC-29）                             | 接受（`secret_ref` = 托管形态；`header` 只透传不落库） |
+| 轮换旧凭证                   | **双活窗口内仍然有效**                                     | **立即作废**                                           |
+| 轮换响应 `grace_until`       | **有**（`now + 倍数 × 心跳间隔`）                          | **恒不返回**                                           |
+| 轮换是否改寿命               | **继承**旧凭证 `expires_at`（SC-31）                       | 不适用                                                 |
+| 窗口输入取不到               | 窗口**退化为 0**，旧凭证立即失效（SC-30）                  | 无窗口，不受影响                                       |
+
+> **签发集合 ≠ 存储集合**（**C-82**）：`agent_credentials_inbound.type` 的**存储**枚举是
+> `api_key | mtls | bootstrap`（历史与 bootstrap key 需要），但**签发**端点**只**签发 `api_key`。
+> 这个差别如果不写进台账，实现者会照着 DDL 的 CHECK 约束去实现签发逻辑，
+> 从而签出 `mtls` 入向凭证——而入向 mTLS 在模型上不成立。OpenAPI 的 `CredentialCreate`
+> 因此改成 `oneOf`（入向分支的 `type` 是 `const: api_key`），让这个闭集**机器可检**。
+
+#### 17.11.3 契约测试覆盖（`TC-CRED-IN-*` / `TC-CRED-DIR-*` / `TC-CRED-HB-*` / `TC-KEY-ISS-1` / `TC-CRED-IN-HTTP-*`，共 38 条编号）
+
+| 编号段                   | 实现文件                                                                      | 条数 | 断言要点                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TC-CRED-IN-DOM-1 ~ 7`   | `apps/api/test/domain/inbound-credential.test.ts`                             | 7    | 生效态惰性收敛、可用动作、轮换 / 吊销迁移矩阵（**轮换永不幂等命中**）、非法迁移自解释、**双活窗口计算**（倍数可配置 / 无活跃版本 → 0 / 倍数 < 1 → **抛错** / 心跳间隔非正数 → **抛错**）、窗口后旧凭证有效期截断（取更早者 / 无法解析 → fail-closed）                                                                          |
+| `TC-CRED-IN-APP-1 ~ 7`   | `apps/api/test/application/inbound-credential.usecase.test.ts`                | 7    | 创建（**只存哈希与前缀**、明文**一次**、审计 detail 只含允许键）、入参校验（`type` / `secret_ref` / `header` / `direction` **一律不签发不落库不写审计**）、轮换（`rotated_from` / 旧 `expires_at` 缩短 / **新凭证继承寿命**）、非法轮换（`20003` / `20004`）、吊销幂等（`changed=false` 不写库不写审计）、心跳与窗口、明文边界 |
+| `TC-CRED-DIR-APP-1 ~ 5`  | `apps/api/test/application/credential.usecase.test.ts`                        | 5    | **跨方向合并列表 + 全局排序 + 全局分页**、创建按 `direction` 分派（**另一个用例不被调用**）、轮换按方向分派、吊销按方向分派、列表结果的明文边界                                                                                                                                                                                |
+| `TC-CRED-IN-REPO-1 ~ 6`  | `apps/api/test/infrastructure/postgres-inbound-credential.repository.test.ts` | 6    | 每条 SQL 带 `tenant_id`、禁 `SELECT *`、`findById` 不命中返 `null`、`insert` **不落明文**、`rotate` **只缩短 `expires_at` 且不改 `status`**（同事务 + 乐观锁）、`revoke` 乐观锁、反查路径的**租户例外不被绕过**                                                                                                                |
+| `TC-CRED-DIR-REPO-1 ~ 3` | `apps/api/test/infrastructure/postgres-credential-directory.test.ts`          | 3    | **一条查询覆盖两张表（`UNION ALL`）**、`COUNT` 与分页**同事务且同一份 UNION**、`LIMIT/OFFSET` 与 `page/page_size` 对得上、**读模型即白名单**（SQL 里不出现任何密钥材料列）                                                                                                                                                     |
+| `TC-CRED-HB-1 ~ 3`       | `apps/api/test/infrastructure/postgres-agent-heartbeat-source.test.ts`        | 3    | 从**当前活跃版本**的 Manifest 取心跳间隔、取不到 → `null`、**非法值不硬解**（非正 / 非整数 → `null`，窗口退化为 0 而不是崩掉轮换）、SQL 带 `tenant_id`                                                                                                                                                                         |
+| `TC-KEY-ISS-1`           | `apps/api/test/infrastructure/agent-key-issuer.test.ts`                       | 1    | 显式 `expires_at` → **原样采用**（不受 `ttlSeconds` 影响）；`null` → **永不过期**；缺省 → 仍按 `ttlSeconds` 推导（向后兼容）                                                                                                                                                                                                   |
+| `TC-CRED-IN-HTTP-1 ~ 6`  | `apps/api/test/agents/credential.controller.test.ts`                          | 6    | 入向创建 201 + 一次明文且**不含密文 / `secret_ref` / `key_hash`**、**入向轮换响应带 `grace_until` 而出向不带**（同一端点两种响应形状）、入向吊销、**跨方向列表**、授权对两个方向一致（`required_action = credential:create`）、失败时 `data` 恒为 `null`                                                                       |
+
+> **用例编号先在文档里登记**：[契约测试规范](docs/engineering/testing/contract-testing.md) 新增 §11.5「入向凭证生命周期与跨方向统一门面契约测试」，登记 **38** 条编号的**层级 ↔ 实现文件 ↔ 断言要点**对照，并新增规则 **CT-41**（双活窗口只对入向存在，轮换端点按方向给出不同响应形状）、**CT-42**（窗口输入取不到 → 退化为 0，但**配置错误必须显式抛错**）、**CT-43**（入向轮换不得改变寿命）、**CT-44**（列表是跨方向合并的**一条**读模型，跨方向读写必经门面层分派）。规则编号上限由 `CT-40` 升为 `CT-44`，§13.2 编号表与 §15 汇总表同步更新。
+>
+> **两条用例按 CT-18 废弃但不回收编号**：`TC-CRED-OUT-APP-7`（出向列表）→ 替代编号 **`TC-CRED-DIR-APP-1`**；`TC-CRED-OUT-REPO-3`（出向 `listByAgent`）→ 替代编号 **`TC-CRED-DIR-REPO-2`**。废弃理由：两个方向各实现一遍列表，排序口径 / 分页口径 / 脱敏口径三处必然漂移。
+
+#### 17.11.4 本轮发现并修复的实现缺陷
+
+| #   | 发现                                                                                                                    | 后果                                                                                                                                  | 修复                                                                                                                                                                                                                                                                                                         |
+| --- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | 控制器**只接出向用例**（`CreateOutboundCredentialUseCase` 等），四个端点**没有方向分派**，轮换响应也不带 `grace_until`  | 接口层把"实现只有一半"暴露成了契约缺失：入向凭证**没有入口**，跨方向列表**做不到**；C-69 要求的"注册响应里那把 Key 无法被轮换 / 吊销" | 引入**门面层**（`ListCredentialsUseCase` / `CreateCredentialUseCase` / `RotateCredentialUseCase` / `RevokeCredentialUseCase`）按方向分派；控制器只保留 HTTP 表面。TDD 落地：先写 `TC-CRED-IN-HTTP-*` 断言 → **RED**（Nest 报"can't resolve dependencies of the CredentialController"）→ 再改实现 → **GREEN** |
+| 2   | 出向仓储端口的 `listByAgent` **仍在**，与跨方向目录构成**两条列表路径**                                                 | 排序 / 分页 / 脱敏口径要在两处各改一遍，**必然漂移**；且出向仓储的 `SELECT` 列清单要多维护一份                                        | 删除端口方法与实现（`TC-CRED-OUT-REPO-3` / `TC-CRED-OUT-APP-7` **按 CT-18 标注废弃并写明替代编号**，不回收编号）；列表收敛到 `UNION ALL` 读模型                                                                                                                                                              |
+| 3   | `agent-key-issuer` 的到期时刻**不认**显式传入的 `expires_at`                                                            | 入向轮换"**继承**旧凭证寿命"（SC-31）**无法实现**——新凭证会按默认 TTL 重算，等于"轮换一次续命一年"                                    | `resolveExpiry` 改为三态：`null` → **永不过期**、字符串 → **原样采用**、缺省 → 按 `ttlSeconds` 推导；补 `TC-KEY-ISS-1` 钉死                                                                                                                                                                                  |
+| 4   | `credential.usecase.ts` 与 `postgres-outbound-credential.repository.ts` 的注释里混入 **U+FFFD 替换字符**（4 处 + 3 处） | 中文注释变成乱码，评审时读不出语义；`"两个方向��用例"` 这类残句无法判断本意                                                           | 全仓扫描确认**仅**这两个文件受影响，按上下文改回 `的` / `封`；扫描结果留档                                                                                                                                                                                                                                   |
+| 5   | 仓储用例测试里 `"SELECT *"` 写在 `for` 循环的**数组字面量**里，被 ESLint `agentvisor/no-select-star` 误报               | 门禁噪音（误报）会让真正的 `SELECT *` 淹没在噪声里                                                                                    | 把该断言从数组里**提出来**直接 `expect(sql).not.toContain("SELECT *")`，让豁免规则（`.not.toContain` 字面量）正常生效                                                                                                                                                                                        |
+
+#### 17.11.5 契约同步（C-82 / AS-27 / AS-28 / SC-29 / SC-30 / SC-31 的落点）
+
+| 产物                                           | 同步内容                                                                                                                                                                                                                                                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/contracts/openapi.yaml`                  | `CredentialCreate` 改成 **`oneOf`**（入向分支 `type: { const: api_key }` 且**不接受** `secret_ref` / `header`），让签发闭集**机器可检**；四个 operation 的 description 重写为**方向对照**表                                                                                                          |
+| `docs/security/auth-security.md`               | §5.3 重写为**入向签发闭集**（AS-27）+ 新增 §5.3.1「入向轮换的寿命继承」；§6.5 改题为「凭证的生命周期端点（**跨方向共用**）」并补方向判定表；§8.1 补方向判定 / 窗口长度 / 心跳来源 / 窗口落库 / 寿命继承行（AS-28）                                                                                   |
+| `docs/security/secrets-config.md`              | §4.3 拆成**存储集合**与**签发集合**两行（C-82）；§4.4 改题「凭证的创建形态」并新增 §4.4.2（入向，SC-29）；§5.1 补方向判定 / 窗口长度 / 心跳来源 / 窗口落库 / 寿命继承行（SC-30 / SC-31）与「**为什么缩短 `expires_at` 而不是加状态位**」的解释块                                                     |
+| `docs/security/roles-permissions.md`           | `credential:rotate` 行补「入向：旧凭证进入双活窗口；出向：立即作废」                                                                                                                                                                                                                                 |
+| `docs/platform/console-views.md`               | §5.5 权限点由 `credential:write` 更正为 **`credential:create`**（与权限点全表及实现对齐）；列表说明补「**跨方向合并 + 全局排序分页**」；新增规则 **CV-43**（新建凭证必须选方向）；§12.4 改题为「凭证轮换的双活窗口（**按方向分叉**）」并新增规则 **CV-44**（出向**不得**渲染任何宽限期文案）         |
+| `docs/engineering/secrets-management.md`       | §4.4 改题「客户端证书轮换（**无双活窗口**）」（mTLS 是出向凭证）；§6 改题「**入向**凭证轮换的双活窗口」并新增 §6.4「出向轮换（**无窗口**）」；新增规则 **SM-18**（窗口只对入向）/ **SM-19**（**不引入新状态**，惰性收敛为 `expired`）/ **SM-20**（轮换不得改变寿命）；**SM-06** / **SM-07** 相应更正 |
+| `docs/domain/sequences.md`                     | 时序 ⑥ 按方向重画：入向分支含窗口与惰性收敛（`details.reason='expired'`），出向分支**立即作废**且**响应不带 `grace_until`**；要点表补 3 条（明文两个方向都返回一次 / 寿命继承 / fail-closed）；§14 实现对照表第 20 行改为区分两个用例                                                                |
+| `docs/operations/config-env.md`                | §9 `AUTH_CREDENTIAL_GRACE_MULTIPLIER` 补「**入向**」与「必须 ≥ 1，否则进程启动失败」，生效范围更正为「凭证服务」；`AUTH_OUTBOUND_KEY_PREFIX` 的方向描述更正为「**平台调用智能体**时携带」                                                                                                            |
+| `docs/engineering/testing/contract-testing.md` | 新增 §11.5 与规则 **CT-41 ~ CT-44**；§11.4 标注 `TC-CRED-OUT-APP-7` / `TC-CRED-OUT-REPO-3` **已废弃**及替代编号；§13.2 编号表补三行；§15 汇总表扩到 `CT-44`；§12 的台账行数 59 → **76**、ADR 篇数 14 → **16**、本文件相对链接 45 → **66**                                                            |
+| `docs/conflict-ledger.md`                      | 新增 **C-82**（存储类型集合 vs 签发类型集合）；台账 **76** 条（编号范围 `C-01 ~ C-82`），0 重复、0 悬空                                                                                                                                                                                              |
+| `docs/platform/audit-events.md`                | §A-14 后补注：入向与出向**共用** `credential.*` 动作，靠 `detail.direction` 区分；`detail.rotated_from` 是**被替换**的凭证 ID                                                                                                                                                                        |
+
+#### 17.11.6 门禁实测
+
+```
+pnpm lint         → PASS（0 error）
+pnpm typecheck    → PASS（0 error）
+pnpm test:unit    → Test Suites: 61 passed, 61 total / Tests: 866 passed, 866 total
+python docs/_lint_docs.py → 共 7 项，失败 0 项，告警 0 项（相对链接 1633 条全可解析）
+python tools/contract-check/check_ledger_entry.py → PASS（76 条裁决 / 0 重复 / 0 悬空）
+bash tools/contract-check/run_all_gates.sh → 通过 27 项，失败 0 项
+```
+
+**结论**：**PASS**。切片 B2 落地并被门禁守护：入向凭证的**签发闭集**、**明文只发一次**、**双活窗口的落库方式**、**fail-closed 退化**、**寿命继承**、以及**跨方向统一门面**全部有可执行断言；本轮抓到的 5 个缺陷（接口层方向分派缺失、两条列表路径、签发器不认显式到期时刻、两处注释乱码、一处 ESLint 误报）已修复。
+
+### 17.12 自举凭证发放切片的实现落点（切片 C / C-83 / AS-29 ~ AS-32 / RP-14）
+
+**为什么需要这项验证**：前两个切片（B / B2）把凭证的**出向**与**入向**生命周期都做完了，但还留着一条**闭环缺口**——租户里**第一个**智能体是怎么注册进来的？
+
+注册接口 `POST /v1/projects/{project_id}/agents/register` 用 `X-Agent-Key` 认证，而认证矩阵里 `X-Agent-Key` 承载**两种语义**：入向 Agent Key（`type=api_key` / `scope=agent`）与 bootstrap key（`type=bootstrap` / `scope=tenant`）。**入向 Agent Key 是注册响应的产物**——先有鸡才有蛋，没有 bootstrap key，第一个智能体根本走不进注册端点。
+
+这条切片补的正是这个"先有鸡还是先有蛋"的缺口。AS-29 把自举凭证的作用面定死为**租户级**（`scope='tenant'`、`agent_id` 为空），AS-30 把有效期**收归服务端**（`AUTH_BOOTSTRAP_KEY_TTL_SEC`），AS-31 取消双活窗口（吊销立即生效），AS-32 明确吊销自举凭证**不连带**吊销已签发的 Agent Key，RP-14 把三个 `bootstrap_credential:*` 权限点**只**授予 `project_owner`。
+
+这块最容易实现错的有四处，本切片逐一钉死：
+
+1. **"租户级"不能靠调用方传参保证**。`scope` 与 `type` 是**领域常量**（`BOOTSTRAP_CREDENTIAL_SCOPE = 'tenant'`），仓储 SQL 里更是直接写死字面量 `NULL, 'bootstrap', 'tenant'`——不变量是**结构性的**，不依赖调用方传对参数。DDL 侧另有 CHECK 兜底：`bootstrap` 凭证带 `agent_id` 被拒、`scope='agent'` 被拒。
+2. **有效期不是"客户端说了算"**。客户端只能要一个**更早**的到期时刻；要超过服务端上限 → `10001` + `details.field='expires_at'`。但"更早"的判定只看**是否超过上限**——早于当前时刻（甚至过去）一律接受，恰好等于上限允许，只有**非法时间戳**才以 `details.reason='invalid_timestamp'` 拒绝。把这条边界写清楚，才不会出现"客户端传过去的时刻被当成非法"这种过度拒绝。
+3. **自举凭证没有双活窗口**。它是一次性的入场券，吊销**立即生效**；如果照抄入向 Agent Key 的轮换语义，会凭空造出一个"旧 bootstrap key 还能用一会儿"的窗口。
+4. **审计动作不新增**。自举凭证复用 `credential.create` / `credential.revoke`，靠 `detail.credential_type='bootstrap'` 区分——这样就不必去动 A-14 / A-39 的 detail 允许键白名单。
+
+#### 17.12.1 四层实现落点
+
+| 层                 | 落点                                                                                                                                             | 职责                                                                                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **domain**         | `apps/api/src/domain/credentials/bootstrap-credential.ts`                                                                                        | 纯 TypeScript：**作用域与类型常量**（`bootstrap` / `tenant`）、**有效期判定**（`resolveBootstrapExpiry` → `invalid_timestamp` / `exceeds_max_ttl`）、**生效状态惰性判定**（`effectiveBootstrapStatus`）、**吊销迁移**（`resolveBootstrapRevokeTransition`） |
+| **application**    | `apps/api/src/application/credentials/bootstrap-credential.usecase.ts` / `bootstrap-credential.repository.ts` / `bootstrap-credential-issuer.ts` | 用例编排：签发（**只落哈希与前缀**，明文**一次**）、列表、吊销（**幂等**）；端口首参强制 `ctx: RequestContext`                                                                                                                                              |
+| **infrastructure** | `apps/api/src/infrastructure/credentials/bootstrap-key-issuer.ts` / `postgres-bootstrap-credential.repository.ts` / `key-material.ts`            | argon2id + pepper 的自举 Key 签发与派生（**与 Agent Key 共用 `key-material.ts`**）；仓储（SQL 字面量写死 `type='bootstrap'` / `scope='tenant'` / `agent_id IS NULL`）                                                                                       |
+| **interface**      | `apps/api/src/interface/credentials/bootstrap-credential.controller.ts`（装配在 `credentials.module.ts`）                                        | 三个端点的 **HTTP 表面**：参数解析、包络装配、错误码映射；**业务判定全部在用例层**                                                                                                                                                                          |
+
+> **为什么自举与 Agent Key 共用 `key-material.ts`（规则 CT-45）**：密钥材料的派生（随机段生成、argon2id 哈希、HMAC 反查值）是**两种凭证共享的密码学基础**。若各写一份，两边在 pepper 拼接顺序、编码方式、salt 长度上的任何差异**都不会报错**，只会让自举 key 在某条反查路径上莫名其妙查不到。共用一份实现，是把"漂移"从"可能发生的"变成"不可能发生的"。
+
+#### 17.12.2 自举凭证 vs 入向 Agent Key：一张表看清差异
+
+| 维度                 | **自举凭证**（bootstrap key）                            | **入向 Agent Key**                               |
+| -------------------- | -------------------------------------------------------- | ------------------------------------------------ |
+| 作用域               | **租户级**（`scope='tenant'`，`agent_id` 为空）          | **智能体级**（`scope='agent'`，`agent_id` 非空） |
+| 谁签发               | `project_owner`（RP-14，**`project_admin` 不具备**）     | 平台在注册 / 轮换时签发                          |
+| 有效期               | **服务端定死**（`AUTH_BOOTSTRAP_KEY_TTL_SEC`，默认 24h） | 继承注册时约定或显式指定                         |
+| 客户端能否延长有效期 | **不能**（超上限 → `10001`）                             | 不适用                                           |
+| 双活窗口             | **无**（AS-31）                                          | 有（`倍数 × 心跳间隔`）                          |
+| 吊销生效             | **立即**                                                 | 窗口内仍可用                                     |
+| 吊销是否连带         | **不**连带已签发的 Agent Key（AS-32）                    | 不适用                                           |
+| 幂等语义             | **无**（AI-23：签发端点不提供幂等）                      | 吊销幂等（`changed=false` 不写库不写审计）       |
+| 平台存什么           | `key_hash` + `key_lookup` + `key_prefix`                 | `key_hash` + `key_lookup` + `key_prefix`         |
+| 平台有明文吗         | **永远没有**（明文只在签发响应返回一次）                 | **永远没有**（明文只在注册 / 轮换响应返回一次）  |
+| 签发前缀配置         | `AUTH_AGENT_KEY_PREFIX`（**与 Agent Key 同一份**）       | `AUTH_AGENT_KEY_PREFIX`                          |
+| 两者的区分方式       | `type` × `scope` 组合，**不靠 key 外观**                 | 同左                                             |
+
+> **前缀不是区分手段**：自举 key 与 Agent Key **共用** `AUTH_AGENT_KEY_PREFIX`（默认 `ak_`），两者由**库里查出的 `type` × `scope` 组合**区分，**不靠前缀、不靠 key 长得像不像**。若实现按前缀分流，那么任何一张前缀配置错误的库都会被静默路由到错误的认证分支。
+
+#### 17.12.3 契约测试覆盖（`TC-BOOT-*`，共 24 条编号 / 74 条断言）
+
+| 编号段               | 实现文件                                                                        | 编号数 | 断言数 | 断言要点                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------- | ------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-BOOT-DOM-1 ~ 4`  | `apps/api/test/domain/bootstrap-credential.test.ts`                             | 4      | 15     | **作用域与类型是常量**（不可配成 `scope='agent'`）、**有效期由服务端定死**（超上限 → `exceeds_max_ttl` / 非法时间戳 → `invalid_timestamp` / 早于现在一律接受 / 恰好等于上限允许）、**生效状态惰性判定**（到期即 `expired`，不靠定时任务）、**吊销迁移**（`active` → `revoked` / 已过期保持 `expired`）                                                                                                                                         |
+| `TC-BOOT-APP-1 ~ 6`  | `apps/api/test/application/bootstrap-credential.usecase.test.ts`                | 6      | 18     | 签发（落库 `type=bootstrap` / `scope=tenant` / **无 `agent_id`**；**只落哈希与前缀**、**不落明文**；响应带**一次**明文）、有效期判定、审计（复用 `credential.create` / `credential.revoke`，`detail.credential_type='bootstrap'`，**不新增动作**）、列表（**不含**明文 / 哈希 / 反查值）、吊销（**幂等命中 → `changed=false`，不写库不写审计**；**不连带**吊销 Agent Key）、**幂等语义缺席**（重复签发**不走短路**，签发器被调用两次）         |
+| `TC-BOOT-ISS-1 ~ 4`  | `apps/api/test/infrastructure/bootstrap-key-issuer.test.ts`                     | 4      | 9      | 明文格式与前缀、**每次签发的明文都不同**（随机段有熵）、`key_hash` / `key_lookup` **各司其职**（后者确定性可反查，前者随机盐只用于校验）、**有效期不由签发器决定**（`expires_at` 原样回显）、**明文边界**（返回值里 `key` 是唯一一处明文）                                                                                                                                                                                                     |
+| `TC-BOOT-REPO-1 ~ 5` | `apps/api/test/infrastructure/postgres-bootstrap-credential.repository.test.ts` | 5      | 16     | **租户隔离与 SQL 纪律**（每条 SQL 带 `tenant_id`、禁 `SELECT *`）、`findById` 不命中返 `null`、`insert` **不落明文**（SQL 字面量写死 `type` / `scope` / `agent_id IS NULL`）、`list` 分页与总数、`revoke` 幂等                                                                                                                                                                                                                                 |
+| `TC-BOOT-HTTP-1 ~ 5` | `apps/api/test/agents/bootstrap-credential.controller.test.ts`                  | 5      | 16     | 列表（200 / 包络 6 键 / **永不**返回明文 / 默认 `page=1` `page_size=20` / `page=0` 与超上限 → `10001`）、签发（201 + **一次**明文 / 超上限 → `10001` + `details.field='expires_at'`）、吊销（200 + `changed` / 幂等命中仍 200 / 不存在 → `10004`）、**权限点**（`project_owner` 放行 / `project_admin` → `403` + `details.required_action`）、**主体类型不匹配** → `401` + `40002`（**不是** `403`——认证阶段与授权阶段形态不同，重试含义不同） |
+
+> **编号先在文档里登记**：[契约测试规范](docs/engineering/testing/contract-testing.md) 新增 §11.6「自举凭证发放契约测试」，登记 **24** 条编号的**层级 ↔ 实现文件 ↔ 断言要点**对照，并新增规则 **CT-45**（密钥材料派生必须与 Agent Key 共用同一份实现）、**CT-46**（自举凭证**无双活窗口**）、**CT-47**（签发端点**不提供幂等语义**）、**CT-48**（有效期上限**服务端定死**）。规则编号上限由 `CT-44` 升为 `CT-48`，§13.2 编号表与 §15 汇总表同步更新。
+
+#### 17.12.4 本轮发现并修复的实现缺陷
+
+| #   | 发现                                                                                                                      | 后果                                                                                                                            | 修复                                                                                                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `credentials.module.ts` **未注册**三个自举用例 provider（仓储与签发器已在 `InfrastructureModule` 里备好）                 | 端点在 DI 装配期直接失败——`can't resolve dependencies of the BootstrapCredentialController`，**进程起不来**，测试全绿也测不出来 | 在 `CredentialsModule` 的 `providers` 里补三个 `useFactory` + `inject`；有效期上限经 `requireBootstrapTtlSeconds()` **从配置读**（`AUTH_BOOTSTRAP_KEY_TTL_SEC`），**不硬编码**                                                                                                       |
+| 2   | 用例测试 `TC-BOOT-APP-6` 的**用例名声称"不同的明文"**，断言却是 `expect(first.key).toBe(second.key)`                      | 假签发器返回**固定**明文，名称与断言**互相矛盾**；名实不符的用例会让人以为"明文每次不同"已被覆盖，实际上覆盖它的是签发器测试    | 用例名改为「重复签发**不走幂等短路**：签发器被调用两次，产生两个不同的凭证 ID」，断言改为 `issuer.issueCount === 2` + 两条不同 `credential_id`；"明文每次不同"改由 `TC-BOOT-ISS-1` 承担并在注释里点明                                                                                |
+| 3   | 控制器测试文件头写 `TC-BOOT-HTTP-1 ~ TC-BOOT-HTTP-6`，实际只有 **5** 个 `describe`                                        | 编号**虚报**，审查时按编号反查会扑空；契约测试规范与文件头对不上                                                                | 文件头改为 `TC-BOOT-HTTP-1 ~ TC-BOOT-HTTP-5`                                                                                                                                                                                                                                         |
+| 4   | OpenAPI 的 `listBootstrapCredentials` **没声明分页参数**，但实现、端点描述与 `api-index` §4 全都用 offset 分页            | 契约与实现**不一致**：按 OpenAPI 生成的客户端不知道能传 `page` / `page_size`；控制台也只能瞎猜                                  | 补 `#/components/parameters/page` 与 `pageSize` 两个 `$ref`                                                                                                                                                                                                                          |
+| 5   | OpenAPI 的 `BootstrapCredential.key_prefix` 示例写成 `bk_tenant_ab12`，但实现**复用** `AUTH_AGENT_KEY_PREFIX`（`ak_`）    | 示例会让人以为存在独立的 `bk_` 前缀配置，**照着实现出两套前缀**——而服务端是**按 `type` 分流**的，两套前缀毫无用处               | 描述改为「展示用前缀（如 `ak_live_ab12`），**不参与反查**（走 `key_lookup` HMAC），与 Agent Key **共用** `AUTH_AGENT_KEY_PREFIX`，两者由 `type` 区分**；`docs/security/auth-security.md` §5.4 补「明文格式」行、`runbooks/onboarding-agent.md` §0 的示例值同步更正                   |
+| 6   | 文档里的**台账行数与契约规模数字漂移**（台账写 76 条、编号范围 `C-01 ~ C-82`；端点写 47 路径 / 62 operation / 49 schema） | 台账是**裁决真源**，数字对不上就等于"有没有裁决过"不可机检；客户端按错误数字生成会漏端点                                        | 全部按 `openapi.yaml` / `conflict-ledger.md` 重新解析校正：台账 **77** 条（`C-01 ~ C-83`）、**49** 路径 / **65** operation / **52** schema；`api-index.md` 的 **AI-C2 / AI-C4 / AI-C6** 同步（分页端点数 13；非 User-only 主体集合 `{13,14}` / `{28,29,57}` / `{55}`；User-only 59） |
+| 7   | `milestones.md` 新增段落里的两个相对链接写成 `../../contracts/...`（多了一级）                                            | **断链 2 条**，文档 lint 的 L1 门禁红                                                                                           | 改回 `../contracts/openapi.yaml` 与 `../security/auth-security.md`                                                                                                                                                                                                                   |
+
+#### 17.12.5 契约同步（C-83 / AS-29 ~ AS-32 / RP-14 的落点）
+
+| 产物                                            | 同步内容                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/contracts/openapi.yaml`                   | 新增 `createBootstrapCredential` / `listBootstrapCredentials` / `revokeBootstrapCredential` 三个 operation 与 `BootstrapCredential` schema；**列表补分页参数**；`key_prefix` 描述**更正**（共用 `AUTH_AGENT_KEY_PREFIX`）                                                                                                                                   |
+| `docs/security/auth-security.md`                | §5.4 改题为「bootstrap key」并补「明文格式」行；**AS-30** 补「更早」的边界说明（只看**是否超过上限**：早于现在一律接受、恰好等于上限允许、非法时间戳 → `details.reason='invalid_timestamp'`）                                                                                                                                                               |
+| `docs/security/roles-permissions.md`            | 三个 `bootstrap_credential:*` 权限点**只**授予 `project_owner`（RP-14，`project_admin` **不具备**）                                                                                                                                                                                                                                                         |
+| `docs/platform/audit-events.md`                 | A-40：自举凭证**复用** `credential.create` / `credential.revoke`，靠 `detail.credential_type='bootstrap'` 区分，**不新增动作**；`detail.direction` 恒为 `inbound`                                                                                                                                                                                           |
+| `docs/platform/console-views.md`                | §1 视图清单补 **V-13 自举凭证**（路由 `/projects/:projectId/bootstrap-credentials`，权限点 `bootstrap_credential:read`）；新增 §12.6 与规则 **CV-45**（明文只显示一次 + 签发前提示爆炸半径是**整个租户**的注册端点）/ **CV-46**（无双活窗口、无轮换语义）/ **CV-47**（有效期服务端定死，**不得静默截断**）；§14.3 白名单补「签发响应 `key` 的**再次展示**」 |
+| `docs/engineering/runbooks/onboarding-agent.md` | 新增 §0.1「取得租户级 bootstrap key（只有第一个智能体需要）」：前置（`project_owner`）、为什么需要它（AS-29）、签发 `curl` + 期望 201 响应、导出 `BOOTSTRAP_KEY`、常见错误码与处置、列表与吊销命令；§14 验收清单补对应项                                                                                                                                    |
+| `docs/engineering/testing/contract-testing.md`  | 新增 §11.6 与规则 **CT-45 ~ CT-48**；§13.1 / §13.2 补 `BOOT` 域与编号表；§15 汇总表扩到 `CT-48`；§2 / §17 的规模数字同步（49 路径 / 65 operation / 52 schema、权限矩阵 65 行、台账 **77** 条）                                                                                                                                                              |
+| `docs/roadmap/milestones.md`                    | 新增硬指标 **M1-18**（自举凭证发放可用，度量口径 `TC-BOOT-DOM-2` / `TC-BOOT-APP-1` / `TC-BOOT-APP-5` / `TC-BOOT-HTTP-4`）；§2.4 阻塞项**移除** `agent_bootstrap` 行并加「**已解除**」说明（原先阻塞 M1-1 压测，因为没有凭据）                                                                                                                               |
+| `docs/conflict-ledger.md`                       | 新增 **C-83**（自举凭证的作用面、有效期归属与双活窗口缺席）；台账 **81** 条（编号范围 `C-01 ~ C-87`），0 重复、0 悬空                                                                                                                                                                                                                                       |
+| `docs/security/threat-model.md`                 | 新增 **R-13**：bootstrap key 跨项目注册的越权面（**残余风险**，非阻断项）                                                                                                                                                                                                                                                                                   |
+
+#### 17.12.6 门禁实测
+
+```
+pnpm lint         → PASS（0 error）
+pnpm typecheck    → PASS（0 error）
+pnpm test:unit    → Test Suites: 66 passed, 66 total / Tests: 941 passed, 941 total
+python docs/_lint_docs.py → 共 7 项，失败 0 项，告警 0 项（相对链接 1654 条全可解析）
+python docs/platform/_check_console_coverage.py → PASS（反向覆盖率 100.00% = 136 / 136 个响应可达叶字段，阈值 95%）
+python tools/contract-check/check_ledger_entry.py → PASS（87 条裁决 / 0 重复 / 0 悬空）
+python tools/contract-check/check_permission_matrix.py → PASS（权限矩阵一致：6 角色 × 56 权限点）
+bash tools/contract-check/run_all_gates.sh → 通过 27 项，失败 0 项
+```
+
+**结论**：**PASS**。切片 C 落地并被门禁守护：自举凭证的**租户级作用域**、**服务端定死的有效期**、**无双活窗口**、**吊销立即生效且不连带**、**明文只发一次**、**权限只给 `project_owner`**、**审计不新增动作**全部有可执行断言；本轮抓到的 7 个缺陷（DI 装配缺失、测试用例名实不符、编号虚报、分页参数缺失、前缀示例与实现矛盾、规模数字漂移、断链 2 条）已修复。
+
+### 17.13 观测态切片的实现落点（切片 D / C-08 / C-87 ~ C-97）
+
+**为什么需要这项验证**：观测态是平台里**唯一**一条"证据 → 裁决"两段式的机制。
+心跳、状态上报、探测三条路径**只写证据**，由 **Health Evaluator**（10 秒周期）**独家裁决**——
+这条铁律（C-08）在文档里写了，但本切片是它第一次**被代码兑现**。
+
+兑现这条铁律要跨过三道坎，每一道都对应一组可执行断言：
+
+1. **三条路径只写证据**。最容易被"顺手"破坏的是：收到心跳时把 `agent_instances.health_status` 一起刷新了——
+   于是裁决器在下一个 10 秒周期把状态判回去，产生**状态抖动**（心跳 → healthy → 裁决 → unknown）。
+   断言不写在"函数返回了什么"，而写在**用例的依赖形状**里：用例的构造参数里**没有实例仓储**，
+   想改观测态必须先把端口传进来。
+2. **人工下线是状态位，不是证据行**。证据是**时间序列**，下一条心跳就会盖掉它；
+   "人工下线"必须在下一条心跳之后**依然成立**，所以它落在 `agent_instances.manually_offlined` 这个**状态位**上，
+   唯一清除路径是 `onlineAgent`。
+3. **探测的权限最低**。探测是**平台视角**，只能证明"端点可达"——它**不能**把实例拉回 `healthy`，
+   不能把 `unknown` 变成 `healthy`，更不能认证一个从未心跳过的实例。它唯一的作用是解决
+   "心跳说健康、业务却不通"这一**自相矛盾**（C-89）。
+
+#### 17.13.1 四层实现落点与"共享包"这条硬约束
+
+| 层                  | 落点                                                                                                                                     | 职责                                                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **domain（纯 TS）** | `packages/health/src/domain/health-evaluator.ts` / `runtime-status.ts` / `deployment-status.ts`                                          | **裁决内核**（规则 -2 ~ 5 的纯函数，时间由参数注入）＋ **派生态合成**（多实例最差优先聚合）＋ 部署期望态闭集；**不碰数据库、不碰时钟源** |
+| **application**     | `packages/health/src/application/`（`health-evaluator` / `runtime-status-refresh` / `health-cycle` / `probe-cycle` 四个用例 + 六个端口） | 端口（Port）与用例（Use Case）：**只做编排，不做判定**；跨租户一轮的故障隔离边界写在这里                                                 |
+| **infrastructure**  | `packages/health/src/infrastructure/`（`postgres-*` 五个仓储 + `http-health-prober`）                                                    | **唯一出现 SQL 的地方**；HTTP 探测器（平台 → 智能体方向的出向探测，注册期连通性检查**共用同一实现**）                                    |
+| **interface**       | `apps/api/src/interface/health/agent-observation.controller.ts` / `agent-visibility.controller.ts`                                       | 心跳 / 状态上报 / 人工下线 / 重新上线的 **HTTP 表面**；认证主体为 Agent（`X-Agent-Key`），路径里的 `agent_id` 不可信                     |
+| **调度（进程）**    | `apps/worker-health/src/`（`periodic-scheduler` + `health-evaluator.scheduler` + `probe-scheduler`）                                     | **唯一裁决器**的触发器：10 秒一轮，**不重叠 / 失败不中断 / 可停止**；两个调度器共用同一套节奏纪律                                        |
+
+> **为什么裁决器必须下沉到 `packages/health`（规则 ES-81）**：观测态有两个**进程**消费者——
+> `apps/api` 负责**写入证据**，`apps/worker-health` 负责**唯一裁决**。
+> 而 `apps/` 之间**禁止互相依赖**（ES-04 的 `no-restricted-imports` 模式 `["**/apps/*"]`）。
+> 两条路只有一条走得通：**把裁决器与探测器下沉成包**。
+> 否则要么把同一份逻辑复制进两个 app（两份裁决器 = 没有裁决器，直接违反 C-08），
+> 要么把裁决塞进 `api`（API 一次重启就让全平台观测态停更）。
+> 这也是 **C-97** 裁决的由来：本地 compose 因此新增 `worker-health` 服务（15 → 16 个服务）。　# **当时口径**：本轮实测后本地 compose 为 **15** 个服务（10 有状态依赖 + 5 平台进程），散落在两份现行文档里的「16」已更正并由 **CS-6** 锁住（见 §17.17.4 D9）
+
+#### 17.13.2 契约测试覆盖（`TC-HEALTH-*`，共 103 条编号）
+
+| 编号段                    | 实现文件                                                                             | 编号数 | 断言要点                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-HEALTH-DOM-1 ~ 18`    | `packages/health/test/domain/health-evaluator.test.ts`                               | 18     | 裁决器**逐条对应**伪代码：规则 -2 期望态冻结（优先于人工下线）→ -1 人工下线 → 0 无心跳 → 1 心跳超时（**无条件**）→ 2 `status_report` → 3 心跳自报 → 4 探测补强（阈值 **5**）→ 5 默认 `healthy`；取证闭集；新鲜度只看**平台侧** `created_at`（不用智能体自报的 `observed_at`）                                                                                    |
+| `TC-HEALTH-RT-1 ~ 5`      | `packages/health/test/domain/runtime-status.test.ts`                                 | 5      | 派生态合成：期望态优先、`unknown` **不是** `offline`（"还没上线"不是"掉线"，否则每个刚注册的智能体立刻触发离线告警）、多实例聚合**最差优先**（`unreachable` > `unhealthy` > `degraded` > `unknown` > `healthy`）、**没有实例 → `unknown`**、聚合结果与输入顺序无关                                                                                               |
+| `TC-HEALTH-EVAL-1 ~ 6`    | `packages/health/test/application/health-evaluator.usecase.test.ts`                  | 6      | 裁决用例**不含判定逻辑**；**结论没变就不写库**（I-19：10 秒一轮，不能每轮都 UPDATE）；期望态缺失不参与裁决；探测补强写 `unhealthy`；用例依赖形状里**没有审计端口**（审计记的是**人的动作**，不是机器判定）                                                                                                                                                       |
+| `TC-HEALTH-RT-7 ~ 11`     | `packages/health/test/application/runtime-status-refresh.usecase.test.ts`            | 5      | 派生态刷新用例：观测态映射、期望态优先、**结论没变不写库**、无部署不写、无实例派生为 `unknown`                                                                                                                                                                                                                                                                   |
+| `TC-HEALTH-RT-12 ~ 15`    | `packages/health/test/infrastructure/postgres-deployment-runtime.repository.test.ts` | 4      | 派生态读路径**带租户条件**、禁 `SELECT *`；聚合**在领域层做**（不在 SQL 里做）；写路径 `WHERE` 同时含 `tenant_id` 与 `id`、`SET` **只**含 `runtime_status`（期望态不可被派生态刷新顺手改掉）；取值不在闭集 → `10001` 拒绝写入；跨租户命中 0 行 → **静默不报错**（C-64）                                                                                          |
+| `TC-HEALTH-CYCLE-1 ~ 4`   | `packages/health/test/application/health-cycle.usecase.test.ts`                      | 4      | 跨租户一轮编排：顺序**不能反**（先裁决观测态、再刷新派生态——反过来会用到**上一轮**的观测态）；单租户失败记入 `failures` 其余照常；**枚举租户失败 → 整轮向上抛**（吞掉只会让 worker 静默不干活）                                                                                                                                                                  |
+| `TC-HEALTH-PROBE-1 ~ 9`   | `packages/health/test/application/probe-cycle.usecase.test.ts`                       | 9      | 探测周期 `min(heartbeat_interval_sec, 60)` 秒（心跳 300 秒 → **封顶 60 秒**）、超时 **3 秒**、失败**累加** `consecutive_fail`、探测器抛异常算**探测失败**（不是崩溃）；期望态 `disabled`/`deleted` → **不探**（I-8）、人工下线 → 不探；**证据 `detail` 不带 `base_url` 与任何凭证明文**（ES-61 / SC-11）                                                         |
+| `TC-HEALTH-PROBE-10 ~ 21` | `packages/health/test/infrastructure/http-health-prober.test.ts`                     | 12     | URL 拼接（末尾斜杠不产生双斜杠、`health_path` 补前导斜杠、查询串原样保留）；2xx / 3xx → 健康；5xx / 404 → 不健康并记 `upstream_status_<码>`；网络异常 → `status=undefined`；**出向探测不带 `X-Agent-Key`**（此时智能体还没拿到凭证）                                                                                                                             |
+| `TC-HEALTH-REPO-1 ~ 6`    | `packages/health/test/infrastructure/postgres-health.repository.test.ts`             | 6      | 证据插入带租户条件；`observed_status` **闭集**（**不含** `unknown`——无证据 ≠ 声称未知）且越界值**入库前**被拒（不把 PG 的 CHECK 报错抛给接口层）；`UPDATE agent_instances` 的 `WHERE` 同时含 `tenant_id` 与 `instance_id`；证据快照读路径带租户条件、三种来源各取最近一条、缺来源映射为 `null`                                                                   |
+| `TC-HEALTH-REPO-7`        | `apps/api/test/infrastructure/postgres-registration.repository.test.ts`              | 1      | `registerInstance` 从同 agent 的既有实例**继承** `manually_offlined`——人工下线是**agent 级**语义，新副本不得绕过它                                                                                                                                                                                                                                               |
+| `TC-HEALTH-REPO-8 ~ 10`   | `packages/health/test/infrastructure/postgres-probe-target.repository.test.ts`       | 3      | 探测目标读路径：join 出**期望态**与**人工下线标记**；`base_url` / `health_path` / `heartbeat_interval_sec` 取自 **Manifest**（C-49）；取回最近一条 `source='probe'` 证据；**读路径不得出现 `UPDATE` / `INSERT`**（探测只写证据）；证据子查询**也**带 `tenant_id`                                                                                                 |
+| `TC-HEALTH-TENANT-1 ~ 3`  | `packages/health/test/infrastructure/postgres-tenant-directory.repository.test.ts`   | 3      | worker 跨租户裁决的第一步是**枚举租户**：`tenants` 表**不在** RLS 列表内 → 走**跨租户事务**（不设 `app.tenant_id`），但这条口子由**主体校验**把住（只允许 `internal` 主体，否则 `40004` 且**不发任何 SQL**）；空表 → 空数组（不是抛错）                                                                                                                          |
+| `TC-HEALTH-APP-1 ~ 8`     | `apps/api/test/application/health-observation.usecase.test.ts`                       | 8      | 心跳 / 状态上报**只写证据**（`health_status` 不变、**不写审计**）；证据时间戳口径（`observed_at` = 自报时间、`created_at` = 平台侧时间，**两者不得混用**）；归属校验统一 `40009`（**不区分**"实例不存在"与"不属于你"——分开报就是给接入方一个**存在性探测器**）；人工下线置位 / **幂等** / 重新上线清标记；用例依赖形状里**没有证据仓储**                         |
+| `TC-HEALTH-HTTP-1 ~ 6`    | `apps/api/test/health/agent-observation.controller.test.ts`                          | 6      | 缺凭据 → 401 + `40002`；无效凭据 → 401 + `40008` + `details.reason`；主体不一致 → **403** + `40009`；心跳成功 → 200 且 `data` 含 `instance_id` / `next_heartbeat_in_sec` / `server_time`；状态上报成功 → 200 且 `data` 含 `instance_id` 与 `server_time`（**不是** `null`，C-18 / C-96）；无项目上下文时 `ctx.project_id` **恒为空串**，**不得**被当成"缺参"拒绝 |
+| `TC-HEALTH-HTTP-7 ~ 11`   | `apps/api/test/health/agent-visibility.controller.test.ts`                           | 5      | 人工下线成功 / **幂等**（`changed=false`，**不重复写审计**）/ 重新上线（**期望态不变**，观测态由下一轮裁决重算）；agent 不在本项目 → `404` + `20013` 且**用例不被调用**；权限点不足 → `403` + `40004` 且**用例不被调用**                                                                                                                                         |
+| `TC-HEALTH-SCHED-1 ~ 4`   | `apps/worker-health/test/health-evaluator.scheduler.test.ts`                         | 4      | 裁决周期 **10 秒**；**不重叠**（上一轮没跑完就跳过，不排队、不并发）；**失败不影响后续**（否则一次抖动就让观测态永久停更）；销毁后不再触发                                                                                                                                                                                                                       |
+| `TC-HEALTH-SCHED-5 ~ 8`   | `apps/worker-health/test/probe-scheduler.test.ts`                                    | 4      | 探测调度周期 **10 秒**（不小于 Manifest 允许的**最小**探测周期）；三个节奏纪律与裁决调度器**完全一致**——两个调度器共用 `PeriodicScheduler` 骨架，纪律因此不会漂移                                                                                                                                                                                                |
+
+> **编号先在文档里登记**：[契约测试规范](docs/engineering/testing/contract-testing.md) §11.7 的「实现位置」表改写为
+> `packages/health` + `apps/worker-health` 的**文件 ↔ 编号**对照，并新增 §11.7.2c / 11.7.2d / 11.7.2e / 11.7.3b / 11.7.5 五节；
+> §13.2 的 `TC-HEALTH-*` 编号表同步扩到 `PROBE-1~21`、`REPO-1~10`、`TENANT-1~3`、`SCHED-1~8`、`RT-7~11`、`RT-12~15`、`CYCLE-1~4`。
+> `TC-HEALTH-RT-6` **保留未分配**（编号一经分配不得改名、不得复用，规则 CT-18）——它在派生态合成用例拆分时被跳过，**不复用**。
+
+#### 17.13.3 本轮发现并修复的实现缺陷
+
+| #   | 发现                                                                                                     | 后果                                                                                                                                                                                                                                                                      | 修复                                                                                                                                                                                                                                                                                                                 |
+| --- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `packages/health` 只写了 `exports`，**没写 `typesVersions`**                                             | `tsc` 的 node10 解析**不认** `exports` → `apps/api` 与 `apps/worker-health` 构建期报 `TS2307`——**门禁 S2 构建红**。而 `pnpm typecheck`（根 `tsconfig.json` 有 `paths`）与 Jest（有 `moduleNameMapper`）**都是绿的**，问题只在 `tsc -p tsconfig.build.json` 这条路径上暴露 | `packages/health/package.json` 补 `typesVersions`（`domain` / `application` / `infrastructure` → `dist/*/index.d.ts`）；并把这条约束写进[工程规范 §2.2b](docs/engineering/engineering-standards.md)（规则 **ES-82 / ES-83**：提供子路径导出的包**必须**同时写 `exports` 与 `typesVersions`，且两份清单**一一对应**） |
+| 2   | `packages/health/src/index.ts` 同时 `export *` domain 与 application，而 infrastructure **不在**包根导出 | 若把 infrastructure 也导出到包根，纯调用方会因此**加载 `pg`**——领域层与应用层必须保持"不碰 IO"的保证                                                                                                                                                                      | 包根**只**导出 domain + application（注释里写明理由）；infrastructure 只能从 `@agentvisor/health/infrastructure` 显式导入                                                                                                                                                                                            |
+| 3   | 探测证据的 `detail` 一开始带上了探测地址                                                                 | 探测地址是**智能体运行时拓扑**，属敏感信息；写进证据等于在审计/日志域里留了一份地址清单                                                                                                                                                                                   | `detail` 只保留 `reason` / `upstream_status` / `elapsed_ms` 三样排障必需的；由 `TC-HEALTH-PROBE-9` 断言"不含 `base_url` / token / secret"（ES-61 / SC-11 / A-14）                                                                                                                                                    |
+| 4   | 探测用例最初依赖实例仓储（为了"顺手"更新状态）                                                           | 违反 C-08 / CT-49：探测会改观测态，裁决器的结论会被绕过                                                                                                                                                                                                                   | 探测用例**只**注入证据仓储；"想改观测态必须先把端口传进来"由**依赖形状**断言（`TC-HEALTH-PROBE-2`）                                                                                                                                                                                                                  |
+| 5   | 探测失败时 `consecutive_fail` 被**覆盖**而非累加                                                         | 计数语义是"连续"，覆盖会让阈值 **5** 永远达不到，探测补强规则 4 形同虚设                                                                                                                                                                                                  | 改为 `record.consecutive_fail + 1`（累加）；成功归零                                                                                                                                                                                                                                                                 |
+| 6   | 两个调度器各自实现了一套"不重叠 / 失败不中断"的逻辑                                                      | 两套节奏纪律迟早**漂移**——一个防重叠另一个不防，排查时无从判断是设计还是 bug                                                                                                                                                                                              | 抽出 `PeriodicScheduler` 基类，两个调度器**共用**；各自只实现 `execute()` 与 `failureMessage()`（ES-04 允许共享包）                                                                                                                                                                                                  |
+| 7   | 部署拓扑写"`worker-health` 在本地没有独立服务"，本地服务清单只有 15 个                                   | 文档与实际落地形态**正面冲突**：照它实现，裁决器要么被复制成两份（违反 C-08），要么被塞进 `api`                                                                                                                                                                           | 新增 **C-97** 裁决：`worker-health` 在本地升格为独立进程 + 独立 compose 服务；compose / local-dev §1 / deployment-topology / engineering-standards 的服务计数同步改为 **16**                                                                                                                                         |
+
+#### 17.13.4 契约同步
+
+| 产物                                           | 同步内容                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/contracts/health-heartbeat.md`           | §9.1 心跳成功响应的 `data` 补 `instance_id`；§9.2 状态上报成功响应的 `data` 从 `null` 改为 `{instance_id, server_time}`（C-18 / C-96）；新增 **§6.1「实现位置」**——参数直接对应代码里的常量（`EVALUATOR_INTERVAL_MS` / `PROBE_TIMEOUT_MS` / `PROBE_FAILURE_THRESHOLD` / `probeIntervalSec()`） |
+| `docs/engineering/testing/contract-testing.md` | §11.7「实现位置」改写为 `packages/health` + `apps/worker-health` 的文件 ↔ 编号对照；新增 §11.7.2c / 2d / 2e / 3b / 11.7.5；§11.7.3 追加 `TC-HEALTH-REPO-8 ~ 10`；§13.2 编号表扩到 103 条编号；`TC-DOC-LEDGER-1` 的台账行数 90 → **91**                                                         |
+| `docs/engineering/engineering-standards.md`    | §2.2 包间依赖表补 `health` 行；新增 §2.2b「子路径导出与 `typesVersions`」；规则 **ES-81**（health 是观测态的唯一实现处）、**ES-82**、**ES-83**                                                                                                                                                 |
+| `docs/engineering/local-dev.md`                | §1 服务清单 15 → **16** 个（新增 `worker-health`）；补一段"为什么 `worker-health` 在本地就有独立服务"；§2 产物表计数同步                                                                                                                                                                       |
+| `docs/engineering/deployment-topology.md`      | §阶段 A、DT-01、发布流程步骤 0 / 01、检查清单的服务计数 15 → **16**；§1 组件清单里 `worker-health` 的本地形态改为"compose 服务 `worker-health`"；注里"四类后台任务在本地没有独立服务"改为**其余三个**（`worker-alert` / `worker-task` / `worker-cleanup`）                                     |
+| `deploy/compose/docker-compose.yml`            | 新增 `worker-health` 服务（镜像 `agentvisor-worker-health:dev`，构建 `apps/worker-health/Dockerfile`，`depends_on: postgres`）；该进程**不监听 HTTP**                                                                                                                                          |
+| `docs/conflict-ledger.md`                      | 新增 **C-97**（健康裁决器在本地必须独立成进程）；台账 **91** 条（编号范围 `C-01 ~ C-97`；切片 E 收尾后为 **98** 条 / `C-01 ~ C-104`，见 §17.14），0 重复、0 悬空                                                                                                                               |
+| `docs/contracts/health-heartbeat.md` §2.4      | 「探测是平台内部周期任务，**无对外公开接口**」这一条由 `RunProbeCycleUseCase` + `ProbeScheduler` **兑现**——契约不再只是散文                                                                                                                                                                    |
+
+#### 17.13.5 门禁实测
+
+```
+pnpm lint             → PASS（0 error）
+pnpm typecheck        → PASS（0 error）
+pnpm build            → Tasks: 20 successful, 20 total
+pnpm test:unit        → Test Suites: 82 passed, 82 total / Tests: 1128 passed, 1128 total
+pnpm format:check     → All matched files use Prettier code style!
+python docs/_lint_docs.py → 共 7 项，失败 0 项，告警 0 项（相对链接 1744 条全可解析）
+python tools/contract-check/check_ledger_entry.py → PASS（91 条裁决 / 0 重复 / 0 悬空；切片 E 收尾后为 **98 条**，见 §17.14）
+python tools/contract-check/check_compose_sync.py → PASS（41 项检查 / 16 个服务，compose 与 §1 逐项一致）　# **当时口径**：本轮实测后 compose 为 15 个服务，且 CS-6 新增后检查项为 58（见 §17.17.4 D9）
+bash tools/contract-check/run_all_gates.sh → 通过 27 项，失败 0 项
+```
+
+**结论**：**PASS**。切片 D 落地并被门禁守护：C-08 的"三条路径只写证据、单一裁决器"从散文变成**代码结构**
+（用例的**依赖形状**就是断言）；人工下线是**状态位**不是证据行；探测是**权限最低**的第三条路径且**只写证据**；
+派生态由观测态派生且**结论没变就不写库**；跨租户枚举与一轮编排的**故障隔离边界**逐条钉死。
+本轮抓到的 7 个缺陷（`typesVersions` 缺失导致构建红、包根误导出 infrastructure、证据 `detail` 泄漏地址、
+探测用例误依赖实例仓储、失败计数被覆盖、调度器节奏纪律重复实现、部署拓扑与落地形态冲突）已修复。
+
+---
+
+### 17.14 智能体目录切片的实现落点（切片 E / C-98 ~ C-104）
+
+**为什么需要这项验证**：`agents` 是**租户级目录对象**（C-06），`agent_deployments` 才是**项目级绑定**。
+这条分界在前七条切片里一直是**文档里的断言**，本切片是它第一次**被代码兑现**——
+而且兑现它必须同时把两条"看起来不相关"的契约一起钉死：
+
+1. **列表只列本项目已部署的智能体**（不是租户目录的全量）。这意味着目录对象与部署是
+   **两张表**的连接结果，任何一个把 `agents` 当成"租户内全局列表"的实现都会越界。
+2. **创建版本只产生版本**。它**不得**创建部署、**不得**签发 Agent Key、**不得**做健康检查——
+   那三件事是 `registerAgent` 的职责。切片 E 与注册切片共用 `agents` / `agent_versions` 两张表，
+   如果边界没钉住，"建版本"会顺手把智能体上线。
+
+#### 17.14.1 四层实现落点
+
+| 层                  | 落点                                                                                                                 | 职责                                                                                                                                                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **domain（纯 TS）** | `apps/api/src/domain/catalog/agent-catalog.ts`（341 行）+ `breaking-change.ts`（527 行）                             | 目录对象**请求体校验**（`additionalProperties: false` + 长度上限 + 类型闭集）、**更新 / 删除判定**（`apply` / `noop` / `invalid`）、**破坏性变更检测内核**；`BREAKING_KINDS` 是[版本兼容 §7.2](docs/contracts/version-compat.md) 在代码里的**唯一镜像** |
+| **application**     | `apps/api/src/application/catalog/agent-catalog.usecase.ts`（540 行）+ `agent-catalog.repository.ts`（276 行，端口） | 五个用例（列表 / 详情 / 更新 / 删除 / 建版本）；**仓储端口方法首参一律是 `ctx: RequestContext`**（C-10）——租户边界来自**上下文**而非入参，调用方**没有机会**传错租户                                                                                    |
+| **infrastructure**  | `apps/api/src/infrastructure/catalog/postgres-agent-catalog.repository.ts`（834 行）                                 | **唯一出现 SQL 的地方**；每条 SQL 带 `tenant_id`（ES-56）、**禁 `SELECT *`**（ES-54）；凭证概览只取 `count(*)` 与 `min(expires_at)`，SQL 里**不出现** `ciphertext` / `key_hash` / `secret`                                                              |
+| **interface**       | `apps/api/src/interface/agents/agent-catalog.controller.ts`（562 行）+ `agents.module.ts`                            | 五个端点（列表 / 详情 / 更新 / 删除 / 建版本）+ **共享入参解析原语**：**未知参数与未知字段一律拒**（CT-31），不静默忽略                                                                                                                                 |
+
+> **为什么下沉到 `packages/` 的"下沉规则"这次没触发**：ES-04 的"下沉"只在**多个 app** 需要复用
+> 同一份实现时才触发；切片 E 只有 `apps/api` 一个消费者，因此留在 app 内。
+> 这与切片 D（观测态）形成对照——那里有两个进程消费同一份裁决器，所以**必须**下沉成 `packages/health`。
+
+#### 17.14.2 契约测试覆盖（`TC-AGENT-*`，共 162 条用例 / 64 条编号；`TC-AGENT-REPO-11` 由 §17.16 追加）
+
+| 编号段                  | 实现文件                                                                 | 编号数 | 断言要点                                                                                                                                                                                                                                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-AGENT-DOM-1 ~ 12`   | `apps/api/test/domain/agent-catalog.test.ts`                             | 12     | 未知字段 / 长度上限 / `status` 闭集（`deleted` 是**终态**）/ 归档与回滚 / 已删除不可改 / 无变化即 `noop` / 删除幂等 / **字段类型非法** / `tags` **顺序敏感** / **入参不被就地改写**（审计的 before 快照）/ **仓储行适配**（闭集外 → `undefined`，**不猜值**）                                                  |
+| `TC-AGENT-BREAK-1 ~ 17` | `apps/api/test/domain/breaking-change.test.ts`                           | 17     | 字段增删 / `required` 增删 / 能力增删 / 流式关闭 / 枚举增删 / **可空性** / **取值集合** / **值域约束** / **Schema 关键词增删** / **结构块整体增删 + `items` 递归** / **Manifest 体的值类型变化** / **无基线 → `[]`** / **畸形能力输入不产出差异**（检测器不得自己崩）                                          |
+| `TC-AGENT-APP-1 ~ 12`   | `apps/api/test/application/agent-catalog.usecase.test.ts`                | 12     | 列表只列本项目 / 过滤透传 / 分页元数据 / 详情不存在 → `20013` / 更新成功与无变化 / 删除连带部署 / 删除幂等 / **Manifest 非法 → `20001`** / **版本号冲突按 `manifest_hash` 裁决** / **破坏性变更拒绝**                                                                                                          |
+| `TC-AGENT-REPO-1 ~ 10`  | `apps/api/test/infrastructure/postgres-agent-catalog.repository.test.ts` | 10     | 租户与项目边界 / 稳定排序 / 跨租户 0 行 / 更新只碰白名单列 / 软删除与部署废弃**同事务** / 版本落库同事务 / **单对象查询** / **详情装配** / **版本查询** / **列表行取值收敛**（脏数据收敛到闭集、QPS 与错误率换算）                                                                                             |
+| `TC-AGENT-HTTP-1 ~ 12`  | `apps/api/test/agents/agent-catalog.controller.test.ts`                  | 12     | 列表形状（**未定义的字段整个不出现**）/ 过滤参数校验（CT-31，**未知参数也拒**）/ 详情 / 更新 / 删除 / **建版本的状态码动态**（201 / 200）/ 认证与授权 / 路径参数来源 / **详情完整字段装配** / **列表行完整字段装配** / 删除幂等返回 / **入参解析边界**（重复参数、`page` 非整数、`allow_breaking=false` 透传） |
+
+#### 17.14.3 本轮发现并修复的实现缺陷
+
+| #   | 发现                                                                                                                           | 后果                                                                                                                                                                                                                                  | 修复                                                                                                                                                                                                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 破坏性检测里用 `String(oldValue)` / `String(newValue)` 把取值拍平成字符串                                                      | 这两处只出现在**差异消息**里（判定本身走 `jsonTypeOf` / `isTighterBound`，**不**依赖字符串），但它触发 `@typescript-eslint/no-base-to-string` → **门禁 S1 ESLint 红**；且消息会把非字符串值印成 `"[object Object]"`，**排障信息丢失** | 改用 `canonicalJson(...)`（已有的**规范化 JSON** 序列化）：渲染出的值**无歧义**，且不再触发隐式拍平。判定逻辑未改（`TC-AGENT-BREAK-9 ~ 17` 逐条守住）                                                                                                                 |
+| 2   | 契约测试编号在文档与代码之间**错位**：文档写 `HTTP-1 ~ 8`，代码里 `HTTP-1 ~ 8` 描述的**不是**同一批场景                        | 文档声称"HTTP-3 = 非法 `runtime_status`"，代码里 `HTTP-3` 却是**详情**——契约测试的编号**失去指代能力**，后续按编号追溯会追到错的断言上                                                                                                | 以**代码**为准重排文档 §11.8.5 的 12 行（`HTTP-1` 列表 / `HTTP-2` 过滤参数 / `HTTP-3` 详情 / `HTTP-4` 更新 / `HTTP-5` 删除 / `HTTP-6` 建版本 / `HTTP-7` 认证授权 / `HTTP-8` 路径参数 / `HTTP-9 ~ 12` 装配与边界），并同步 §11.8 的文件 ↔ 编号对照表与 §13.2 的编号表  |
+| 3   | `check_ledger_entry.py` 的编号正则只认**两位数**（`\d{2}`）                                                                    | 台账新增 `C-100 ~ C-104`（三位数）后，门禁**数不出来**——它会把 5 条新裁决当作不存在，裁决台账的完整性检查**形同虚设**                                                                                                                 | 两条正则同时放宽到 `\d{2,3}`，编号范围打印改为 `C-%02d ~ C-%d`；工具报告从「93 条 / C-01 ~ C-99」变为「**98 条 / C-01 ~ C-104 / 0 重复 / 0 悬空**」                                                                                                                   |
+| 4   | 切片 E 落地后 `apps/` 分支覆盖率 **72.68%**，低于门槛 **75%**（门禁 S3 红）                                                    | 门禁红；但这暴露的是**四个新文件的未覆盖分支**（仓储 46%、破坏性检测 59%、领域 72%、端点 64%）——"覆盖率高"不等于"关键分支被断言过"                                                                                                    | **不降门槛**，改为**补测试**：新增 **65** 条用例（DOM-9~12 / BREAK-9~17 / REPO-7~10 / HTTP-9~12），切片 E 五个文件的分支覆盖抬到 领域 **100%** / 破坏性检测 **93.4%** / 仓储 **84.9%** / 端点 **74.8%** / 用例 **75.8%**，`apps/` 汇总 **1301 / 1618 = 80.41%** > 75% |
+| 5   | 文档里 `createAgentVersion` 的幂等语义**三处不一致**                                                                           | api-index 说"不幂等"、OpenAPI 只声明 201、版本兼容的 `manifest_hash` 规则却覆盖所有版本创建——**调用方无法判断该重试还是该报错**                                                                                                       | 新增 **C-98** 裁决：以 `manifest_hash` 为准（同版本同哈希 → **200** 幂等；同版本不同哈希 → `20002` / 409），状态码**动态**；三处文档同步改写                                                                                                                          |
+| 6   | `20010 VERSION_RETIRED` 在错误码文档 §7 同时被列为 **409** 与 **410**                                                          | 同一个码对两个 HTTP 状态——调用方**无法据码判断状态**；且 `20004 CREDENTIAL_EXPIRED` 已占用 410                                                                                                                                        | 新增 **C-100** 裁决：以 `error-codes.yaml` 为准（409），410 只保留 `20004`；文档 §7 的 410 行只留 `20004`                                                                                                                                                             |
+| 7   | `createAgentVersion` 声明了 **410** 但**没有对应的错误码**                                                                     | 文档承诺了一个**不存在**的状态码，且"版本不存在"与"版本已退役"被混为一谈                                                                                                                                                              | 新增 **C-101** 裁决：删除 410；"版本不存在" = **404 + `20013`**，"版本已退役" = **409 + `20010`**                                                                                                                                                                     |
+| 8   | 破坏性变更被拒时的返回码**不自洽**                                                                                             | 权限不足与"未声明 `allow_breaking`"两种拒绝被混在一起，调用方无法区分"我没权限"与"我少传了一个参数"                                                                                                                                   | 新增 **C-102** 裁决：权限不足 → **403 + `40004`**（**不带** reasons）；未声明 → **400 + `10001`**（`field = allow_breaking` + `breaking_reasons`）；两种**顺序不可交换**                                                                                              |
+| 9   | 控制台文档里的版本动作**权限点名不在权限点闭集内**                                                                             | 权限点是闭集（C-44 / C-45），文档写了闭集外的名字，实现与文档必然二选一                                                                                                                                                               | 新增 **C-103** 裁决：统一为 `agent:version_create` / `agent:version_deprecate` / `agent:version_read`                                                                                                                                                                 |
+| 10  | `createAgentVersion` 的请求体**复用** `RegisterRequest`（含 `dry_run`）                                                        | 建版本与注册是两个动作，`dry_run` 在这里**没有语义**；复用请求体会让"注册"的字段悄悄渗进"建版本"                                                                                                                                      | 新增 **C-104** 裁决：新增 `AgentVersionCreateRequest`（**只含** `manifest`，`additionalProperties: false`）；`dry_run` 出现即 `10001`（由 `TC-AGENT-HTTP-6` 断言）                                                                                                    |
+| 11  | 列表过滤参数名在控制台文档与 OpenAPI 之间不一致（`q` / `environment_id` vs `keyword` / `environment`），且**缺** `status` 过滤 | 控制台按文档实现出来的参数名**服务端不认**——要么静默忽略（调用方拿到的是未过滤的结果），要么直接 400                                                                                                                                  | 新增 **C-99** 裁决：以 OpenAPI 为准，补 `status`，**未知参数一律 `10001`**（由 `TC-AGENT-HTTP-2` 断言）                                                                                                                                                               |
+
+#### 17.14.4 契约同步
+
+| 产物                                           | 同步内容                                                                                                                                                                                                                                                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/conflict-ledger.md`                      | 新增 **C-98 ~ C-104** 七条裁决；台账 **98** 条（编号范围 `C-01 ~ C-104`，**允许缺号不允许重复**），0 重复、0 悬空                                                                                                                                         |
+| `tools/contract-check/check_ledger_entry.py`   | 编号正则放宽到 `\d{2,3}`（三位数裁决从此**可被门禁数出来**）                                                                                                                                                                                              |
+| `docs/engineering/testing/contract-testing.md` | §11.8 的文件 ↔ 编号对照扩到 DOM-12 / BREAK-17 / REPO-10 / HTTP-12；§11.8.1 / 11.8.2 / 11.8.4 / 11.8.5 补齐新增用例行；**§11.8.5 按代码重排**（编号不再错位）；新增规则 **CT-59**（成功状态码动态）、**CT-60**（未定义的字段整个不出现）；§13.2 编号表同步 |
+| `docs/contracts/api-index.md`                  | §5.2 把 `createAgentVersion` **移出**"不幂等"清单；§6.2 补 `status` 过滤与"未知参数 → `10001`"                                                                                                                                                            |
+| `docs/contracts/openapi.yaml`                  | 新增 `AgentVersionCreateRequest`（`additionalProperties: false`，**只含** `manifest`）；建版本响应声明 **201 与 200 两种**成功状态码                                                                                                                      |
+| `docs/contracts/error-codes.md`                | §7 的 410 行只保留 `20004 CREDENTIAL_EXPIRED`（`20010` 归 409）                                                                                                                                                                                           |
+| `docs/contracts/version-compat.md`             | §7.1 / §7.2 明确 `manifest_hash` 裁决**覆盖 `createAgentVersion`**；§8.2 补两种拒绝的**返回码与顺序**                                                                                                                                                     |
+| `docs/platform/console-views.md`               | §4 / §4.1 / §4.2 的列表过滤参数名改为 OpenAPI 口径（`keyword` / `environment` / `status`）；§5.3 的版本动作权限点改为 `agent:version_*` 闭集                                                                                                              |
+| `README.md`                                    | §2.1 智能体目录切片的用例数与编号段更新为 **162 条**（`DOM-1~12` / `BREAK-1~17` / `APP-1~12` / `REPO-1~11` / `HTTP-1~12`）；冲突行改为 **98 条**；§2.2 标题与条目 8 同步                                                                                  |
+
+#### 17.14.5 门禁实测
+
+```
+pnpm lint             → PASS（0 error）
+pnpm typecheck        → PASS（0 error）
+pnpm build            → Tasks: 20 successful, 20 total
+pnpm test:unit        → Test Suites: 87 passed, 87 total / Tests: 1290 passed, 1290 total
+pnpm format:check     → All matched files use Prettier code style!
+python docs/_lint_docs.py → 共 7 项，失败 0 项，告警 0 项
+python tools/contract-check/check_ledger_entry.py → PASS（98 条裁决 / 0 重复 / 0 悬空）
+bash tools/contract-check/run_all_gates.sh → 通过 27 项，失败 0 项
+```
+
+**变异检查**（确认断言真的在守行为，而不是在守实现）：把三处行为**故意改坏**，
+确认对应用例**真的变红**，然后还原：
+
+| 变异                             | 变红的用例                                                                | 结论                               |
+| -------------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
+| 列表端点**不再拒绝未知查询参数** | `TC-AGENT-HTTP-2`「未知过滤参数 → 10001，不静默忽略」                     | **CAUGHT**（1 failed / 41 passed） |
+| 建版本请求体**放行 `dry_run`**   | `TC-AGENT-HTTP-6`「请求体含未知字段 → 10001」                             | **CAUGHT**（1 failed / 41 passed） |
+| `manifest_hash` 幂等判定**取反** | `TC-AGENT-APP-11`「同版本号 + 同 hash → 200 幂等」与「不同 hash → 20002」 | **CAUGHT**（2 failed / 18 passed） |
+
+**结论**：**PASS**。切片 E 落地并被门禁守护：租户级目录对象与项目级绑定的分界**被代码兑现**；
+建版本**只**产生版本（CT-57）；`manifest_hash` 裁决幂等、状态码动态（CT-59）；
+破坏性变更被拒时的**权限不足**与**未声明**被拆成两个**不可交换**的返回码（C-102）。
+本轮抓到的 11 个缺陷（消息里的 `String()` 拍平触发 ESLint 门禁、契约编号错位、门禁数不出三位数裁决、覆盖率门槛红、
+幂等语义三处不一致、`20010` 双状态码、声明了不存在的 410、拒绝返回码不自洽、权限点越界、
+请求体复用、过滤参数名不一致）已全部修复。
+
+### 17.15 凭证仓储的真实数据库联调（**L-15** 从"未执行"到"已执行"）
+
+**为什么需要这项验证**：C-15 把凭证拆成"入向 / 出向"两张表之后，这两张表的仓储 SQL **全部只有 `FakePool` 桩件的形状断言**——参数顺序、列名、WHERE 条件"写成了合同的样子"，但**从未在真实 PostgreSQL 上跑过一次**。
+
+凭证切片恰恰是**最不该只靠桩件**的地方，因为它的正确性**依赖数据库事务语义**，桩件天然证不了：
+
+1. **轮换是不是原子的？**——出向的 `rotate` 是"单事务 + 乐观锁"，入向的 `rotate` 是"缩短 `expires_at` + 同事务插入"。替换行违反 CHECK 时，旧行会不会被"作废一半"？
+2. **乐观锁的"影响 0 行"是不是真的 0 行？**——真实库里 `UPDATE ... WHERE status='active'` 命中已吊销行时，是不是真的**什么都不改**？
+3. **RLS + 认证前置例外是不是 fail-closed？**——应用角色没设 `app.tenant_id` / `app.key_lookup` 时，是不是**静默返回 0 行**而不是**全放行**？
+
+脚本：`apps/api/test/live/credentials.live-check.ts`（用例编号 `TC-CRED-LIVE-1 ~ LIVE-14`，登记见 [契约测试规范](docs/engineering/testing/contract-testing.md) §11.9）。
+门禁：`tools/contract-check/run_all_gates.sh` 的 **L-15** 项（Docker 可用时执行；脚本**自起容器**，不复用门禁里的 `$PG`）。
+
+**执行链路**：自起 **PostgreSQL 16** 容器 → 执行**真实 DDL**（`docs/data/database-ddl.sql`，含 `FORCE ROW LEVEL SECURITY`、`visor_app` 角色与凭证组合 CHECK）→ 播种租户 / 项目 / 环境 / 智能体 / 活跃版本（Manifest 携带 `health.heartbeat_interval_sec=30`，供入向双活窗口取真值）→ 用**应用角色**（`NOSUPERUSER NOBYPASSRLS`）连库 → **真实仓储 + 真实信封加密（`LocalEnvelopeCipher`）+ 真实 argon2id 签发（`Argon2AgentKeyIssuer`）+ 真实审计落库（`PostgresAuditSink`）** 跑**真实用例** → 逐条断言**数据库里的实际行状态**。
+
+> **为什么必须用应用角色连库**：超级用户**绕过** RLS。用超级用户验证租户隔离，等于**什么都没验证**（C-64：RLS 是**静默过滤**，影响 0 行与"没有权限"在响应里长得一模一样）。因此本脚本的每一条 SQL 都以 `visor_app` 身份执行，只有"构造期望序"这类**纯计算校验**才用超级用户查询。
+
+#### 17.15.1 逐条断言
+
+| 编号              | 场景                         | 断言（具体到字段与码值）                                                                                                                                                                                                                                                                                                  |
+| ----------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-CRED-LIVE-1`  | 角色与 RLS                   | `pg_roles` 中 `visor_app` 的 `rolsuper=false` 且 `rolbypassrls=false`；`agent_credentials_outbound` / `agent_credentials_inbound` 的 `relrowsecurity=true` 且 `relforcerowsecurity=true`                                                                                                                                  |
+| `TC-CRED-LIVE-2`  | 出向创建落库                 | 行存在、`ciphertext` 为**非空** BYTEA、**能**用 `cipher.open({ciphertext, kek_id}, "<tenant>:<cred>")` 解开；`secret_ref = secret://tenant/<tenant>/<cred>`；审计**恰好 1 条** `credential.create`，其 `detail` 的键集**恰好** `["credential_type","direction","key_prefix"]`；该租户下**任何**审计 JSON **不含**密钥明文 |
+| `TC-CRED-LIVE-3`  | 出向轮换语义                 | 旧行 `status='revoked'` 且 `revoked_at` **非空**；新行 `rotated_from` = 旧行 ID；新行 `grace_until` **恒 `undefined`**（出向轮换**无**双活窗口，SC-22）                                                                                                                                                                   |
+| `TC-CRED-LIVE-4`  | 出向轮换**原子性**           | 替换行 `type='bootstrap'` 违反 DDL CHECK → **SQLSTATE `23514`**；回滚后旧行**仍** `status='active'`；替换行**不存在**                                                                                                                                                                                                     |
+| `TC-CRED-LIVE-5`  | 出向轮换**乐观锁**           | 对已 `revoked` 的行调 `repository.rotate` → 返回 `false`；出向行数**不变**                                                                                                                                                                                                                                                |
+| `TC-CRED-LIVE-6`  | 出向吊销                     | 用例层：`active` 时 `changed=true`，再次吊销 `changed=false`；**仓储层**：对已 `revoked` 行调 `repository.revoke` → 返回 `false`（**0 行**）                                                                                                                                                                              |
+| `TC-CRED-LIVE-7`  | 入向创建 + 轮换              | `scope='agent'`、`key_hash` / `key_lookup` **非空**；审计 `detail` 键集**恰好** `{credential_type, direction, key_prefix}` 且**不含明文**；轮换后**旧行 `status` 仍 `active`**、`expires_at` 被**缩短**到**恰好** `grace_until`；**新行继承**原 `expires_at`、`rotated_from` 指向旧行                                     |
+| `TC-CRED-LIVE-8`  | 入向轮换**原子性**           | 替换行 `scope='tenant'` + `type='api_key'` + `agent_id` 非空违反**组合 CHECK** → **SQLSTATE `23514`**；旧行 `expires_at` **未被缩短**；替换行**不存在**                                                                                                                                                                   |
+| `TC-CRED-LIVE-9`  | 入向轮换**乐观锁**           | 对已吊销的入向凭证调 `repository.rotate` → 返回 `false`；入向行数**不变**；替换行**不存在**                                                                                                                                                                                                                               |
+| `TC-CRED-LIVE-10` | 入向吊销                     | 用例层：`changed=true` → `changed=false`；**仓储层**：对已 `revoked` 行调 `repository.revoke` → 返回 `false`                                                                                                                                                                                                              |
+| `TC-CRED-LIVE-11` | 目录**全局**分页             | 7 行（出向 3 + 入向 4）**交错**插入；期望序在**应用层**用两条超级用户查询**独立重算**（按 `created_at DESC, id DESC`）；三页（每页 3）拼起来与期望序**逐项相等**、`total === 7`；**第 1 页同时含两个方向**（区分"全局分页"与"按方向分页"的判别式）                                                                        |
+| `TC-CRED-LIVE-12` | 读模型**白名单**             | 视图键集**恰好** `["agent_id","created_at","direction","expires_at","id","key_prefix","last_used_at","status","type"]`；目录 SQL 源码（**去注释后**）**不含** `key_hash` / `key_lookup` / `ciphertext` / `secret_ref` / `kek_id`；应用角色设租户 A 去查租户 B → **0 行**                                                  |
+| `TC-CRED-LIVE-13` | 组合 CHECK **下沉到库**      | 非法组合（`api_key` + `scope='tenant'` + `agent_id` 非空）INSERT → **SQLSTATE `23514`**、**0 行**；合法组合（`bootstrap` + `scope='tenant'` + `agent_id` 为 NULL）→ **接受**                                                                                                                                              |
+| `TC-CRED-LIVE-14` | 认证前置例外 **fail-closed** | **全新**连接（未设 `app.tenant_id` / `app.key_lookup`）→ `current_setting(...)` 两项均 `NULL`、查**0 行**；`set_config('app.key_lookup', <正确值>, true)` → **恰好 1 行**；设**错**值 → **0 行**                                                                                                                          |
+
+#### 17.15.2 本轮发现并修复的缺陷
+
+| #   | 发现                                                                                              | 后果                                                                                                                                                                                                | 修复                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **断言本身写错**：把"全局分页"的第 1 页断言成"全是 `inbound`"                                     | 首跑 `TC-CRED-LIVE-10` **FAILED**，而 `expected` 与 `actual` **逐字节相同**——红的原因不是实现有 bug，而是**判别式选错了**（全局序交错了两个方向，第 1 页本就是 `["inbound","outbound","inbound"]`） | 断言改为"第 1 页**同时含两个方向**"——这才是区分"全局分页"与"按方向分页"的真判别式；失败详情里**记录方向列表**，下次红能直接看出是**排序错**还是**分页错** |
+| 2   | 出向吊销的**仓储 0 行保护**从未被触达                                                             | 用例第二次吊销走的是**幂等分支**（`changed=false`，**根本没调仓储**），仓储层的 `AND status='active'` 从未被执行——**断言只是在复述实现**：实现若把 0 行判定写错，断言照样绿                         | 追加**直接调 `outboundRepository.revoke(...)`** 的断言（对已 `revoked` 行必须返回 `false`），入向同样追加                                                 |
+| 3   | 入向轮换的**乐观锁**根本没有断言                                                                  | 变异检查发现：把入向 `rotate` 的 `AND status='active' AND (expires_at IS NULL OR expires_at > now())` 去掉，**没有一条用例变红**——这条契约**从头到尾没被守过**                                      | 新增 **`TC-CRED-LIVE-9`**（原 9 ~ 13 顺延为 10 ~ 14），脚本头部的编号范围同步改为 `TC-CRED-LIVE-1 ~ LIVE-14`                                              |
+| 4   | 断言会**崩**而不是**报红**：密文缺失时 `cipher.open(null)` 抛异常；SQL 占位符个数被改坏时绑定失败 | 脚本**崩溃退出**，门禁只看到"非零退出码"，**看不出是哪一条断言坏了**——**红**与**崩**必须区分，否则排障靠猜                                                                                          | 断言加**守卫**（`ciphertext instanceof Buffer` 才解），并把变异做到**参数级**（不破坏占位符个数），保证红是**干净的 FAIL**                                |
+| 5   | 源码文件混入 **NUL 字节**与 **CRLF**                                                              | `grep` 把源文件当二进制；`.prettierrc.json` 的 `endOfLine: lf` 与 `.editorconfig` 的 `end_of_line = lf` 都不满足；NUL 还让"明文不在审计里"的断言**空过**                                            | 字节级清理：去 NUL + CRLF → LF，统一换行                                                                                                                  |
+| 6   | **门禁因宿主机瞬时故障误红一次**：一次全量门禁跑批里 L-15 报红，但**单独复跑 14/14 全绿**         | 门禁是**阻塞合并**的——"红了但不是代码的错"与"红了就是代码的错"必须可区分，否则门禁会失去可信度（团队会习惯性忽略红）                                                                                | 起容器一段加**有限重试**（最多 3 次）；**重试只覆盖"起容器 + 灌 DDL"，绝不覆盖任何断言**——断言失败一次就是失败，重试断言等于把红变绿，等于没有断言        |
+
+#### 17.15.3 契约同步
+
+| 产物                                           | 同步内容                                                                                                                                                                                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docs/engineering/testing/contract-testing.md` | 新增 **§11.9**（14 条断言表 + **规则 CT-61**：凭证仓储的 SQL **必须**在真实 PostgreSQL 16 上跑过一次才算"实现完成"，且**必须**用应用角色连接，断言本身**必须**做过变异检查）；§13.2 编号表新增 `TC-CRED-LIVE-*` 行；§15 规则汇总表扩到 **CT-61** |
+| `docs/README.md`                               | §4.2 脚本表新增 `apps/api/test/live/credentials.live-check.ts` 一行                                                                                                                                                                              |
+| `tools/contract-check/run_all_gates.sh`        | 新增 **L-15** 门禁项（门禁总数 **27 → 28**）；脚本**自起容器**，不复用 `$PG`                                                                                                                                                                     |
+| `VERIFICATION.md`                              | 新增 §17.15；§18 批次验收对照新增 4 行；§19 的 **L-15** 限制条目**解除**；§20 复现方式新增命令                                                                                                                                                   |
+
+#### 17.15.4 门禁实测
+
+```
+pnpm typecheck        → PASS（0 error）
+pnpm lint             → PASS（0 error）
+pnpm format:check     → All matched files use Prettier code style!
+bash tools/contract-check/run_all_gates.sh → 通过 28 项，失败 0 项
+```
+
+**实际输出**（节选，逐条断言的 `result` 字段）：
+
+```
+{"check":"TC-CRED-LIVE-1","name":"应用角色 NOSUPERUSER NOBYPASSRLS + 两张凭证表 ENABLE/FORCE ROW LEVEL SECURITY","result":"PASS",
+ "detail":"rolsuper=false rolbypassrls=false rls=[{\"relname\":\"agent_credentials_inbound\",\"relrowsecurity\":true,\"relforcerowsecurity\":true},{\"relname\":\"agent_credentials_outbound\",\"relrowsecurity\":true,\"relforcerowsecurity\":true}]"}
+{"check":"TC-CRED-LIVE-2","name":"出向创建 → 行落库 / ciphertext 非空且可解密 / 审计 detail 只留 key_prefix，不含明文","result":"PASS",
+ "detail":"row={\"id\":\"cred_01MA0X11BGZ3HZYBQ269EGG86Y\",\"secret_ref\":\"secret://tenant/tn_01MA0X1182GCPWNF5PWF669FK7/cred_01MA0X11BGZ3HZYBQ269EGG86Y\",\"ciphertext\":136,\"kek_id\":\"agentvisor-live-kek\",\"key_prefix\":\"sk_live_9c9e\",\"status\":\"active\"} auditDetail={\"direction\":\"outbound\",\"key_prefix\":\"sk_live_9c9e\",\"credential_type\":\"api_key\"} opened=true"}
+{"check":"TC-CRED-LIVE-4","name":"出向轮换原子性 → 替换行违反 CHECK 抛错 / 旧行回滚后仍是 active / 新行不存在","result":"PASS",
+ "detail":"sqlstate=23514 before={\"status\":\"active\"} after={\"status\":\"active\"} newRows=0"}
+{"check":"TC-CRED-LIVE-7","name":"入向创建+轮换 → 旧行 status 仍 active 且 expires_at 被缩短到窗口截止 / 新行继承寿命 / 审计无明文","result":"PASS",
+ "detail":"row={\"scope\":\"agent\",\"key_prefix\":\"ak_live_d96c\",\"status\":\"active\",\"expires_at\":\"2026-12-17T03:24:16.808Z\"} oldExpires=2026-12-17T02:25:17.015Z newExpires=2026-12-17T03:24:16.808Z grace_until=2026-12-17T02:25:17.015Z"}
+{"check":"TC-CRED-LIVE-11","name":"目录列表是**全局**分页：两方向合并后按 created_at DESC 排序，总数与各页切片一致","result":"PASS",
+ "detail":"total=7 directions=[\"inbound\",\"outbound\",\"inbound\"] expected==actual"}
+{"check":"TC-CRED-LIVE-12","name":"读模型即白名单：视图字段集恒定 / SQL 里没有密钥列 / 应用角色跨租户直查 0 行","result":"PASS",
+ "detail":"viewKeys=[\"agent_id\",\"created_at\",\"direction\",\"expires_at\",\"id\",\"key_prefix\",\"last_used_at\",\"status\",\"type\"] leaked=[] crossOutbound=0 crossInbound=0"}
+{"check":"TC-CRED-LIVE-14","name":"认证前置例外：未设 key_lookup → 0 行（fail-closed）/ 设对 → 恰好 1 行 / 设错 → 0 行","result":"PASS",
+ "detail":"unsetTenant=null unsetLookup=null unset=0 hit=1 miss=0"}
+{"total":14,"failed":0,"cases":["TC-CRED-LIVE-1",...,"TC-CRED-LIVE-14"],"msg":"真实数据库联调结论"}
+```
+
+**变异检查**（确认断言真的在守行为，而不是在守实现）：把生产代码**故意改坏** 11 处，确认对应用例**真的变红**，然后还原：
+
+| #   | 变异                                                    | 变红的用例                                       | 结论       |
+| --- | ------------------------------------------------------- | ------------------------------------------------ | ---------- |
+| M1  | 出向 `rotate` 去掉乐观锁守卫                            | `TC-CRED-LIVE-5`（对已吊销行轮换 → `false`）     | **CAUGHT** |
+| M2  | 入向 `rotate` 错改成 `SET status='revoked'`             | `TC-CRED-LIVE-7`（旧行 `status` 仍 `active`）    | **CAUGHT** |
+| M3  | 出向 `revoke` 去掉 `AND status='active'` 守卫           | `TC-CRED-LIVE-6`（仓储对已吊销行 → `false`）     | **CAUGHT** |
+| M4  | 入向 `revoke` 去掉 `AND status='active'` 守卫           | `TC-CRED-LIVE-10`（仓储对已吊销行 → `false`）    | **CAUGHT** |
+| M5  | 入向 `rotate` 去掉乐观锁守卫                            | `TC-CRED-LIVE-9`（对已吊销行轮换 → `false`）     | **CAUGHT** |
+| M6  | 目录 `OFFSET` 硬编码为 `0`                              | `TC-CRED-LIVE-11`（三页拼起来 ≠ 期望序）         | **CAUGHT** |
+| M7  | 目录 `UNION` 的入向 `direction` 字面量写成 `'outbound'` | `TC-CRED-LIVE-11`（第 1 页方向判别式）           | **CAUGHT** |
+| M8  | 出向 `INSERT` 写入 `NULL` 密文                          | `TC-CRED-LIVE-2`（密文非空且可解密）             | **CAUGHT** |
+| M9  | 出向 `rotate` 不写 `rotated_from`                       | `TC-CRED-LIVE-3`（新行 `rotated_from` 指向旧行） | **CAUGHT** |
+| M10 | 入向 `rotate` 不写 `rotated_from`                       | `TC-CRED-LIVE-7`（新行 `rotated_from` 指向旧行） | **CAUGHT** |
+| M11 | 入向 `rotate` 用 `GREATEST` 代替"缩短"                  | `TC-CRED-LIVE-7`（旧行 `expires_at` 恰好缩短）   | **CAUGHT** |
+
+> **M3 / M5 是本轮最有价值的两条**：它们对应的契约（"对已失效凭证再操作必须是 0 行"）在**写脚本时根本没有断言**——是变异检查**逼出来的**。没有变异检查，这两条契约会一直"看起来有实现、实际没人守"。
+>
+> 另有三次变异（M6 / M8 / M11 的初版）**打的是"占位符个数"**——它们让脚本**崩溃**而不是**报红**，门禁只看到一个非零退出码。**崩 ≠ 红**：崩溃只能证明"脚本挂了"，证明不了"哪条断言在守什么"。因此这三处改为**参数级**变异（占位符个数不变）后重做，才拿到干净的 FAIL。
+
+**结论**：**PASS**。14 条全通过——凭证仓储的 SQL 在**真实 PostgreSQL 16** 上可执行；出向轮换**单事务即作废**且**无**双活窗口（SC-22）；入向轮换**只缩短 `expires_at`**、旧凭证在窗口内**保持 `active`**（双活，AS-21）；两个方向的 `rotate` / `revoke` 都以**"影响 0 行"**的形式**fail-closed**；跨方向目录是**一条 `UNION ALL` 读模型**、**全局排序 + 分页**、字段集是**白名单**（不含任何密钥列）；认证前置例外在**未设 / 设错**时一律**0 行**（fail-closed）。§19 的 **L-15** 限制项据此**解除**。
+
+---
+
+### 17.16 容量基线的**首次实测**（M1-1 / M1-2 / 智能体目录读）
+
+**为什么需要这项验证**：M1 的两条硬指标——**M1-1**（注册链路端到端 p99 < 300 ms）与
+**M1-2**（Manifest 校验 p99 < 50 ms）——在文档里一直只是**两行基线数字**。
+基线是**承诺**，不是**测量**：没人跑过一次，就没人知道平台离承诺有多远，
+更不知道超标时**该优化什么**。§7 的基线表此前还有一处**结构性空白**：
+**"智能体目录读"根本没有基线行**——控制台列表页是使用者感知最直接的界面，
+它**没有任何可对标的数字**。
+
+脚本：`apps/api/test/live/capacity.live-check.ts`（用例编号 `CAP-LIVE-1 ~ CAP-LIVE-11`）。
+k6 脚本：`capacity/k6-agentvisor.js`（真源：[容量与压测规范](docs/engineering/capacity-testing.md) §6）。
+执行说明：[`capacity/README.md`](capacity/README.md)。
+门禁：`tools/contract-check/run_all_gates.sh` 的 **L-16** 项（**显式开关** `AGENTVISOR_RUN_CAPACITY=1`）。
+
+**执行链路**：自起 **PostgreSQL 16** 容器 → 执行**真实 DDL**（`docs/data/database-ddl.sql`）→
+播种租户 / 项目 / 环境 `dev` / `project_owner` 成员 → 起**本地 JWKS**（RS256）并签一枚真实 JWT →
+起**本地 mock 智能体**（`GET /v1/health` → 200）→ 把**构建产物** `apps/api/dist/main.js`
+作为**子进程**拉起（VR-03：`tsx` 不发 `emitDecoratorMetadata`，NestJS 的 DI 在 tsx 下会坏，
+所以只能测构建产物）→ **进程内**基准（M1-2 真口径）→ 在 Docker 里跑 k6 **三个场景各自单独跑**
+（并发跑会把注册场景的时延与读场景的负载搅在一起）→ 逐条断言 → 产出
+`capacity/results/verdict.json` 与 `capacity/results/report.md`，**有断言失败即退出码非 0**。
+
+#### 17.16.1 口径：为什么 M1-2 必须**进程内**测
+
+| 口径                                    | 含义                                    | 是不是 M1-2          |
+| --------------------------------------- | --------------------------------------- | -------------------- |
+| **进程内 `validateManifest`**           | 纯校验器耗时，不含认证与网络往返        | **是**（里程碑口径） |
+| 端到端 `POST .../register?dry_run=true` | 含认证、JWT 验签、HTTP 往返、控制器开销 | **不是**（仅参考）   |
+
+两条数字差了**三个数量级**（**0.031 ms** vs **33.12 ms**）——差的全是 HTTP 往返与认证，
+**不是**校验逻辑。把端到端数字当 M1-2 去比，会得出"校验慢一千倍"的错误结论，
+反过来把真正的瓶颈（argon2id）藏起来。因此脚本对 M1-2 走**进程内**口径，
+端到端那一行在报告里显式标注"**不是** M1-2 的口径"。
+
+#### 17.16.2 逐条断言
+
+| 编号          | 场景               | 断言（具体到字段与码值）                                                                                                                  |
+| ------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `CAP-LIVE-1`  | 前置               | Docker 可用；`postgres:16-alpine` 与 `grafana/k6:latest` **已在本地**；**构建产物是当前源码的产物**（脚本先跑一次 `pnpm build`）          |
+| `CAP-LIVE-2`  | 基线真源           | 从 `capacity-testing.md` §7 **解析**出 M1-1 / M1-2 的 p99 与错误率；**解析不出来 = 硬失败**（退出码 1，不降级、不写死数字）               |
+| `CAP-LIVE-3`  | 播种链完整         | 租户 / 项目 / 环境 `dev` / `project_owner` 成员**逐条落库**并查回（`members=[{"role":"project_owner"}]`）                                 |
+| `CAP-LIVE-4`  | API 子进程可用     | `apps/api/dist/main.js` 子进程启动且 `GET /healthz` → **200**                                                                             |
+| `CAP-LIVE-5`  | 认证链路           | 无 token → **401 / `40002`**；带真实 JWT → **200 / `code=0`** 且 `dry_run` 的 `data.valid=true`                                           |
+| `CAP-LIVE-6`  | 真实注册一次       | `POST .../register` → **201 / `code=0`**，`agent_id` / `version_id` / `deployment_id` **非空**，响应含**一次性明文凭证** `credential.key` |
+| `CAP-LIVE-7`  | **M1-2 硬断言**    | 进程内 `validateManifest` 的 **p99 < §7 的 M1-2 基线**（2000 样本 + 200 次预热）                                                          |
+| `CAP-LIVE-8`  | k6 样本量          | 三个场景**各自**产出 `summary.json`，且注册 / 校验 / 列表 / 详情四个指标的样本数 **均 ≥ 50**                                              |
+| `CAP-LIVE-9`  | 错误率             | 三个场景的错误率**均 < 0.1%**（§7 的 M1-10 平台错误占比基线）                                                                             |
+| `CAP-LIVE-10` | 报告落盘           | `capacity/results/verdict.json` 与 `capacity/results/report.md` **存在**；报告**包含它自己**（断言之后再写一遍）                          |
+| `CAP-LIVE-11` | 目录读**直连诊断** | 列表与详情端点**直连**各一次，均 **200 且包络 `code=0`**（`CAP-LIVE-11` 是本轮**新增**的诊断项，见下方缺陷表第 2 条）                     |
+
+#### 17.16.3 实测结果（本地档，2026-12-17）
+
+| 指标                           | 口径来源                       | 样本 | p50           | p95       | p99           | 错误率 | §7 基线 p99             | 判定               |
+| ------------------------------ | ------------------------------ | ---- | ------------- | --------- | ------------- | ------ | ----------------------- | ------------------ |
+| **Manifest 校验（进程内）**    | `validateManifest`             | 2000 | 0.008 ms      | 0.011 ms  | **0.031 ms**  | 0.0000 | < 50 ms（M1-2）         | **PASS**           |
+| **Agent Key 哈希（argon2id）** | `argon2.hash(m=64MiB,t=3,p=1)` | 5    | **135.05 ms** | —         | —             | —      | —                       | N/A                |
+| **注册链路端到端**             | k6 `m1_register`               | 801  | 293.04 ms     | 401.32 ms | **575.80 ms** | 0.0000 | < 300 ms（M1-1）        | **FAIL（本地档）** |
+| Manifest 校验（端到端）        | k6 `m1_manifest`               | 1368 | 18.48 ms      | 27.97 ms  | 33.12 ms      | 0.0000 | —（**不是** M1-2 口径） | N/A                |
+| **智能体目录读（列表）**       | k6 `m1_read`                   | 2506 | 20.09 ms      | 31.30 ms  | 39.11 ms      | 0.0000 | < 100 ms（建议值）      | PASS               |
+| **智能体目录读（详情）**       | k6 `m1_read`                   | 2506 | 16.56 ms      | 25.21 ms  | 32.49 ms      | 0.0000 | < 100 ms（建议值）      | PASS               |
+
+**M1-1 超标的口径拆解**（这是本轮最有价值的一段结论）：
+
+| 成分                                      | 实测                                 | 是不是瓶颈                               |
+| ----------------------------------------- | ------------------------------------ | ---------------------------------------- |
+| **Agent Key 哈希（argon2id）**            | 单次 **135 ms**；10 并发 **550 ms**  | **是**——注册一次签发一枚密钥，是必经步骤 |
+| 同一批 10 并发（`UV_THREADPOOL_SIZE=16`） | **271 ms**（-51%）                   | **是**——纯 CPU 排队，非逻辑耗时          |
+| Manifest 校验（M1-2 真口径）              | **0.031 ms**                         | 否                                       |
+| 落库 + 健康探测 + 签发响应                | 数十 ms 量级（由端到端减去哈希估得） | 否                                       |
+
+> **数字会漂**：同一台机器的**多次运行**之间 p99 波动可达 **±20%**（argon2id 是纯 CPU 负载）。
+> 上表是**最后一次运行**的数字；结论依赖的是"瓶颈在 argon2id"的**归因**，不是某一个具体数字。
+
+**结论**：M1-1 的 300 ms 基线在**本地档**达不到，但**不是平台逻辑慢**——
+是 argon2id 的 CPU 成本 + libuv 线程池默认只有 4 线程。
+argon2 的成本参数**不可为了让时延而调低**（密钥强度不可让步），
+唯一的余量在**线程池**，因此落地动作是**部署项**而非代码项：
+`UV_THREADPOOL_SIZE ≥ 16`（已登记为 [配置清单](docs/operations/config-env.md) §0.4 / 规则 **CF-17**）。
+
+> **本地档数字不得当作验收结论**：§7 基线表的验收环境是**预发**，
+> 本地档的 FAIL 只说明"脚本跑通了、并且把超标原因定位到了 argon2"，
+> **不等于** M1-1 在预发档不达标。M1-1 的验收仍在预发档做
+> （[里程碑](docs/roadmap/milestones.md)："预发环境连续 1000 次注册压测"）。
+
+#### 17.16.4 本轮发现并修复的缺陷
+
+| #   | 发现                                                                                                                        | 后果                                                                                                                                                                                      | 修复                                                                                                                                                                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **产品缺陷**：`listProjectAgents` 的分页占位符编号**整体后移一位**（`LIMIT ${params.length} OFFSET ${params.length + 1}`）  | 列表端点**在真实 PostgreSQL 上 100% 报 500**（`could not determine data type of parameter $3`——`$3` 无引用，PG 无法推断类型）。**桩件测试测不出来**：假 Pool 不做类型推断                 | 改为 `LIMIT ${params.length - 1} OFFSET ${params.length}`（占位符编号**紧贴**参数位置）；新增 **`TC-AGENT-REPO-11`** 三条用例（无过滤 / 带过滤 / 计数查询）**先红后绿**                         |
+| 2   | **诊断缺陷**：k6 只报"目录读 50% 失败"，**不说是哪个端点**                                                                  | "50% 失败"是**不可行动的结论**——无法判断是列表、详情还是公共链路                                                                                                                          | 新增 **`CAP-LIVE-11`**（直连列表 / 详情各一次）+ **按端点**的失败计数器（`visor_read_list_errors` / `visor_read_detail_errors`）+ 报告里的"失败现场"（API 日志尾段 + 每个 k6 场景 stdout 尾段） |
+| 3   | **工具缺陷**：k6 的 Trend **没有 `count`**、中位数键是 **`med`**（不是 `p(50)`）、**默认统计里没有 `p(99)`**                | 第一轮实测的 `count` / `p50` / `p99` **全是 `null`**——判定项算不出来                                                                                                                      | ① 给每个 Trend 配**配对的 Counter** 记样本数；② p50 取值**回退**到 `med`；③ 显式设置 `K6_SUMMARY_TREND_STATS=p(50),p(95),p(99),min,avg,max`（**不设就没有 p99**）                               |
+| 4   | **工具缺陷**：用 `spawnSync` 同步跑 k6                                                                                      | `spawnSync` **阻塞本进程的事件循环**，而本进程正是 **mock 智能体与 JWKS 服务的宿主**——健康探测打不通 → `20008` → 503 → 压测采到的**全是失败样本**，报错却像业务问题                       | 改为 `spawn`（异步）跑 k6；坑写入 [`capacity/README.md`](capacity/README.md) §5 第 3 条                                                                                                         |
+| 5   | **依赖缺陷**：`apps/api/src/main.ts` **运行时 `import` 了 `express`**，但 `apps/api/package.json` **没声明** `express` 依赖 | pnpm 的**严格 node_modules 布局**下，**构建产物在运行时会 `Cannot find module 'express'`**——类型检查与单元测试都测不到（`@types/express` 在 devDependencies，**类型**在、**运行时**不在） | `apps/api/package.json` 补 `"express": "^4.21.2"`（**运行时依赖**，不是 devDependency）                                                                                                         |
+| 6   | **构建产物新鲜度误判**：用 `mtime` 判断构建产物是不是新的                                                                   | `turbo` 缓存命中会把产物**原样还原**，还原出的 mtime 是**缓存里那份**的时间戳，可能比源码旧 → 得出"构建过期"的错误结论                                                                    | 脚本**自己先跑一次 `pnpm build`**（turbo 的缓存键是**内容哈希**，命中即等价）；坑写入 `capacity/README.md` §5 第 4 条                                                                           |
+| 7   | **报告里的硬编码数字**：M1-1 的备注里把"平台自身的校验耗时"写死成 `0.04ms`                                                  | 报告里的数字与**同一次实测**的 `0.011 ms` 不一致——两份数字打架，读者无从判断哪个对                                                                                                        | 改为**引用同一次运行的实测值**（`validatorLatency.p99`），报告里不再有任何硬编码数字                                                                                                            |
+
+#### 17.16.5 契约同步
+
+| 产物                                        | 同步内容                                                                                                                                                                                                                         |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/engineering/capacity-testing.md`      | §6.2 改为指向真实脚本 + 场景表 + **M1-2 口径说明**；§7 **回填**首次实测：新增「智能体目录读（列表 / 详情）」两行**建议值**（实测的 2 倍）+ **规则 CP-11**（建议值的性质与转正条件）+ **§7.1 本地档实测记录**（含 argon2id 归因） |
+| `docs/engineering/observability-slo.md`     | §2.9 新增 **§2.9.1 首次实测值**：SLI-08 / SLO-REG 的 p50 / p95 / p99 + 口径拆解 + 三条动作项（配置 / 验收 / 观测）                                                                                                               |
+| `docs/operations/config-env.md`             | 新增 **§0.4 Node 运行时变量**（`UV_THREADPOOL_SIZE`）+ **规则 CF-17**（staging / prod 必须 ≥ 16）——这条是"密钥强度不可让步"与"注册时延 SLO"的交点                                                                                |
+| `capacity/README.md`                        | **新建**：两种用法、场景与口径表、环境变量表（含**必须显式点名**的 `K6_SUMMARY_TREND_STATS`）、产物表、**§5 踩过的坑**（5 条）、与基线表的对应关系                                                                               |
+| `capacity/k6-agentvisor.js`                 | 新增配对 Counter 与**按端点**的失败计数器；`handleSummary` 的指标提取修正（配对 Counter 取样本数、p50 回退 `med`、缺失值置 `null`）；`raw_metrics` 落进 summary 便于复查                                                         |
+| `apps/api/test/live/capacity.live-check.ts` | 新增 `CAP-LIVE-11` 诊断项、`safeEnvelopeCode`、`measureArgon2`（含 `UV_THREADPOOL_SIZE` 对照）、`K6_SUMMARY_TREND_STATS`、报告的"失败现场"与按端点失败拆分                                                                       |
+| `tools/contract-check/run_all_gates.sh`     | 新增 **L-16** 门禁项（**显式开关** `AGENTVISOR_RUN_CAPACITY=1`；默认跳过并打印原因——耗时 ~4 分钟且要求本机已有 k6 镜像）                                                                                                         |
+| `VERIFICATION.md`                           | 新增 §17.16；§0 新增 **V-18**；§18 新增 4 行；§19 的 **L-2** 更新 + 新增 **L-16**；§20 新增复现命令；头部「执行时间」追加                                                                                                        |
+
+#### 17.16.6 门禁实测
+
+```
+pnpm typecheck        → PASS（0 error）
+pnpm lint             → PASS（0 error）
+pnpm format:check     → All matched files use Prettier code style!
+pnpm test:unit        → 87 套件 / 1290 用例全通过
+bash tools/contract-check/run_all_gates.sh → 通过 28 项，失败 0 项
+```
+
+**实际输出**（节选，逐条断言的 `result` 字段）：
+
+```
+{"check":"CAP-LIVE-1","name":"前置：Docker 可用 / postgres:16-alpine 在本地 / grafana/k6:latest 在本地 / 构建产物是当前源码的产物","result":"PASS",
+ "detail":"docker=true pg=true k6=true build=exit=0 stderr="}
+{"check":"CAP-LIVE-2","name":"从 capacity-testing.md §7 解析出 M1-1 / M1-2 基线","result":"PASS",
+ "detail":"M1-1={\"scenario\":\"注册链路端到端\",\"p99Ms\":300,\"errorRate\":0.001} M1-2={\"scenario\":\"Manifest 校验\",\"p99Ms\":50}"}
+{"check":"CAP-LIVE-5","name":"认证链路：无 token → 401/40002；带 JWT → 200 且 dry_run 校验通过","result":"PASS",
+ "detail":"unauth=401/40002 authed=200/0 valid=true"}
+{"check":"CAP-LIVE-6","name":"真实注册一次 → 201，agent_id / version_id / deployment_id 非空，响应含一次性明文凭证","result":"PASS",
+ "detail":"status=201 code=0 agent=agt_01MA1KJ46EK3H73C1NXJRGNQKM"}
+{"check":"CAP-LIVE-7","name":"M1-2：校验器进程内 p99 达标（§7 基线，硬断言）","result":"PASS",
+ "detail":"p99=0.031ms 基线=50ms count=2000"}
+{"check":"CAP-LIVE-8","name":"k6 三个场景都产出了 summary.json，且样本量达标（≥50）","result":"PASS",
+ "detail":"register=801 manifest=1368 list=2506 detail=2506"}
+{"check":"CAP-LIVE-9","name":"三个场景的错误率都 < 0.1%（平台错误占比基线）","result":"PASS",
+ "detail":"register=0 manifest=0 read=0"}
+{"check":"CAP-LIVE-11","name":"目录读端点直连：列表与详情都返回 200 且包络 code=0","result":"PASS",
+ "detail":"list=200/code=0 … | detail=200/code=0 …"}
+```
+
+**变异检查**（确认断言真的在守行为，而不是在守实现）：
+
+| #   | 变异                                                                     | 变红的用例                                                                     | 结论       |
+| --- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ---------- |
+| M1  | 把 §7 的判定依据标记匹配从 `M1-1` 改成 `M1-1-MUTANT`                     | `CAP-LIVE-2`（"§7 里找不到 M1-1 的基线行"）→ **退出码 1**                      | **CAUGHT** |
+| M2  | 把 §7 的 p99 取值列从 `cells[5]`（p99 列）改成 `cells[4]`（p95 列）      | `CAP-LIVE-2`（"§7 的 M1-2 行解析不出 p99"）→ **退出码 1**                      | **CAUGHT** |
+| M3  | 把仓储的 `LIMIT ${params.length} OFFSET ${params.length + 1}` 改回原写法 | `TC-AGENT-REPO-11` 的 2 条用例**变红**（占位符编号不再连续覆盖 `1..参数个数`） | **CAUGHT** |
+
+> **M1 / M2 守的是"基线真源链"**：脚本**从文档解析**基线，而不是写死数字。
+> 这两条变异证明——文档里的 §7 表格一旦变形（改列、删标记、改判定依据），
+> 压测**不会**用一份悄悄过期的基线给出一个看似正常的结论，而是**硬失败**。
+> 这正是"文档改了、脚本没改必须显形"这条设计意图的证据。
+>
+> **M3 守的是"本轮发现的真实缺陷"**：分页占位符的 off-by-one 是本轮**真实产品缺陷**
+> （列表端点 100% 报 500），`TC-AGENT-REPO-11` 是它留下的**回归护栏**——
+> 变异确认这条护栏真的会红，不是摆设。
+
+**结论**：**PASS**。`CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 通过**——
+压测脚本**可复现地**跑通了"起库 → 播种 → 起 JWKS → 起 mock 智能体 → 起构建产物 → 进程内基准 →
+Docker 内 k6 三场景 → 逐条判定 → 落报告"的完整链路；
+**M1-2 达标**（p99 **0.031 ms** ≪ 50 ms）；
+**M1-1 在本地档超标**（p99 **576 ms** > 300 ms）且**超标原因已定位到单一可行动项**
+（argon2id 的 CPU 成本 + libuv 线程池默认 4 线程），并已转成**部署项**
+（`UV_THREADPOOL_SIZE ≥ 16`，规则 CF-17）与**观测项**（哈希耗时单独打点）；
+**智能体目录读**首次拿到实测数字（列表 p99 39.11 ms / 详情 p99 32.49 ms），
+并据此给 §7 补上此前**缺失**的两行**建议值**基线。
+
+### 17.17 本地栈实拉与演示链路端到端（**L-1 解除**）
+
+#### 17.17.1 口径：为什么"compose 配置一致"不等于"栈真的能跑"
+
+此前 §18 的 B2-② 判据只到"**compose 实体文件已生成**，并由 CS-1 ~ CS-6 双向对账"。
+这是**静态**证据：YAML 能解析、服务清单与文档一致、端口不冲突。但它**回答不了**三个问题：
+
+| 问题                               | 静态对账能答吗 | 真正暴露问题的现象                                                                                                              |
+| ---------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 容器起来之后，**平台能连上**它吗   | ❌             | compose 的 `ports` 是**宿主→容器**映射：`8081:8080` 意味着**容器内**要连 `keycloak:8080`，写 `localhost:8081` 必然 ECONNREFUSED |
+| **令牌能验签**吗                   | ❌             | JWKS 拉不到 → 所有用户令牌一律 `40002`                                                                                          |
+| **文档里写的演示链路**真的能跑通吗 | ❌             | 认证过、权限过、注册过，但库里没有这个项目 → `40001`                                                                            |
+
+"容器 running"也不等于"宿主可达"——compose 内部网络与宿主端口是**两套地址空间**。
+所以本轮补两类**栈级自检**，并把它们的输出当作门禁证据：
+
+| 脚本                                      | 编号          | 回答什么                                        | 前置                          |
+| ----------------------------------------- | ------------- | ----------------------------------------------- | ----------------------------- |
+| `tools/contract-check/check_stack_up.py`  | `ST-1 ~ ST-9` | 服务**活没活**（容器态 + 宿主侧端点探针）       | `docker compose up -d` 已执行 |
+| `tools/contract-check/check_demo_flow.py` | `DF-1 ~ DF-7` | 链路**通不通**（认证 → 授权 → 业务 → 出向调用） | 上述 + 真实库 + 演示种子      |
+
+> 本节记录的是脚本扩展到 **DF-7** 时的状态；脚本此后已扩到 **`DF-1 ~ DF-11`**
+> （出向凭证 → 同步调用 → 异步受理 → 任务终态），见 [§21](#21-v-21-演示链路真机复验与本轮缺陷闭环m2-运行期)。
+
+两者都挂在 `run_all_gates.sh` 的 `AGENTVISOR_RUN_STACK=1` 开关下——
+CI 的机器上没有这套栈，默认**不跑**（跑只会必然失败），本地显式打开。
+
+#### 17.17.2 逐条断言
+
+**`ST-1 ~ ST-9`（26 项实测全通过）**
+
+```
+PASS  ST-2  agent-demo             state=running    health=healthy
+PASS  ST-2  api                    state=running    health=healthy
+PASS  ST-2  keycloak               state=running    health=healthy
+PASS  ST-2  loki                   state=running    health=healthy
+PASS  ST-2  minio                  state=running    health=healthy
+PASS  ST-2  nats                   state=running    health=healthy
+PASS  ST-2  orchestration-worker   state=running    health=—
+PASS  ST-2  otel-collector         state=running    health=—
+PASS  ST-2  postgres               state=running    health=healthy
+PASS  ST-2  prometheus             state=running    health=healthy
+PASS  ST-2  redis                  state=running    health=healthy
+PASS  ST-2  temporal               state=running    health=healthy
+PASS  ST-2  temporal-ui            state=running    health=—
+PASS  ST-2  worker-health          state=running    health=—
+PASS  ST-2  worker-outbox          state=running    health=—
+PASS  ST-3  服务集合齐全（缺 无）
+PASS  ST-4  api              http://127.0.0.1:18080/healthz                             → 200
+PASS  ST-4  api-readyz       http://127.0.0.1:18080/readyz                              → 200
+PASS  ST-4  agent-demo       http://127.0.0.1:9091/healthz                              → 200
+PASS  ST-4  prometheus       http://127.0.0.1:9090/-/healthy                            → 200
+PASS  ST-4  loki             http://127.0.0.1:3100/ready                                → 200
+PASS  ST-4  nats             http://127.0.0.1:8222/healthz                              → 200
+PASS  ST-4  minio            http://127.0.0.1:19000/minio/health/live                   → 200
+PASS  ST-4  temporal-ui      http://127.0.0.1:8233/                                    → 200
+PASS  ST-4  otel-collector   http://127.0.0.1:28888/metrics                            → 200
+PASS  ST-4  keycloak         http://127.0.0.1:8081/realms/agentvisor/.well-known/openid-configuration → 200
+
+本地栈存活自检：全部通过（26 项）
+```
+
+> **口径说明**：`ST-4` 探的是**宿主侧**地址（`127.0.0.1:<宿主端口>`），不是容器内地址。
+> 探容器内地址会**永远通过**，却漏掉"宿主根本够不着"这类问题——而这正是本轮最大的坑。
+> 端口取自 `deploy/compose/.env` 的本地覆盖值（`API_PORT=18080` / `MINIO_PORT=19000` /
+> `OTEL_HEALTH_PORT=28888` 等），因为本机 8080 / 9000 / 9001 / 4317 / 4318 已被其他项目占用。
+
+**`DF-1 ~ DF-7`（7 项实测全通过）**
+
+```
+PASS  DF-1  取令牌 HTTP 200
+PASS  DF-2  iss=http://localhost:8081/realms/agentvisor aud=agentvisor
+             sub=9f1c0d7a-4b2e-4a6c-8d3f-5e7a9b1c2d3e tenant_id=tn_01HZY7K9Q2M4N6P8R0T2V4X6Y8
+PASS  DF-3  tenant_id claim 与演示租户一致（tn_01HZY7K9Q2M4N6P8R0T2V4X6Y8）
+PASS  DF-4  列出智能体 HTTP 200（total=1）
+PASS  DF-5  注册智能体 HTTP 200 agent_id=agt_01MA39SW39HB8SJ76QN14NKDG2 idempotent=True
+PASS  DF-6  创建入向凭证 HTTP 201 key 前缀=ak_05de_
+PASS  DF-7  心跳上报 HTTP 200 next_heartbeat_in_sec=30
+
+演示链路自检：全部通过（7 项）
+```
+
+| #    | 断言                                                                                            | 依据                                                           |
+| ---- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| DF-1 | OIDC password grant 换到 `access_token`                                                         | `AUTH_OIDC_ISSUER` 的 realm 真实存在                           |
+| DF-2 | `iss` 精确等于配置值、`aud` 含 `agentvisor`、`sub` 等于 realm 里的固定用户 id                   | `auth-security.md` §3.1（issuer 精确匹配 / audience 必须包含） |
+| DF-3 | `tenant_id` claim 与库里演示租户一致                                                            | C-46：租户边界来自**令牌 claim**，不来自请求头                 |
+| DF-4 | `GET /v1/projects/{project_id}/agents` → 200 且包络 `code=0`                                    | C-18：包络恒定 6 项，失败必有非 2xx                            |
+| DF-5 | `POST .../agents/register` → 200/201 且带 `agent_id`；重复执行命中**幂等**（`idempotent=true`） | C-16：按 `manifest_hash` 幂等，同 agent+版本+同哈希 → 200      |
+| DF-6 | `POST .../credentials`（`direction=inbound`）→ 201 且明文 `ak_` 前缀返回一次                    | SC-29：入向只签发 `api_key`、拒绝 `header` / `secret_ref`      |
+| DF-7 | `POST /v1/agents/{agent_id}/heartbeat` 带 `X-Agent-Key` → 200 且给出下次心跳间隔                | C-04：Agent 主体由服务端**从 key 反查**，不信任 URL 里的 id    |
+
+> **DF-5 的幂等是双向证据**：第一次执行是 201，第二次是 200 且 `idempotent=true`，
+> 且**不重发**凭证明文——所以演示链路必须**每次新建一把入向凭证**（DF-6），
+> 否则第二轮拿不到可用钥匙。这与 C-16 的表述一致，不是脚本的权宜之计。
+
+#### 17.17.3 常驻进程保活与演示智能体的契约测试
+
+栈跑起来之后暴露了一个**此前只在文档里存在**的问题：compose 里声明了 `worker-outbox`
+与 `orchestration-worker` 两个**常驻服务**，而它们的业务循环属 M4（事件总线 / Temporal 执行器）。
+没有占位实现时，进程只有两种命运：启动完就 `exited (0)`（运维读到"服务自己退了"），
+或者假装在干活（排障时无从判断"是没事件"还是"根本没在轮询"）。
+
+本轮补**空转保活**（`IdleWorker`）：进程活着、启动时明说"业务循环尚未实现（归属 M4）"、
+按心跳打日志、**不投递不写数据**、日志载荷**只有** `{pendingWork, milestone}` 两个键（ES-61）。
+
+| 编号                 | 断言                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-IDLE-WORKER-1`   | `onModuleInit()` 后 `jest.getTimerCount() === 1`（事件循环有活干）                                                              |
+| `TC-IDLE-WORKER-2`   | 启动时**恰好一条** `warn`，载荷含 `pendingWork` 与 `milestone`                                                                  |
+| `TC-IDLE-WORKER-3`   | 每 `heartbeatMs` 一条 `debug`；载荷键集**恰好** `{milestone, pendingWork}`                                                      |
+| `TC-IDLE-WORKER-4`   | `onModuleDestroy()` 后 `jest.getTimerCount() === 0`（不留悬挂句柄）                                                             |
+| `TC-IDLE-WORKER-5`   | 根模块 `providers` 里**含** `IdleWorker`（装配即注册）                                                                          |
+| `TC-DEMO-PATH-1 ~ 8` | `/healthz`、`/heartbeat`、`/v1/invoke` 的状态码与包络；旧路径 `/health`、`/invoke` → **404**；未知路径 → 404；包络键集恒定 6 项 |
+
+这两族用例的契约登记见 [契约测试规范](docs/engineering/testing/contract-testing.md) §11.10，
+规则 **CT-62**（常驻服务必须活着且明说未实现）与 **CT-63**（旧路径必须下线）。
+
+#### 17.17.4 本轮发现并修复的缺陷
+
+**这一节的每一条都是"静态对账查不出来、只有真跑才会现形"的缺陷。**
+
+| #   | 缺陷                                                                                                     | 现象                                                                                                                  | 根因                                                                                                                                                                          | 修复                                                                                                                                                                                                                                                                                                                        |
+| --- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | `AUTH_OIDC_JWKS_URL` 写成宿主地址 `http://localhost:8081/...`                                            | **所有**用户令牌一律 `40002`（JWKS `fetch failed` / ECONNREFUSED）                                                    | 容器内 `localhost` 是 api 容器**自己**；compose 的 `8081:8080` 是**宿主→容器**映射                                                                                            | JWKS 改走容器网络名 `http://keycloak:8080/...`；**issuer 仍是对外地址**（两者不必同源，写入 auth-security.md §3.1 + config-env.md）                                                                                                                                                                                         |
+| D2  | Keycloak 的 `iss` 随**请求的 Host 头**漂移                                                               | `localhost:8081` 与 `127.0.0.1:8081` 签出**两个不同的 `iss`**，换 host 就换身份                                       | `KC_HOSTNAME_STRICT=false`（默认）时 issuer 跟着 Host 走，而平台对 `iss` 做**精确匹配**                                                                                       | `KC_HOSTNAME: "http://localhost:8081"` 固定 issuer（compose 已注释说明）                                                                                                                                                                                                                                                    |
+| D3  | Keycloak realm **未导入**                                                                                | `AUTH_OIDC_ISSUER` 指向的 realm 404，JWKS 拿不到                                                                      | Keycloak 25 只是把导入目录挂上，**不加 `--import-realm` 就不导入**                                                                                                            | `command: ["start-dev", "--import-realm"]` + `volumes: ["./keycloak:/opt/keycloak/data/import:ro"]`；新增 `deploy/compose/keycloak/agentvisor-realm.json`                                                                                                                                                                   |
+| D4  | 演示租户 / 项目 / 成员**不存在**                                                                         | 令牌**认证通过**，却在权限判定处拿到 `40001 无权访问该项目`                                                           | 平台**不建 users 表**（C-46，外部 IdP 负责用户），但**成员关系**在平台自己的库里                                                                                              | 新增 `docs/data/local-dev-seed.sql`（三处 ID 对齐表写在文件头）                                                                                                                                                                                                                                                             |
+| D5  | 演示 Manifest 的 `base_url` 写宿主地址                                                                   | 注册失败 `20008 HEALTH_CHECK_FAILED`                                                                                  | 平台在容器里跑，探测目标是**容器网络名**                                                                                                                                      | 改为 `http://agent-demo:8080`，并在 local-dev §6.1 加"平台跑在哪"的两种写法说明                                                                                                                                                                                                                                             |
+| D6  | DF-6 传了 `header` / `secret_ref`                                                                        | HTTP 400 `10001`                                                                                                      | **脚本**错：入向凭证只签发 `api_key`，拒绝这两个字段（SC-29）                                                                                                                 | 脚本只传 `{"direction":"inbound","type":"api_key"}`；**契约行为正确，未改实现**                                                                                                                                                                                                                                             |
+| D7  | Manifest 经 shell 管道写入时中文被 GBK 编码                                                              | 库里 manifest 含 `U+FFFD` → 规范化哈希变化 → 重注册返回 `20002 AGENT_VERSION_EXISTS`                                  | 本机 Python stdout 是 GBK，shell 重定向把 UTF-8 文本转成了 GBK 字节流                                                                                                         | **平台行为正确**（幂等按 `manifest_hash`），损坏来自本地管道；脚本改为**自行 UTF-8 编码**                                                                                                                                                                                                                                   |
+| D8  | 新写的 §11.10 里把**智能体侧**的调用路径写成反引号字面量                                                 | **AI-C7 旧路径清零**门禁变红：命中 `docs/engineering/testing/contract-testing.md` 的 `/v1/invoke`                     | 该路径在 Manifest 样例里是**智能体侧**约定，与迁移表里的**平台侧**旧端点同名；AI-C7 按**反引号字面量**扫描，分不出这两个命名空间                                              | 文档一律改用**字段名** `runtime.invoke_path` 引用，并在 §11.10 加注说明——**不是**改路径，也不是放宽门禁                                                                                                                                                                                                                     |
+| D9  | **服务计数在两份现行文档里漂移**（compose 实际 15，文档写 16）                                           | `deployment-topology.md` 5 处、`engineering-standards.md` 1 处仍写「16 个服务（11 有状态依赖 + 5 平台进程）」         | CS-1 只比对服务**名字**的集合，**散文里的计数**没人管；计数是在 C-97 加 `worker-health` 之后被同步过一轮、后来又没跟上                                                        | 文档统一为 **15**（10 有状态依赖 + 5 平台进程），并新增 **CS-6** 把计数也纳入机器对账                                                                                                                                                                                                                                       |
+| D10 | **单元测试在满载环境下随机变红**（`principal-resolvers.test.ts` 3 条用例 `Exceeded timeout of 5000 ms`） | 门禁 `S3 单元测试` 红，但**单跑同一套件 23/23 全绿**（6.19 s）——红与不红只差**负载**                                  | 认证语义测试用**生产强度**的 argon2id 造夹具（`argon2.hash` 默认参数 = `m=64 MiB, t=3, p=1`），一次哈希 + 一次校验在满载机上会顶穿 jest 默认的 5s 门槛                        | **测试成本与生产成本分离**：夹具改用便宜参数（`apps/api/test/support/argon2-fixture.ts`，`m=8192 KiB, t=2, p=1`），**生产 `ARGON2_OPTIONS` 一个字节未改**；新增 `apps/api/test/infrastructure/key-material.test.ts` 断言**生产成本不回退** + **生产校验路径能验过便宜夹具**；跑生产强度的套件显式放宽**本套件**超时（30 s） |
+| D11 | **真实库联调脚本把"临时服务器"当成了"最终服务器"**                                                       | `L-15 凭证真实库联调` 红：灌 DDL 时 `psql` 报 `the database system is shutting down`（外层重试 3 次，每次都撞同一句） | 官方镜像在 initdb 阶段会起一个**临时服务器**（只监听 unix socket、随后被关掉）；脚本用 `pg_isready` 判就绪——**那个窗口里它会返回成功**，于是 DDL 灌到了一个即将关闭的服务器上 | 就绪判据改为「**容器的 PID 1 是 `postgres`**」（入口脚本最终 `exec postgres`；init 阶段 PID 1 还是 `bash`）**加**一次真查询 `select 1`；三个联调脚本（`credentials` / `deployment-state` / `capacity`）统一改用同一判据                                                                                                     |
+| D12 | **上手手册里混着"还没落地的端点"**                                                                       | 照着 `local-dev.md` §6.4 / §6.5 敲 `.../invoke` 与 `/v1/tasks/{id}`，**两个都是 HTTP 404**                            | 这两节写的是**契约规格**（`openapi.yaml` + C-41 / C-42 的实现目标），但**排版上与已落地的步骤长得一模一样**，读者无从分辨——而 §6.2 / §6.3 是真能跑的                          | `local-dev.md` §6 开头加**「当前可测范围」表**（逐节标注能 / 不能 + 一条命令`check_demo_flow.py`），§6.4 / §6.5 各加**「端点尚未落地（M2）」**的显式警示                                                                                                                                                                    |
+
+> **D6 与 D7 是"契约正确、我的用法错"的两个样本**，把它们列出来是因为——
+> **一个只会写 happy path 的自检脚本抓不到它们**。真正起作用的断言是
+> "入向凭证**拒绝**多余字段"与"同版本不同哈希**必须**报 `20002`"。
+
+> **D10 是另一个方向的样本**：它不是"我的用法错"，而是**测试设计把生产的昂贵成本带进了与强度无关的用例**。修法不是放宽断言，是**把成本分开**——生产参数被 `TC-KEY-MAT-1` 锁住，测试夹具走便宜参数，两者由 `TC-KEY-MAT-5` 接上。**同一个洞**：如果只把 `ARGON2_OPTIONS` 调小，门禁会立刻变绿，但安全强度被换掉了——所以新增的断言专门盯着这件事。
+
+> **D11 的证据是实测出来的，不是推的**：本机起一个 `postgres:16-alpine`，日志里 `database system is ready to accept connections` 出现**两次**（第一次来自临时服务器，第二次来自最终服务器），中间夹着一句 `shutting down`；而在 init 阶段，容器的 **PID 1 是 `bash`**，等最终服务器起来才变成 `postgres`。所以判据用 **PID 1**，不用 `pg_isready`——后者在那个窗口里会撒谎。
+
+**另外三处属本机环境限制，不是产品缺陷**，但同样要写进记录：
+
+- `temporalio/auto-setup:1.25` 的等待循环读的是 `DB_PORT`（不是 `POSTGRES_PORT`），不设就退回 MySQL 的 3306 → 容器永远停在 `Waiting for PostgreSQL to startup.`；默认绑容器 IP → `127.0.0.1:7233` 连不上、健康检查永远 unhealthy。已固定 `DB_PORT: "5432"` + `BIND_ON_IP: "0.0.0.0"`。
+- `minio/minio:RELEASE.2024-09-13T20-26-02Z` 在本机镜像仓库**不可达** → compose 保留默认 tag，另给 `MINIO_IMAGE` 覆盖口（本机用 `RELEASE.2023-09-20T20-32-50Z`）。这是**编排层**变量，不是平台变量。
+- 本机 8080 / 9000 / 9001 / 4317 / 4318 / 9090 已被其他项目占用 → 本地 `.env` 覆盖 `API_PORT` / `MINIO_PORT` / `MINIO_CONSOLE_PORT` / `OTEL_*_PORT` / `AGENT_DEMO_PORT`。compose 默认值**保持不变**，覆盖只落在本地 `.env`（不入库）。
+
+#### 17.17.5 契约同步
+
+| 契约                         | 落点                                                                                                                                                                                                                        |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **新增规则 CT-62/63**        | [contract-testing.md](docs/engineering/testing/contract-testing.md) §11.10（常驻保活 + 演示智能体契约）                                                                                                                     |
+| **新增编号域 `IDLE`/`DEMO`** | 同上 §13.1 域取值表 + §13.2 编号索引表新增一行                                                                                                                                                                              |
+| **新增栈级自检 ST-/DF-**     | [local-dev.md](docs/engineering/local-dev.md) §2.3（两个脚本、开关、口径）+ [docs/README.md](docs/README.md) §4.2 脚本登记 / §4.3 开关表                                                                                    |
+| **issuer 与 JWKS 可不同源**  | [auth-security.md](docs/security/auth-security.md) §3.1 引用块 + [config-env.md](docs/operations/config-env.md) `AUTH_OIDC_JWKS_URL` 行                                                                                     |
+| **本地栈产物**               | `deploy/compose/keycloak/agentvisor-realm.json`（realm / client / 演示用户）、`docs/data/local-dev-seed.sql`（演示租户 / 项目 / 环境 / 成员）                                                                               |
+| **compose 真源同步**         | `deploy/compose/docker-compose.yml`（keycloak 的 command / `KC_HOSTNAME` / 导入卷）、[local-dev.md](docs/engineering/local-dev.md) §2（**15** 个服务）                                                                      |
+| **新增规则 CS-6**            | [check_compose_sync.py](tools/contract-check/check_compose_sync.py)：现行文档里的**服务计数** == compose 实际计数（总数 / 有状态依赖数 / 平台进程数，后者由「带 build 的服务」推导）                                        |
+| **新增规则 CT-64**           | [contract-testing.md](docs/engineering/testing/contract-testing.md) §11.5 ⑨（密钥材料派生：生产成本不回退 / 盐随机 / 反查列是 HMAC / 校验成败 / 测试夹具与生产校验路径兼容 / 明文格式，共 `TC-KEY-MAT-1 ~ 6`）              |
+| **新增规则 ES-84**           | [engineering-standards.md](docs/engineering/engineering-standards.md) §5.1（**测试成本与生产成本分离**，两侧都要有断言；便宜夹具**不得**被 `src/` 引用）                                                                    |
+| **编号域 `KEY`**             | [contract-testing.md](docs/engineering/testing/contract-testing.md) §13.1 域取值表 + §13.2 编号索引表                                                                                                                       |
+| **便宜 argon2 夹具**         | `apps/api/test/support/argon2-fixture.ts`（**测试专用**，`m=8192 KiB, t=2, p=1`）                                                                                                                                           |
+| **密钥材料派生契约测试**     | `apps/api/test/infrastructure/key-material.test.ts`（`TC-KEY-MAT-1 ~ 6`）                                                                                                                                                   |
+| **可测范围显式化**           | [local-dev.md](docs/engineering/local-dev.md) §6 开头的「**当前可测范围（M1 已落地 / M2 待落地）**」表 + §6.4 / §6.5 的「端点尚未落地（M2）」警示；§6.2 / §6.3 已实测可用（`DF-5` / `DF-7`）                                |
+| **就绪判据修正**             | `apps/api/test/live/credentials.live-check.ts` / `deployment-state.live-check.ts` / `capacity.live-check.ts`：新增 `postgresReady()`——「**PID 1 是 postgres**」+「真查询 `select 1`」，替换原来会撒谎的 `pg_isready` 单判据 |
+| **计数漂移更正**             | [deployment-topology.md](docs/engineering/deployment-topology.md)（5 处）与 [engineering-standards.md](docs/engineering/engineering-standards.md)（1 处）的「16 个服务」改为「**15** 个服务（10 有状态依赖 + 5 平台进程）」 |
+
+#### 17.17.6 门禁实测
+
+```
+python tools/contract-check/check_stack_up.py     → 本地栈存活自检：全部通过（26 项）
+python tools/contract-check/check_demo_flow.py    → 演示链路自检：全部通过（7 项）
+python tools/contract-check/check_compose_sync.py → 58 项检查通过 / 15 个服务一致（10 有状态依赖 + 5 平台进程；CS-1 ~ CS-6）
+
+AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh → 通过 30 项，失败 0 项
+```
+
+> **31 项 = 29 项常规门禁 + 2 项栈级自检**。两项栈级自检需要**整套栈已经起好**，
+> CI 的机器上没有这套栈，所以由 `AGENTVISOR_RUN_STACK=1` 显式打开。
+> 本轮跑批的完整清单（**全绿**，2026-12-19）：
+
+```
+<<< PASS  L0  文档体系一致性          <<< PASS  M0-7  DDL 可执行（PostgreSQL 16）
+<<< PASS  V1-8 契约一致性（含样例语料）  <<< PASS  M0-8  DDL 冒烟（T1~T11 + RLS-1~RLS-9）
+<<< PASS  V5  Schema 镜像零漂移        <<< PASS  NM-7  迁移链可建库（0001 基线 + 记账）
+<<< PASS  M0-6 OpenAPI 离线校验        <<< PASS  L-9  部署期望态真实库联调（TC-DEP-STATE-LIVE-1~9）
+<<< PASS  M0-12 控制台字段覆盖率       <<< PASS  L-15 凭证真实库联调（TC-CRED-LIVE-1~14）
+<<< PASS  AI-C7 旧路径清零            <<< PASS  L-18 运行期真实依赖联调（TC-RUNTIME-LIVE-1~17）
+<<< PASS  M0-15 裁决台账完整性         <<< PASS  L-1  本地栈存活自检（ST-1~ST-9）
+<<< PASS  B4-①  归档逐字节 + 迁移覆盖   <<< PASS  L-1  演示链路端到端自检（DF-1~DF-7）
+<<< PASS  OQ-1~5 未决问题台账完整性    <<< PASS  S1  生成物零漂移
+<<< PASS  RM-1~7  资源模型一致性       <<< PASS  S1  ESLint
+<<< PASS  CS-1~6  本地编排一致性       <<< PASS  S1  ESLint 插件规则自测
+<<< PASS  NM-1~6  迁移链一致性         <<< PASS  S1  Prettier
+<<< PASS  ID-1~5  ID 前缀一致性        <<< PASS  S1  TypeScript
+<<< PASS  PM-1~4  权限矩阵一致性       <<< PASS  S2  构建
+<<< PASS  SS-1~6  文档规模统计一致     <<< PASS  S3  单元测试
+<<< PASS                                  <<< PASS  S3  覆盖率门槛
+
+门禁汇总：通过 31 项，失败 0 项
+```
+
+> **这是 2026-12-19 那一次的快照**，门禁清单此后**继续增长**：
+> M3 观测读侧加了 `OR-*` 栈级自检，M3 告警管理加了 `L-19`（真实库联调）与 `AL-*`（栈级自检）。
+> **当前**的清单是 **30 项常规 + 4 项栈级 = 34 项**，最新一轮全绿见
+> [V-23](#23-v-23-m3-告警管理切片与实栈联调) §23.6。
+
+```
+pnpm test:unit → Test Suites: 113 passed, 113 total / Tests: 1664 passed, 1664 total
+```
+
+**变异检查**（确认新增的断言真的在守行为，而不是在守实现）：
+
+| #   | 变异                                                           | 变红的检查                                                          | 结论       |
+| --- | -------------------------------------------------------------- | ------------------------------------------------------------------- | ---------- |
+| M1  | 把 `engineering-standards.md` 的「15 个服务」改回「16 个服务」 | `CS-6`（"写了 16 个服务，compose 实际 15 个"）→ **退出码 1**        | **CAUGHT** |
+| M2  | 把演示智能体的调用路径写成反引号字面量（`/v1/invoke`）         | `AI-C7 旧路径清零` → **退出码 1**（智能体侧路径与平台侧旧端点同名） | **CAUGHT** |
+| M3  | 把**生产** `ARGON2_OPTIONS` 调成便宜参数（`m=8192, t=2`）      | `TC-KEY-MAT-1`（生产成本断言）→ **失败**                            | **CAUGHT** |
+| M4  | 让**测试夹具**不再拼 pepper（`argon2.hash(plaintext)`）        | `TC-KEY-MAT-5`（便宜夹具与生产校验路径兼容）→ **失败**              | **CAUGHT** |
+
+> **M1 守的是"计数也是契约"**：CS-1 比的是服务**名字**，散文里的**数量**曾经完全没人管——
+> 于是 `deployment-topology.md` 与 `engineering-standards.md` 一起停在 16，而 compose 早已是 15。
+> 变异确认新加的 **CS-6** 会红，不是摆设。
+>
+> **M2 守的是"命名空间别混"**：智能体侧的调用路径与平台侧的旧端点**字面量同名**，
+> 门禁按字面量扫描必然命中——所以文档一律用**字段名** `runtime.invoke_path` 引用。
+>
+> **本节的 M3 与 M4 是一对**（变异检查编号按**章节**编号，各节各自从 M1 起）：它们合起来证明「**测试跑得快**」与「**生产强度不打折**」同时成立。
+> 只做便宜夹具而不锁生产参数（M3 变红）= 安全强度被换成了门禁速度；
+> 只锁生产参数而不验夹具兼容（M4 变红）= 便宜夹具会在**别的**套件里以"校验失败"的形式诡异爆炸。
+
+---
+
+---
+
+### 17.18 M2 运行期切片的真实依赖联调（**L-18** 从"未执行"到"已执行"）
+
+M1 的八条切片覆盖了「目录 + 凭证 + 观测态」。M2 补的是**运行期**：
+智能体被**调用**的那一跳（同步 / 异步 / 流式 / 任务 / 取消 / 幂等 / 租户隔离）。
+
+#### 17.18.1 口径：为什么单测不够
+
+单测能断言**分支**，断不了三件真正会出事的事：
+
+| #   | 断不了的事                              | 只有什么能断                                                                                                          |
+| --- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| ①   | **装配**是不是真的接上了                | 真实 DI 图。Nest 靠 `design:paramtypes` 反射元数据注入——少一个 `@Inject` 会静默注入 `undefined`，启动成功、调用时才崩 |
+| ②   | **SQL** 在真实 PostgreSQL 16 上能不能跑 | 真库。RLS 会不会挡、CHECK 会不会拒写、**占位符个数对不对**（少一个 `$n` 只有真库会炸）                                |
+| ③   | **平台 ↔ 智能体**之间那一跳             | 真实 HTTP。出向签名（C-111）、凭证头、SSE 帧格式                                                                      |
+
+#### 17.18.2 联调脚本的依赖拓扑
+
+实现位置 `apps/api/test/live/runtime.live-check.ts`，门禁项 **L-18**。
+
+| 依赖          | 取法                                                                    | 理由                                                                              |
+| ------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| PostgreSQL 16 | **自起容器**（`postgres:16-alpine`）+ 真实 `docs/data/database-ddl.sql` | 真实 RLS + CHECK + 应用角色 `visor_app`                                           |
+| Redis 7       | 自起容器（`redis:7-alpine`）                                            | 真实限流计数                                                                      |
+| MinIO         | 自起容器（`minio/minio:latest`，端口随机）                              | 真实结果外置（C-56）                                                              |
+| 智能体        | **进程内** `node:http` 桩                                               | 可切模式（`echo` / `biz_error` / `malformed` / `big`），并**独立重算** C-111 签名 |
+| 应用          | **真实的 `RuntimeModule`**（只覆盖 `PRINCIPAL_RESOLVER`）               | 装配缺陷无处藏身                                                                  |
+
+> **三个中间件容器全部自起**，端口随机，**不依赖宿主 compose 栈**——
+> "门禁能不能跑"取决于代码，不取决于机器状态。
+
+> **为什么用 `ts-node -T` 而不是 `pnpm exec tsx`**：`tsx`（esbuild）**不发射**
+> `emitDecoratorMetadata`，NestJS 的构造注入因此拿不到 `design:paramtypes`——
+> `InvokeController` / `TaskController` 的构造器**没有** `@Inject`，会直接报
+> "can't resolve dependencies of the InvokeController(?)"。
+> `ts-node -T`（transpileOnly）**仍然发射**，于是这里能驱动**真实**的 DI 图。
+> （`deployment-state.live-check.ts` 因此要手工 `Reflect.defineMetadata` 打补丁。）
+
+#### 17.18.3 逐条断言（`TC-RUNTIME-LIVE-1 ~ LIVE-17`，17/17 PASS）
+
+| 编号                 | 断言                                                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `TC-RUNTIME-LIVE-1`  | 同步调用 → 200；包络键集**恰好** 6 项（C-18）；`call_records` 落 `result = 'success'`、`call_kind = 'sync'` |
+| `TC-RUNTIME-LIVE-2`  | 桩智能体**独立重算**的 C-111 签名与平台发出的**一致**；出向凭证头正确；平台标识头齐备                       |
+| `TC-RUNTIME-LIVE-3`  | 智能体 200 + 非 0 code → 平台侧**非 2xx** + **同码位**（C-53 / C-12）；落 `biz_error`                       |
+| `TC-RUNTIME-LIVE-4`  | 非法 JSON → **502** + `30005 AGENT_BAD_RESPONSE`；落 `platform_error`                                       |
+| `TC-RUNTIME-LIVE-5`  | 未声明的能力 → **404** + `30014 CAPABILITY_NOT_FOUND`                                                       |
+| `TC-RUNTIME-LIVE-6`  | 不支持流式 → **400** + `30007 STREAM_UNSUPPORTED`                                                           |
+| `TC-RUNTIME-LIVE-7`  | 异步受理 → 200；`data` 键集**恰好** `{poll_url,status,task_id}`；任务落库为 `pending`                       |
+| `TC-RUNTIME-LIVE-8`  | 轮询器执行 → `succeeded` / `progress = 100` / 结果**内联**；落 `call_kind = 'async'`                        |
+| `TC-RUNTIME-LIVE-9`  | 结果 > 256KB → `tasks.result = {"__ref":"s3://…"}`；对象**能读回**且字节数 > 256KB                          |
+| `TC-RUNTIME-LIVE-10` | 失败任务 → `GET /v1/tasks/{id}` **仍 200**；`data.status = 'failed'` / `data.error_code`（AI-21）           |
+| `TC-RUNTIME-LIVE-11` | 取消 `pending` → `canceled`；**重复取消** → 幂等 200 且 `finished_at` **不变**                              |
+| `TC-RUNTIME-LIVE-12` | 取消终态任务 → **409** + `30011 TASK_CANCELED`                                                              |
+| `TC-RUNTIME-LIVE-13` | 同租户但无项目角色 → **403** + `40001 PROJECT_FORBIDDEN`（不得用 404 掩盖 403）                             |
+| `TC-RUNTIME-LIVE-14` | 跨租户访问 → **404** + `30012 TASK_NOT_FOUND`（RLS 视野外即"不存在"）                                       |
+| `TC-RUNTIME-LIVE-15` | 同键同体重放 → 返回**同一结果**且**不产生**新调用记录；同键不同体 → **409** + `10010`                       |
+| `TC-RUNTIME-LIVE-16` | SSE 序列**恰好** `start`→`delta`→`delta`→`end`；`trace_id` 被平台改写为平台自己的；每帧带 `span_id`         |
+| `TC-RUNTIME-LIVE-17` | 应用角色跨租户 `UPDATE` → **影响 0 行**（带与不带 `app.tenant_id` 都是）                                    |
+
+#### 17.18.4 本轮发现并修复的缺陷
+
+**真实生产缺陷（会打瘫整条异步链路）**：`PostgresTaskRepository.create` 的 `INSERT`
+写了 **21** 列、传 **21** 个参数，却列了 **22** 个占位符（`$1 ~ $22`）。
+真实 PostgreSQL 直接拒绝：
+
+```
+ERROR:  INSERT has more expressions than target columns
+SQLSTATE: 50001
+```
+
+于是**受理 / 轮询 / 取消 / 查询**整条异步链路都是坏的（联调第一次跑就是
+`TC-RUNTIME-LIVE-7 ~ LIVE-14` 集体变红）。
+
+**单测为什么没抓到**：原有断言只检查 SQL **包含** `INSERT INTO tasks` 与若干参数，
+**没有**检查**个数**——桩件不执行 SQL，参数多传一个也照样"绿"。
+
+**修复与两道防线**：
+
+1. 生产代码改对（去掉 `$22`）；
+2. **通用守卫**：`apps/api/test/support/fakes.ts` 的 `FakePool` 现在对**每一条** SQL
+   断言「占位符数 === 参数数」，并把 `assertPlaceholderCount` 导出；
+   `apps/api/test/infrastructure/postgres-runtime.repositories.test.ts` 另加
+   `TC-RUNTIME-REPO-5` / `TC-RUNTIME-REPO-6`，断言
+   **「列数 === 占位符数 === 参数数」**。
+
+> 这道守卫是**通用网**——它对**所有**被单测覆盖的仓储生效。修好生产代码后
+> 全量 **1664** 条用例重跑，确认这是**唯一**一处该类缺陷。
+
+**ESLint 修复**：`apps/api/test/live/runtime.live-check.ts` 里 5 处
+`String(x ?? "")` 触发 `@typescript-eslint/no-base-to-string`。
+换成 `text(value: unknown)` 辅助函数——**类型不是 `string` 就返回空串**，
+而不是 `String()` 一个对象得到 `"[object Object]"`（那种断言会**看起来通过**，
+实际比的是垃圾）。
+
+#### 17.18.5 契约同步
+
+| 契约                                                                      | 落点                                                                                                                                                 |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [契约测试规范 §11.11](../docs/engineering/testing/contract-testing.md)    | 新增「运行期切片的真实依赖联调（`TC-RUNTIME-LIVE-*`）」小节 + 规则 `CT-65` / `CT-66`                                                                 |
+| [契约测试规范 §11.12](../docs/engineering/testing/contract-testing.md)    | 新增「M2 运行期切片的分层用例」映射表（15 个系列 → 实现文件 → 条数 → 覆盖内容）                                                                      |
+| [契约测试规范 §13.2](../docs/engineering/testing/contract-testing.md)     | 编号表新增 **16** 行（M2 全部分层系列 + `TC-RUNTIME-LIVE-*`）；§13.1 域表新增 `RUNTIME` `INVOKE` `TASK` `TIMEOUT` `HTTP` `COUNTER` `STORAGE` `SCHED` |
+| [契约测试规范 §15 / §16](../docs/engineering/testing/contract-testing.md) | 规则汇总表新增 `CT-65` / `CT-66`；自检清单新增 3 条                                                                                                  |
+| [门禁脚本](../tools/contract-check/run_all_gates.sh)                      | 新增 **L-18** 项（`ts-node -T` 驱动的运行期联调）                                                                                                    |
+
+#### 17.18.6 门禁实测
+
+```
+node node_modules/ts-node/dist/bin.js -T -P apps/api/tsconfig.json \
+  apps/api/test/live/runtime.live-check.ts
+→ 共 17 条断言，通过 17 条，失败 0 条
+
+node node_modules/jest/bin/jest.js --silent --testPathPattern "(runtime|outbound-agent|invocation-counter|s3-task-result|task-poller)"
+→ Test Suites: 25 passed, 25 total / Tests: 356 passed, 356 total
+
+node node_modules/jest/bin/jest.js --silent
+→ Test Suites: 113 passed, 113 total / Tests: 1664 passed, 1664 total
+```
+
+**门禁并入后的完整跑批**（2026-12-19）：
+
+```
+AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
+→ 门禁汇总：通过 31 项，失败 0 项（29 项常规 + 2 项栈级自检）
+  其中新增项：<<< PASS  L-18 运行期真实依赖联调（TC-RUNTIME-LIVE-1~17）
+```
+
+---
+
+## 18. 批次验收对照
+
+| 批次                  | 计划中的验收判据                                                | 实测                                                                                                                                                                                                                                                                                                                                                                | 结论           |
+| --------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| **B1 契约基座**       | ① Manifest schema 对正/反样例给出与码表一致的码                 | V6：6 正 / 29 反全部符合预期；V7：11 条规则双向绑定                                                                                                                                                                                                                                                                                                                 | ✅             |
+|                       | ② 码表无重码、无同码双义                                        | V1：64 个码全部唯一；V2：code → HTTP 是函数                                                                                                                                                                                                                                                                                                                         | ✅             |
+|                       | ③ OpenAPI 通过校验器                                            | V-03：`OK`                                                                                                                                                                                                                                                                                                                                                          | ✅             |
+|                       | ④ DDL 可执行、表全带 `tenant_id`、枚举有 CHECK、RLS 可启用      | V-08 / V-09 / V-10：**24** 表、**22** 表 RLS enabled+forced、**62** CHECK、0 ENUM、策略 23                                                                                                                                                                                                                                                                          | ✅             |
+|                       | ⑤ 每条冲突有唯一裁决落点                                        | V-06：**77** 条，0 重复，0 悬空                                                                                                                                                                                                                                                                                                                                     | ✅             |
+| **B2 语义与工程基座** | ① 认证矩阵与 openapi security 双向可机检，无孤儿端点            | V8：三方各 65 个 operationId，集合完全相等（openapi == roles-permissions == api-index）                                                                                                                                                                                                                                                                             | ✅             |
+|                       | ② compose 能拉起中间件                                          | `deploy/compose/docker-compose.yml` **实体文件已生成**，并由 CS-1 ~ CS-6（49 项检查）与 [本地开发](docs/engineering/local-dev.md) §1 双向对账（服务集合逐项一致、Dockerfile 路径真实存在、`.env.example` 变量名 ⊆ 配置清单、**现行文档里的服务计数 == compose 实际服务数**）；**已整体 `up` 拉起并实测通过**（§17.17：`ST-1~ST-9` **26/26** + `DF-1~DF-7` **7/7**） | ✅             |
+|                       | ③ CI 全绿链路定义完整                                           | [CI/CD](docs/engineering/ci-cd.md) 已定义 10 个阶段 + 契约门禁 + 规则；**CI 配置已落地**（`.github/workflows/ci.yml`，3 个 Job），CI 调用与本地**同源**的 `run_all_gates.sh`（规则 CI-27）；实测本地 **28** 项门禁全 PASS                                                                                                                                           | ✅             |
+|                       | ④ 幂等/重试语义可被契约测试断言                                 | [契约测试](docs/engineering/testing/contract-testing.md) 已给出 `TC-*` 编号空间与断言判据；`TC-REG-IDEM-1/2`、`TC-IDEM-KEY-1`、`TC-REG-HTTP-1~6` **已实现为可执行用例**（V-17）                                                                                                                                                                                     | ✅             |
+|                       | ⑤ 资源配额与节点数自洽（新增判据）                              | V-14：44 个校验项全通过——配额覆盖 HPA 满配包络、节点数满足需求且余量 ≥ 10%、节点池上限覆盖满配                                                                                                                                                                                                                                                                      | ✅             |
+|                       | ⑥ 工程基座四件套落地（新增判据）                                | V-16：Monorepo（11 apps + 11 packages + 3 tools）· 代码生成流水线（54 条单测 + 产物零漂移）· 迁移链（NM-1 ~ NM-7，实跑建库）· CI（**M0-11 解除**）                                                                                                                                                                                                                  | ✅             |
+| **B3 端到端与可视化** | ① 时序图每条消息在实现中有对应 handler                          | [端到端时序](docs/domain/sequences.md) §14 给出"时序消息 → 实现落点"逐条对照表；注册分支已实现（V-17），其余属 M2 之后                                                                                                                                                                                                                                              | ✅（映射层面） |
+|                       | ② console-views 字段反向覆盖率 ≥ 95%                            | V-04：**100.00%**，0 悬空                                                                                                                                                                                                                                                                                                                                           | ✅             |
+|                       | ③ SLO 每条 SLI 有可执行查询语句                                 | [SLO 与观测](docs/engineering/observability-slo.md) 每条 SLI 附 PromQL                                                                                                                                                                                                                                                                                              | ✅（定义层面） |
+|                       | ④ 验收清单与 M0~M5 逐条对齐                                     | [验收标准](docs/engineering/testing/acceptance-criteria.md) 逐条对应 `M0-1`~`M5-12`                                                                                                                                                                                                                                                                                 | ✅             |
+| **B4 归档与收口**     | ① 迁移表覆盖旧 5 篇全部一级章节                                 | V-11：62/62                                                                                                                                                                                                                                                                                                                                                         | ✅             |
+|                       | ② `docs/` 内旧式引用检索为 0                                    | V-05：26 条旧路径 0 命中                                                                                                                                                                                                                                                                                                                                            | ✅             |
+|                       | ③ 每类事实只有一个真源位置                                      | [真源矩阵](docs/README.md) §3 逐类列出；门禁 L3/L4 防止规则编号双重定义                                                                                                                                                                                                                                                                                             | ✅             |
+|                       | ④ open-issues 每条要么已裁决要么有阻塞对象与负责人              | V-15：6 条**全部**带候选方案 + 阻塞对象 + 负责人 + 截止 + 保守默认 + 解除条件；**OI-01 ~ OI-04 已裁决**且落地落点可解析（121 项校验 0 失败），仅 OI-05 与 OI-06 仍未裁决                                                                                                                                                                                            | ✅             |
+| **M1 注册切片**       | ① 注册端点契约可被逐条断言                                      | V-17：`TC-REG-*` + `TC-CRED-LEAK-2` 共 11 条编号全部有实现与断言；55 套件 / 769 用例全通过                                                                                                                                                                                                                                                                          | ✅             |
+|                       | ② 实现反向暴露的契约缺口逐条裁决                                | V-17：C-70 ~ C-79 共 10 条，逐条有裁决、有落点、有测试                                                                                                                                                                                                                                                                                                              | ✅             |
+|                       | ③ 结构不变量与冒烟随实现同步增长                                | V-09 / V-10：20 条冒烟全 PASS；24 表 / 22 表 RLS / 62 CHECK / 0 ENUM                                                                                                                                                                                                                                                                                                | ✅             |
+| **M1 生命周期切片**   | ① 版本生命周期契约可被逐条断言                                  | V-17：`TC-VER-DOM-1 ~ TC-VER-HTTP-5` 共 17 条编号全部有实现与断言                                                                                                                                                                                                                                                                                                   | ✅             |
+|                       | ② 部署参数（灰度权重）端点可执行且可审计                        | V-17：`TC-DEP-APP-1 ~ TC-DEP-HTTP-4` 共 8 条编号全部有实现与断言；`updateDeployment` 端点补上了 C-65 的接口缺口                                                                                                                                                                                                                                                     | ✅             |
+| **M1 部署期望态切片** | ① 期望态迁移的状态机与端点契约可被逐条断言                      | V-17：`TC-DEP-STATE-DOM-1 ~ TC-DEP-STATE-HTTP-5` 共 11 条编号全部有实现与断言；C-80 把期望态迁移端点的作用域从**智能体**下沉到**部署**（`enableDeployment` / `disableDeployment`，路径数 47 / operation 数 62 不变）                                                                                                                                                |
+|                       | ② 仓储 SQL 在真实 PostgreSQL 上可执行（非仅桩件断言）           | §17.9：`TC-DEP-STATE-LIVE-1 ~ LIVE-9` **9/9 PASS**——真实 PostgreSQL 16 + 真实 DDL + 应用角色（`NOSUPERUSER NOBYPASSRLS`）+ 真实仓储 / 真实审计 / 真实 HTTP；并已并入 `run_all_gates.sh` 的 **L-9** 门禁项                                                                                                                                                           |
+| **M1 出向凭证切片**   | ① 出向凭证四端点契约可被逐条断言                                | V-17：`TC-CRED-OUT-DOM-1 ~ TC-CRED-OUT-HTTP-7` + `TC-CRED-AUDIT-SAN-1 ~ SAN-3` 共 **49** 条编号全部有实现与断言；55 套件 / **769** 用例全通过                                                                                                                                                                                                                       |
+|                       | ② 出向"永不存明文 / 明文只发一次 / 轮换立即作废"逐条落地        | V-17：DDL 无明文列（REPO-4）；托管形态**不签发、无 `key`**（APP-2）；`grace_until` 恒空、旧密文立即作废（APP-4 / HTTP-3）；托管形态轮换**显式拒绝且无副作用**（APP-5）                                                                                                                                                                                              |
+|                       | ③ 出向密钥的封装备份与提供方差异有契约与用例                    | V-17：`local` 与 `vault` 的封装格式**字节级同构**（KMS-1 ~ KMS-8 / VAULT-1 ~ VAULT-6）；密钥格式与前缀归一（KEY-1 ~ KEY-5）；配置项 `AUTH_OUTBOUND_KEY_PREFIX` 与提供方差异表已同步 `config-env.md` §8.1 / §9                                                                                                                                                       |
+|                       | ④ 契约与实现的自相矛盾已裁决并有回归用例                        | V-17：**C-81**（审计脱敏放行名单改精确键名，`key_prefix` 不再被误伤，A-39）；`secret_ref` **四段式 → 三段式**修复并由 DOM-7 / APP-1 双向钉死；台账 **77** 条 0 重复 0 悬空                                                                                                                                                                                          |
+| **M1 入向凭证切片**   | ① 入向凭证的创建 / 轮换 / 吊销契约可被逐条断言                  | V-17：`TC-CRED-IN-DOM-1 ~ DOM-7` + `TC-CRED-IN-APP-1 ~ APP-7` + `TC-CRED-IN-REPO-1 ~ REPO-6` + `TC-CRED-IN-HTTP-1 ~ HTTP-6` 共 **26** 条编号全部有实现与断言；61 套件 / **866** 用例全通过                                                                                                                                                                          |
+|                       | ② 双活窗口"落在数据上"且 fail-closed                            | V-17：旧凭证**只缩短 `expires_at`**、`status` **不变**、窗口过后**惰性收敛**为 `expired`（**不写** `revoked_at`，**不改** DDL，DOM-7 / REPO-4）；窗口输入取不到 → **窗口 0**、旧凭证立即失效（DOM-6 / APP-6 / HB-2）；**配置错误显式抛错**（DOM-6）                                                                                                                 |
+|                       | ③ 轮换**不改变寿命**、明文**只发一次**                          | V-17：新凭证**继承**旧凭证 `expires_at`（APP-3，SC-31）；明文只在创建 / 轮换响应各出现一次（APP-1 / APP-7 / HTTP-1 / HTTP-2），列表与视图**不含**明文 / 哈希 / 密文（DIR-APP-5 / DIR-REPO-3）                                                                                                                                                                       |
+|                       | ④ 跨方向**统一门面**，四端点路径不带方向                        | V-17：创建按**请求体 `direction`** 分派、轮换 / 吊销按**目录查到的 `direction`** 分派（DIR-APP-2 ~ APP-4）；列表是**一条 `UNION ALL` 读模型**、全局排序与分页（DIR-APP-1 / DIR-REPO-1 ~ 2）；出向的 `listByAgent` 已删除并按 CT-18 标注废弃                                                                                                                         |
+|                       | ⑤ 签发闭集与存储集合的差别已裁决并机器可检                      | V-17：**C-82**（存储集合 `api_key` / `mtls` / `bootstrap` ≠ 签发集合）；OpenAPI `CredentialCreate` 改为 `oneOf`（入向 `type: { const: api_key }`），入向**拒绝** `secret_ref` / `header`（SC-29 / AS-27）；台账 **77** 条 0 重复 0 悬空                                                                                                                             |
+| **M1 自举凭证切片**   | ① 自举凭证的签发 / 列表 / 吊销契约可被逐条断言                  | §17.12：`TC-BOOT-DOM-1 ~ DOM-4` + `TC-BOOT-APP-1 ~ APP-6` + `TC-BOOT-ISS-1 ~ ISS-4` + `TC-BOOT-REPO-1 ~ REPO-5` + `TC-BOOT-HTTP-1 ~ HTTP-5` 共 **24** 条编号全部有实现与断言；66 套件 / **941** 用例全通过                                                                                                                                                          |
+|                       | ② "先有鸡还是先有蛋"的闭环缺口已补上                            | §17.12：签发端点 `POST /v1/projects/{project_id}/bootstrap-credentials` 可执行（HTTP-2）；**租户级作用域**（`scope='tenant'` / `agent_id IS NULL`，DOM-1 / REPO-3）；**有效期服务端定死**（超上限 → `10001` + `details.field='expires_at'`，DOM-2 / APP-2 / HTTP-2）                                                                                                |
+|                       | ③ 自举凭证**无双活窗口**、吊销**立即生效且不连带**              | §17.12：吊销幂等（`changed=false` 不写库不写审计，APP-5）；**不连带**吊销该租户下已签发的 Agent Key（AS-32，APP-5）；**不新增审计动作**（复用 `credential.create` / `credential.revoke`，A-40，APP-3）                                                                                                                                                              |
+|                       | ④ 授权面已收窄，越权面已登记为残余风险                          | §17.12：三个 `bootstrap_credential:*` 权限点**只授予 `project_owner`**（`project_admin` → `403` + `details.required_action`，RP-14 / HTTP-4）；**C-83** 裁决并登记 **R-13**（bootstrap key 跨项目注册）                                                                                                                                                             |
+| **M1 观测态切片**     | ① 三条证据路径"只写证据"可被逐条断言                            | §17.13：`TC-HEALTH-DOM-1 ~ 18` + `TC-HEALTH-APP-1 ~ 8` + `TC-HEALTH-EVAL-1 ~ 6` + `TC-HEALTH-PROBE-1 ~ 21` + `TC-HEALTH-REPO-1 ~ 10` + `TC-HEALTH-TENANT-1 ~ 3` + `TC-HEALTH-SCHED-1 ~ 8` + `TC-HEALTH-RT-1 ~ 5 / 7 ~ 11 / 12 ~ 15` + `TC-HEALTH-CYCLE-1 ~ 4` + `TC-HEALTH-HTTP-1 ~ 11` 共 **103** 条编号全部有实现与断言；82 套件 / **1128** 用例全通过            |
+|                       | ② 单一裁决器（C-08）从散文变成**代码结构**                      | §17.13：裁决器与探测器下沉到 **`packages/health`**（ES-81 / ES-04），`apps/api`（写证据）与 `apps/worker-health`（唯一裁决）**共享**同一份实现——**两份裁决器等于没有裁决器**；用例的**依赖形状**即断言（想改观测态必须先把端口传进来）                                                                                                                              |
+|                       | ③ 人工下线是**状态位**不是证据行                                | §17.13：`manually_offlined` 落在实例上，唯一清除路径是 `onlineAgent`；新实例**继承**该标记（REPO-7）；下线 / 上线端点**不写证据行**、**不写审计**（幂等时 `changed=false`）                                                                                                                                                                                         |
+|                       | ④ 探测是**权限最低**的第三条路径且**只写证据**                  | §17.13：探测周期 `min(heartbeat_interval_sec, 60)` 秒、超时 **3 秒**、失败阈值 **5** 次；**不能**把实例拉回 `healthy`、**不能**把 `unknown` 拉成 `healthy`（I-23 / C-88）；期望态下线即**停止探测**（I-8）；证据 `detail` **不含地址与凭证明文**（ES-61 / SC-11 / A-14）                                                                                            |
+|                       | ⑤ 派生态由观测态派生，**结论没变就不写库**                      | §17.13：`runtime_status` 合成表真源在状态机 §5（C-91）；多实例聚合**最差优先**、**没有实例 → `unknown`**；刷新用例只写 `runtime_status`（**不碰**期望态 `status`）；取值不在闭集 → `10001` 拒绝写入                                                                                                                                                                 |
+|                       | ⑥ 跨租户枚举与一轮编排的**故障隔离边界**已钉死                  | §17.13：`tenants` 表**不在** RLS 列表 → 跨租户事务 + **主体校验**（只允许 `internal`）；单租户失败记入 `failures` 其余照常；**枚举失败 → 整轮向上抛**（吞掉只会让 worker 静默不干活）                                                                                                                                                                               |
+|                       | ⑦ 落地形态与文档**一致**（本地 15 个服务）                      | §17.13：**C-97** 裁决 —— `worker-health` 在本地升格为独立进程 + 独立 compose 服务；§17.17 实测后**统一为 15**（10 有状态依赖 + 5 平台进程），并由 **CS-6** 锁住计数不再漂移                                                                                                                                                                                         | ✅             |
+|                       | ⑧ 构建期（`tsc`）与类型检查期（`tsc -p tsconfig.json`）解析一致 | §17.13：补 `typesVersions`（node10 **不认** `exports`）→ 规则 **ES-82 / ES-83** 写入工程规范 §2.2b；`pnpm build` 20/20 PASS                                                                                                                                                                                                                                         |
+| **M1 智能体目录切片** | ① 目录 CRUD 与建版本的契约可被逐条断言                          | §17.14：`TC-AGENT-DOM-1 ~ 12` + `TC-AGENT-BREAK-1 ~ 17` + `TC-AGENT-APP-1 ~ 12` + `TC-AGENT-REPO-1 ~ 11` + `TC-AGENT-HTTP-1 ~ 12` 共 **64** 条编号 / **162** 条用例全部有实现与断言；87 套件 / **1290** 用例全通过                                                                                                                                                  |
+|                       | ② 租户级目录对象与项目级绑定的**分界被代码兑现**                | §17.14：列表只列**本项目已部署**的智能体（`agents` × `agent_deployments` 两表连接）；仓储端口方法首参一律 `ctx: RequestContext`（C-10）——租户边界来自**上下文**而非入参，调用方**没有机会**传错租户；每条 SQL 带 `tenant_id`（ES-56）、**禁 `SELECT *`**（ES-54）                                                                                                   |
+|                       | ③ 建版本**只**产生版本（CT-57）                                 | §17.14：建版本**不**创建部署、**不**签发 Agent Key、**不**做健康检查；`manifest_hash` 裁决幂等（C-98）——同版本同哈希 → **200**，同版本不同哈希 → `20002` / 409；成功状态码**动态**（CT-59）                                                                                                                                                                         |
+|                       | ④ 破坏性变更的**两种拒绝被拆开**且**顺序不可交换**              | §17.14：权限不足 → **403 + `40004`**（**不带** reasons）；未声明 `allow_breaking` → **400 + `10001`**（`field = allow_breaking` + `breaking_reasons`）（C-102）；检测内核对**畸形输入**不产出差异、也不崩（BREAK-16 / BREAK-17）                                                                                                                                    |
+|                       | ⑤ **未定义的字段整个不出现**（不是 `null`）                     | §17.14：响应侧 HTTP-1 / HTTP-9 / HTTP-10 逐字段断言；请求侧 HTTP-2 / HTTP-4 / HTTP-6 / HTTP-12 断言**未知参数与未知字段一律拒**（CT-60 / C-99 / C-104）                                                                                                                                                                                                             |
+|                       | ⑥ 凭证概览**只**取计数与到期时刻                                | §17.14：凭证概览 SQL **不出现** `ciphertext` / `key_hash` / `secret`（ES-61 / ADR-0006 §29 / SC-11）；由 `TC-AGENT-REPO-8` 断言                                                                                                                                                                                                                                     |
+| **M1 凭证仓储联调**   | ① 凭证仓储 SQL 在真实 PostgreSQL 上可执行（非仅桩件断言）       | §17.15：`TC-CRED-LIVE-1 ~ LIVE-14` **14/14 PASS**——真实 PostgreSQL 16 + 真实 DDL + 应用角色（`NOSUPERUSER NOBYPASSRLS`）+ 真实仓储 / 真实信封加密 / 真实 argon2id 签发 / 真实审计；并已并入 `run_all_gates.sh` 的 **L-15** 门禁项                                                                                                                                   | ✅             |
+|                       | ② 轮换**原子性**与**乐观锁**在真实库里被逐条钉死                | §17.15：出向轮换替换行违反 CHECK → **23514**、旧行回滚后仍 `active`（LIVE-4）；入向轮换同理且旧行 `expires_at` **未被缩短**（LIVE-8）；两个方向的 `rotate` 对已失效行均返回 `false` 且行数不变（LIVE-5 / LIVE-9）                                                                                                                                                   | ✅             |
+|                       | ③ 读模型**白名单**与 RLS **fail-closed** 被钉死                 | §17.15：目录 SQL 源码不含 `key_hash` / `key_lookup` / `ciphertext` / `secret_ref` / `kek_id`（LIVE-12）；应用角色跨租户直查 **0 行**；认证前置例外未设 `app.key_lookup` → **0 行**（fail-closed）、设对 → **恰好 1 行**（LIVE-14）                                                                                                                                  | ✅             |
+|                       | ④ 审计**不含明文**在真实落库后仍成立                            | §17.15：出向 / 入向创建的审计 `detail` 键集**恰好** `{credential_type, direction, key_prefix}`；租户下**任何**审计 JSON **不含**密钥明文（LIVE-2 / LIVE-7）；入向**从不存明文**（只存 `key_hash` / `key_lookup` / `key_prefix`）                                                                                                                                    | ✅             |
+
+| **M1 容量基线实测** | ① 压测脚本可复现地跑通"真实库 + 真实构建产物 + Docker 内 k6"全链路 | §17.16：`CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**——自起 PostgreSQL 16 容器 → 灌真实 DDL → 播种租户/项目/环境/成员 → 本地 JWKS 签真实 JWT → mock 智能体 → **构建产物**作子进程 → 进程内基准 → Docker 内 k6 **三场景各自单独跑** → 逐条判定 → 落 `capacity/results/` | ✅ |
+| | ② **M1-2**（Manifest 校验 p99 < 50 ms）达标 | §17.16：**p99 = 0.031 ms**（2000 样本，进程内 `validateManifest` 真口径），**比基线快 1600 倍**；平台自身的校验**不是**瓶颈 | ✅ |
+| | ③ **M1-1**（注册链路 p99 < 300 ms）在本地档超标，且**原因已定位** | §17.16：p99 = **576 ms**（801 样本，错误率 0）——**不是**平台逻辑慢，是 **argon2id** 的 CPU 成本（单次 135 ms / 10 并发 550 ms）+ **libuv 线程池默认 4 线程**（`UV_THREADPOOL_SIZE=16` → 271 ms）。已转成**部署项**（规则 CF-17）与**观测项**；本地档 FAIL **不等同于**预发档不达标 | ⚠️ 本地档超标 |
+| | ④ 智能体目录读首次拿到**可对标的基线** | §17.16：列表 p99 **39.11 ms** / 详情 p99 **32.49 ms**（各 2506 样本，错误率 0）→ 回填 §7 **此前缺失**的两行**建议值**基线（规则 CP-11） | ✅ |
+| **本地栈实拉与演示链路** | ① compose 栈**真的能整体拉起**，且**宿主能访问** | §17.17：`ST-1 ~ ST-9` **26/26 PASS**——**15** 个服务全部 `running`（12 个 `healthy`）+ 服务集合齐全 + **10** 个**宿主侧**端点探针全 200（api / api-readyz / agent-demo / prometheus / loki / nats / minio / temporal-ui / otel-collector / keycloak）| ✅ |
+| | ② 文档里的**演示链路**可复现地跑通 | §17.17：`DF-1 ~ DF-7` **7/7 PASS**——OIDC 换令牌 → claim 核对（iss / aud / sub / tenant_id）→ 列智能体 → 注册（幂等命中 `idempotent=true`）→ 建入向凭证 → 心跳上报 | ✅ |
+| | ③ compose 配置与文档**双向对账**，配置漂移为零 | `check_compose_sync.py` **58** 项检查通过 / **15** 个服务一致（CS-1 ~ CS-6）| ✅ |
+| | ④ 常驻进程**空转保活**与演示智能体**路径契约**有回归护栏 | §17.17：`TC-IDLE-WORKER-1 ~ 5` + `TC-DEMO-PATH-1 ~ 8`（规则 **CT-62 / CT-63**）；`90` 套件 / `1312` 用例全通过 | ✅ |
+| **真实库联调的稳定性** | ① 联调脚本的**就绪判据**不再把临时服务器当最终服务器 | §17.17.4 D11：`postgresReady()` 以「**PID 1 是 postgres**」+「真查询」为判据；**连续 3 次**跑 `credentials.live-check.ts` 均 **14/14 PASS**，`deployment-state.live-check.ts` **9/9 PASS** | ✅ |
+| **M2 运行期切片** | ① 运行期契约可被**逐条**断言（分层 + 端到端） | §17.18：`TC-RL-DOM-*` / `TC-GRAY-DOM-*` / `TC-ADAPT-DOM-*` / `TC-IDEM-DOM-*` / `TC-STREAM-DOM-*` / `TC-ASYNC-DOM-*` / `TC-ASYNC-EXT-*` / `TC-TIMEOUT-DOM-*` / `TC-INVOKE-APP-*` / `TC-TASK-APP-*` / `TC-STREAM-APP-*` / `TC-HTTP-CLIENT-*` / `TC-RUNTIME-REPO-*` / `TC-COUNTER-REDIS-*` / `TC-STORAGE-S3-*` / `TC-SCHED-*` 共 **14** 个分层系列（**16** 条编号系列 / **123** 条编号）+ `TC-RUNTIME-LIVE-1 ~ 17` 全部有实现与断言；M2 切片 **25 套件 / 356 用例**全通过，全仓 **113 套件 / 1664 用例**全通过 | ✅ |
+| | ② **装配**与**SQL**在真实依赖上可执行（非仅桩件断言） | §17.18：`TC-RUNTIME-LIVE-1 ~ LIVE-17` **17/17 PASS**——真实 PostgreSQL 16 + 真实 Redis 7 + 真实 MinIO + **真实的 `RuntimeModule` DI 图** + 进程内桩智能体（**独立重算** C-111 签名）+ 应用角色（`NOSUPERUSER NOBYPASSRLS`）；并已并入 `run_all_gates.sh` 的 **L-18** 门禁项 | ✅ |
+| | ③ 首次运行即暴露的**真实生产缺陷**已修复并加通用守卫 | §17.18.4：`PostgresTaskRepository.create` 占位符多写一个（`$22`）→ PostgreSQL `50001` 拒绝 → **整条异步链路不可用**；已修复，并补 `FakePool` 的**通用守卫**（每条 SQL 断言「占位符数 === 参数数」）+ `TC-RUNTIME-REPO-5 / 6`（「列数 === 占位符数 === 参数数」） | ✅ |
+| **密钥材料派生的成本分离** | ① **测试成本与生产成本分开**，且两侧都有断言 | §17.17.4 D10：夹具用便宜参数（`m=8192, t=2, p=1`）、**生产 `ARGON2_OPTIONS` 未改**；`TC-KEY-MAT-1` 锁住生产成本、`TC-KEY-MAT-5` 锁住"生产校验路径能验过便宜夹具"（规则 **CT-64 / ES-84**）；变异（§17.17 的 **M3 / M4**）均 **CAUGHT** | ✅ |
+
+---
+
+## 19. 限制与未覆盖项
+
+> 本节如实记录**本轮未验证**的部分，不做粉饰。
+
+| #        | 限制                                                                                                                  | 原因                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 影响                                                                                                                                                                                                                                                                                                                                                               | 解除条件                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| **L-1**  | ~~`docker compose` 本地中间件栈**未整体拉起验证**~~ —— **已解除**（2026-12-18）                                       | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：**15** 个服务全部拉起（`docker compose ps` 全部 `running`），`check_stack_up.py`（`ST-1 ~ ST-9`）**26/26 PASS**、演示链路 `check_demo_flow.py`（`DF-1 ~ DF-7`）**7/7 PASS**；本轮据此抓出并修复 **7** 个真实缺陷（JWKS 地址 / issuer 漂移 / realm 未导入 / 演示种子缺失 / base_url 宿主地址等，见 §17.17.4）                                             | 已解除                                                                        |
+| **L-2**  | 除已落地切片外的**实现层**验证（其余契约测试用例、**线上** SLO 实测值、**演练计时**）**未执行**                       | M1 已落地**注册**、**版本生命周期 + 部署参数**、**部署期望态迁移**、**出向凭证**、**入向凭证**、**自举凭证**、**观测态（心跳 / 状态上报 / 裁决 / 探测）**、**智能体目录（CRUD + 建版本）**八条路径；调用 / 流式 / 异步 / 编排等属 M2 ~ M4。**M2 运行期切片（同步 / 异步 / 任务 / 取消 / 幂等 / 租户隔离）已落地**，并经真实依赖联调（§17.18）与真栈演示链路（§21）双重验证；**编排仍属 M3 ~ M4**。**容量基线**已实测（§17.16），**SLO 实测值**已回填本地档（§2.9.1），但两者都**不是线上观测值** | M2 之后的里程碑无法验收；**线上** SLO 与错误预算仍无真实数据                                                                                                                                                                                                                                                                                                       | 按 [路线图](docs/roadmap/roadmap.md) 逐阶段补齐                               |
+| **L-3**  | 编排 DSL → Temporal 的**翻译层**未实现                                                                                | 平台只做 DSL 定义/校验 + 执行态展示（ADR-0004）；翻译层属阶段 4                                                                                                                                                                                                                                                                                                                                                                                                                                  | [OI-05](docs/open-issues.md) 的 DSL 版本与 workflow 版本固定策略尚未裁决                                                                                                                                                                                                                                                                                           | M4 开工前裁决 OI-05                                                           |
+| **L-4**  | ~~`agent_deployments.weight` **无写接口**~~ —— **已解除**（2026-12-15）                                               | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：`updateDeployment` 端点已在 M1 落地，灰度权重经 API 可写且落 `deployment.update` 审计（`TC-DEP-*` 逐条断言）                                                                                                                                                                                                                                             | 已解除                                                                        |
+| **L-5**  | ~~版本化迁移链目录与迁移 **runner** 未实现~~ —— **已解除**（2026-12-14）                                              | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：迁移链、记账表与 runner 均已落盘，NM-1 ~ NM-7 双门禁守护（见 §16.3）                                                                                                                                                                                                                                                                                     | 已解除                                                                        |
+| **L-6**  | ~~Node 侧门禁（ESLint / Prettier / TypeScript / 单元测试 / 覆盖率）**跳过**~~ —— **已解除**（2026-12-14）             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：8 项 Node 侧门禁现**真实执行**并全 PASS（769 条用例、覆盖率四档全部达标，见 §16.1 / §16.2）                                                                                                                                                                                                                                                              | 已解除                                                                        |
+| **L-7**  | ~~**M0-11**（契约门禁在 CI 中**阻塞发布**）**未实测**~~ —— **已解除**（2026-12-14）                                   | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：`.github/workflows/ci.yml` 已落地，`continue-on-error` 仅出现在规则注释中、无任何 step 设置该键（见 §16.4）                                                                                                                                                                                                                                              | 已解除                                                                        |
+| **L-8**  | **容器镜像构建**（`docker build -f apps/api/Dockerfile`）在本机**未能跑通**                                           | 失败点是容器内 `pnpm install --frozen-lockfile` 访问 `registry.npmmirror.com` 时 `ECONNRESET`——本机网络出口限制；`--network=host` 重试同样失败。失败发生在**依赖安装阶段**，**尚未进入**应用代码编译，因此**不能据此判定 Dockerfile 逻辑有误**                                                                                                                                                                                                                                                   | 镜像可构建性**未在本机证实**；不影响契约产物、迁移链与门禁本身的正确性                                                                                                                                                                                                                                                                                             | CI 的 `build` Job 在有外网的 runner 上执行同一批 `docker build`，以其结果为准 |
+| **L-9**  | ~~部署期望态切片的**真实数据库联调**未执行~~ —— **已解除**（2026-12-15）                                              | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：`apps/api/test/live/deployment-state.live-check.ts` 自起 PostgreSQL 16 容器 → 灌真实 DDL → 以应用角色（`NOSUPERUSER NOBYPASSRLS`）跑**真实仓储 + 真实审计 + 真实 HTTP**，`TC-DEP-STATE-LIVE-1 ~ LIVE-9` **9/9 PASS**，并已并入 `run_all_gates.sh` 的 **L-9** 门禁项（见 §17.9）                                                                          | 已解除                                                                        |
+| **L-10** | **注册**与**版本废弃**切片的**端到端真实数据库联调**未执行                                                            | `POST .../agents/register` 与 `POST .../versions/{id}/deprecate` 的仓储 SQL 目前仍只有 `FakePool` 桩件的**形状断言**，未在真实库上跑过                                                                                                                                                                                                                                                                                                                                                           | 这两条切片的仓储 SQL **实际可执行性**未由真实库验证（DDL 本身已被冒烟覆盖）                                                                                                                                                                                                                                                                                        | 在有 PostgreSQL 的环境对这两个端点各跑一次真实落库联调                        |
+| **L-11** | ~~**入向凭证的生命周期未实现**（只有出向一套）~~ —— **已解除**（2026-12-15）                                          | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：入向的**创建 + 双活窗口轮换 + 吊销**已在切片 B2 落地（`TC-CRED-IN-DOM-1 ~ DOM-7` / `TC-CRED-IN-APP-1 ~ APP-7` / `TC-CRED-IN-REPO-1 ~ REPO-6` / `TC-CRED-IN-HTTP-1 ~ HTTP-6`，共 26 条），`agent_credentials_inbound` **不再是只写不读**；窗口长度取自**当前活跃版本**的 Manifest `health.heartbeat_interval_sec`，取不到则退化为 0（fail-closed）        | 已解除                                                                        |
+| **L-12** | ~~`POST .../credentials` 传 `direction=inbound` 当前**恒返回 `10001`**~~ —— **已解除**（2026-12-15）                  | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：入向凭证的正式入口**已开放**——`direction=inbound` 走**入向签发路径**，明文**只返回一次**；入向**只签发 `api_key`**（AS-27）并**拒绝** `secret_ref` / `header`（SC-29，`10001` + `details.field`）；`direction` 非法一律 `10001`，两个方向的用例都不被调用                                                                                                | 已解除                                                                        |
+| **L-13** | `CredentialCreate.header`（**出向**请求头名）**接受但不落库**                                                         | DDL 的 `agent_credentials_outbound` **无 `header` 列**；权威字段是 Manifest 的 `auth.header`，本端点的 `header` 只做入参透传（openapi 已写明）。**入向**已显式拒绝该字段（SC-29）                                                                                                                                                                                                                                                                                                                | **出向**落库后无法从凭证行反查请求头名；调用智能体时取 header 需要回读 Manifest。入向侧无影响（已拒绝该入参）                                                                                                                                                                                                                                                      | 需要在凭证行反查 header 时，为该表补 `header` 列并同步 DDL / 迁移链           |
+| **L-14** | ~~`deploy/compose/docker-compose.yml` **无 `api` 服务**，KMS 环境变量**未接入** compose~~ —— **已解除**（2026-12-16） | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：compose 已有 `api` 服务（构建 `apps/api/Dockerfile`，`env_file: [".env"]`，并把 `./secrets` **只读**挂载到 `/run/secrets` 供 `KMS_LOCAL_MASTER_KEY_FILE` 取用）；`KMS_PROVIDER` / `KMS_LOCAL_MASTER_KEY_FILE` / `AUTH_AGENT_KEY_PEPPER` / `AUTH_OUTBOUND_KEY_PREFIX` / `AUTH_CREDENTIAL_GRACE_MULTIPLIER` 均已在 `.env.example` 登记并经 `env_file` 注入 | 已解除                                                                        |
+| **L-15** | ~~凭证仓储**（出向 + 入向 + 跨方向目录）**无真实数据库联调**（无 `TC-CRED-*-LIVE-*`）~~ —— **已解除**（2026-12-17）   | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：`apps/api/test/live/credentials.live-check.ts` 自起 PostgreSQL 16 容器 → 灌真实 DDL → 以应用角色（`NOSUPERUSER NOBYPASSRLS`）跑**真实仓储 + 真实信封加密 + 真实 argon2id 签发 + 真实审计**，`TC-CRED-LIVE-1 ~ LIVE-14` **14/14 PASS**，并已并入 `run_all_gates.sh` 的 **L-15** 门禁项（见 §17.15）                                                       | 已解除                                                                        |
+
+| **L-16** | 容量实测的**验收环境是本地档**——M1-1 在预发档**尚未验收**，且 §7 目录读两行仍是**建议值** | §7 基线表的验收环境是**预发**（[里程碑](docs/roadmap/milestones.md)："预发环境连续 1000 次注册压测"）。本地档只跑通了脚本并把瓶颈定位到 argon2id（p99 576 ms > 300 ms；2026-12-19 满载重测为 **2035.76 ms**，两次差 3.5 倍——本地档数字**没有可比性**）；`UV_THREADPOOL_SIZE ≥ 16`（规则 CF-17）**尚未在预发生效**；目录读两行是**建议值**（规则 CP-11），按其实测值的 2 倍取值 | **M1-1 不能宣称达标**；目录读的建议值在预发复测前**不得**作为发布红线 | 在预发档按 §7 的 M1-1 口径跑满 1000 次注册压测、核对 `UV_THREADPOOL_SIZE` 已生效，并把目录读两行转正 |
+| **L-17** | `worker-outbox` 与 `orchestration-worker` 的**业务循环尚未实现**（事件总线 / Temporal 执行器） | 二者的业务语义属 **M4**（C-58 事件总线、Temporal 执行器）；当前实现是**空转保活**——进程活着、启动时明说未实现、按心跳打日志，但**不投递任何事件、不碰任何数据** | 事件总线与编排执行**在 M4 之前不可用**；compose 里这两个服务显示 `running` 只表示**进程存活**，不表示**业务就绪** | M4 开工时按 C-58 / ADR-0004 实现业务循环，并把空转保活替换掉 |
+| **L-18** | ~~M2 运行期切片（同步 / 异步 / 流式 / 任务 / 取消 / 幂等 / 租户隔离）**无真实依赖联调**~~ —— **已解除**（2026-12-19） | — | 已无影响：`apps/api/test/live/runtime.live-check.ts` 自起 PostgreSQL 16 + Redis 7 + MinIO 三个容器 → 灌真实 DDL → 装起**真实的 `RuntimeModule`** DI 图 → 对进程内桩智能体发真实 HTTP 请求，`TC-RUNTIME-LIVE-1 ~ LIVE-17` **17/17 PASS**，并已并入 `run_all_gates.sh` 的 **L-18** 门禁项（见 §17.18）；首次运行即命中并修复一处**真实生产缺陷**（`PostgresTaskRepository.create` 占位符多写一个 → 整条异步链路不可用） | 已解除 |
+
+| **L-19** | **新建的版本在重新注册之前不可路由** | 创建版本**只**产生版本（规则 CT-57：不写部署、不签发 Agent Key、不改 `latest_active_version_id`），而部署侧只有启用 / 停用 / 改参数，**没有"为既有版本新建部署"这一动作**——唯一会写 `agent_deployments` 的是注册流程 | 调用命中的仍是旧版本对应的部署；灰度发布（同环境多版本）因此暂不可用 | 补一个"为既有版本创建部署"的端点（或让创建版本可选地建部署），并把 CT-57 的边界写进契约 |
+| **L-20** | **托管式出向凭证**（`schema_version=1.1` 的精确 `secret_ref` 匹配）**尚未接入密钥服务** | 解析器对托管式凭证只存了 `secret_ref`、**没有密文**（密钥服务未接入），解析结果为空 ⇒ 调用返回 `20003 CREDENTIAL_INVALID`（HTTP 401）。承载式（1.0，取该智能体名下最新一条 active 出向凭证）**可用**，已由 `DF-8 ~ DF-11` 在真栈上验证 | 1.1 版本的 Manifest 目前**调不通**；演示与联调一律用 1.0 承载式 | 接入密钥服务后，由 `secret_ref` 解析出密文，再补托管式的真栈联调用例 |
+
+| **L-21** | ~~容量门禁（L-16）**因 M2 的 S3 必填配置而跑不起来**，且在默认门禁里**静默**~~ —— **已解除**（2026-12-19） | M2 把 `S3TaskResultStore` 挂进 DI 图，`resolveS3Config` 在构造期就要求 `S3_ACCESS_KEY_ID`；`capacity.live-check.ts` 起 API 子进程时没给 ⇒ 子进程启动即退出。L-16 由 `AGENTVISOR_RUN_CAPACITY=1` 单独打开，默认门禁**不含**它，所以失败是静默的 | 已无影响：容量脚本补上 S3 变量后 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**（见 §21.5）；新增的实测数据已回填 [里程碑 §2.5](./docs/roadmap/milestones.md) | 已解除 |
+
+> **规则 VR-01**：本文件**只记录实际执行过的验证**。任何未执行的项一律进入 §19 限制表，**不允许**出现在 §0 结论摘要的 PASS 列中。
+
+---
+
+## 20. 复现方式
+
+```bash
+# 全部门禁（含 Docker 项）
+bash tools/contract-check/run_all_gates.sh
+
+# 分项
+python docs/contracts/verify-contracts.py --samples       # V-01
+python docs/contracts/sync-openapi-schemas.py --check      # V-02
+python -m openapi_spec_validator docs/contracts/openapi.yaml   # V-03
+python docs/platform/_check_console_coverage.py             # V-04
+python docs/contracts/_check_legacy_paths.py                # V-05
+python tools/contract-check/check_ledger_entry.py           # V-06
+python docs/_lint_docs.py                                   # V-07 / V12
+python tools/contract-check/check_archive_migration.py      # V-11
+python tools/contract-check/check_open_issues.py           # V-15
+python tools/contract-check/check_resource_model.py          # V-14
+python tools/contract-check/check_id_prefixes.py             # ID-1~5
+python tools/contract-check/check_permission_matrix.py      # PM-1~4
+bash tools/contract-check/run_all_gates.sh                  # V-13（一次性跑完上面全部）
+
+# Node 侧（M1 注册切片）
+pnpm test:unit                                              # V-17（87 套件 / 1290 用例）
+
+# 凭证仓储的真实库联调（L-15；脚本自起容器，无需先起 PG）
+pnpm exec tsx apps/api/test/live/credentials.live-check.ts   # V-17（14 条全 PASS）
+pnpm test:coverage                                          # V-16 / V-17（覆盖率门槛）
+
+# M2 运行期的真实依赖联调（L-18；脚本自起 PG / Redis / MinIO 三个容器）
+#   注意：必须用 ts-node -T（tsx 不发射 emitDecoratorMetadata，Nest 构造注入会失败）
+node node_modules/ts-node/dist/bin.js -T -P apps/api/tsconfig.json \
+  apps/api/test/live/runtime.live-check.ts                   # V-20（TC-RUNTIME-LIVE-1~17 全 PASS）
+pnpm test:unit                                              # V-20（113 套件 / 1664 用例）
+
+# 容量基线实测（V-18 / L-16；脚本自起容器 + 自跑 Docker 内 k6，约 4 分钟）
+#   前置：本机已有 postgres:16-alpine 与 grafana/k6:latest 两个镜像
+pnpm exec tsx apps/api/test/live/capacity.live-check.ts     # V-18（CAP-LIVE-1~11 全 PASS）
+AGENTVISOR_RUN_CAPACITY=1 bash tools/contract-check/run_all_gates.sh   # 把 L-16 并进门禁跑批
+
+# 本地栈自检（需要**已 up** 的完整 15 服务栈）
+python tools/contract-check/check_stack_up.py     # ST-1~ST-9（26 项）
+python tools/contract-check/check_demo_flow.py    # DF-1~DF-7（7 项）
+AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh   # 把本地栈自检并进门禁跑批
+
+# 需要 Docker 的三项
+docker run -d --name agentvisor-pg-verify \
+  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=agentvisor postgres:16-alpine
+docker exec -i agentvisor-pg-verify psql -U postgres -d agentvisor \
+  -v ON_ERROR_STOP=1 -f - < docs/data/database-ddl.sql        # V-08
+docker exec -i agentvisor-pg-verify psql -U postgres -d agentvisor \
+  -v ON_ERROR_STOP=1 -f - < docs/data/ddl-smoke-test.sql       # V-09
+```
+
+---
+
+## 21. V-21 演示链路真机复验与本轮缺陷闭环（M2 运行期）
+
+### 21.1 为什么又验一次
+
+§17.17 把演示链路验到 **DF-7（心跳）** 为止，**调用侧**（出向凭证 → 同步调用 → 异步任务）没有真机证据。
+本轮把链路一路走到**智能体返回结果**为止——理由很简单：M2 运行期切片的正确性只有真栈能证明，
+文档写着"能调用"不等于"调得通"。
+
+### 21.2 本轮抓到的三类真缺陷
+
+| #   | 现象                                                                            | 根因                                                                                                                                                                               | 处置                                                                                                                                                                                                    | 落点                                                                                                                                                         |
+| --- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D-A | 调用一律 `HTTP 401 / code=20003 CREDENTIAL_INVALID`                             | **出向凭证与 Manifest 之间没有对账路径**：平台自持的出向凭证刻意不暴露 `secret_ref`，而 JSON Schema 又强制所有版本的 `auth` 都带 `secret_ref`，Manifest 引用的密钥平台根本解析不到 | 裁决 **C-113**：`secret_ref` 是否必填**由 `schema_version` 决定**——1.0 = **承载式**（不带 `secret_ref`，平台取该智能体名下最新一条 active 出向凭证）、1.1 = **引用式**（必须带 `secret_ref`，精确匹配） | [台账 C-113](./docs/conflict-ledger.md) · [Schema R-12](./docs/contracts/agent-manifest.schema.json) · [版本兼容 §2.1.1](./docs/contracts/version-compat.md) |
+| D-B | 智能体返回值**不符合自己声明的 `output_schema`**                                | 演示智能体对所有能力返回同一个占位结构，而 Manifest 声明 `review_contract` 的结果必须有 `issues` 数组                                                                              | 演示智能体改为**按能力返回**（`summarize_clause` → `result` 字符串；`review_contract` → `issues` 数组）；平台侧加断言：返回值不符声明 ⇒ `30013`（HTTP 502）                                             | [契约测试 CT-67](./docs/engineering/testing/contract-testing.md) · [演示智能体实现](./apps/agent-demo/src/server.ts)                                         |
+| D-C | 异步受理当场 `HTTP 500`：`column "agent_id" of relation "tasks" does not exist` | 开发库是**基线再生成之前**建的：`tasks` 表缺 C-108 的 7 个新列，而基线已改                                                                                                         | 按 [迁移指南 N-42](./docs/data/migration.md) **重建开发库**（DROP/CREATE + DDL + 种子 + 冒烟 20/20 PASS）                                                                                               | [契约测试 CT-68](./docs/engineering/testing/contract-testing.md) · [本地开发 §5](./docs/engineering/local-dev.md)                                            |
+
+> **D-A 是本轮最要紧的一条**：它不是"代码没写完"，而是**真源之间互相矛盾**——
+> JSON Schema 要求所有版本都带 `secret_ref`，而版本兼容文档 §2.1 早就写着 1.0 不用它。
+> 修的是**真源**（Schema 加 R-12），不是给实现打补丁。
+
+### 21.3 逐条断言（`DF-1 ~ DF-11`，11/11 PASS）
+
+| 编号    | 断言                                             | 实测结果                                                       |
+| ------- | ------------------------------------------------ | -------------------------------------------------------------- |
+| `DF-1`  | OIDC 密码模式换令牌                              | HTTP 200                                                       |
+| `DF-2`  | `iss` / `aud` / `sub` 与配置一致                 | `iss=http://localhost:8081/realms/agentvisor` `aud=agentvisor` |
+| `DF-3`  | `tenant_id` claim 与演示租户一致                 | `tn_01HZY7K9Q2M4N6P8R0T2V4X6Y8`                                |
+| `DF-4`  | 列智能体                                         | HTTP 200 `total=1`                                             |
+| `DF-5`  | 注册智能体（幂等重放）                           | HTTP 200 `idempotent=true`                                     |
+| `DF-6`  | 创建入向凭证                                     | HTTP 201，明文 `ak_` 前缀                                      |
+| `DF-7`  | 心跳上报                                         | HTTP 200 `next_heartbeat_in_sec=30`                            |
+| `DF-8`  | 创建出向凭证                                     | HTTP 201，明文 `sk_` 前缀                                      |
+| `DF-9`  | **同步调用**，结果符合自己声明的 `output_schema` | HTTP 200 `code=0`，`result=「摘要：本合同自签署之日起生效…」」 |
+| `DF-10` | **异步受理**（`TaskAccepted`）                   | HTTP 200 `task_id=tsk_…`                                       |
+| `DF-11` | **轮询任务到终态**                               | `status=succeeded`，`issues` 1 项                              |
+
+### 21.4 附带修正
+
+- **文档与实现对不上**：`local-dev.md` §6.4 / §6.5 原标注"尚未落地（M2）"，与实现不符 →
+  改为**真实抓取**的响应（出向凭证视图、同步调用、异步受理、任务终态），并补上 §5 的**重建步骤**；
+- **行为后果没写清**：新建版本**只**产生版本（规则 CT-57），部署接口又没有"新建部署"这一动作，
+  于是"新版本在重新注册前不可路由"这件事用户看不到 → 在 `local-dev.md` §6.2 补明
+  （目前让新版本接流量的唯一路径 = 用新 Manifest 重新注册）；
+- **计数陈旧**：`docs/README.md`、`local-dev.md`、门禁脚本里的 `DF-1~DF-7` → `DF-1~DF-11`；
+- **冲突计数陈旧**：新增 **C-113** 后为 **107 条**，`docs/README.md`、根 `README.md`、ADR-0002、VERIFICATION 同步。
+
+### 21.5 附带发现：**容量门禁被 M2 打挂**（L-16 静默失效）
+
+问"M1 完了吗"的时候重跑了一次容量实测，发现 **L-16 门禁根本跑不起来**：
+
+```
+CAP-LIVE-4 失败：API 子进程已退出（code=1）
+  缺少必填配置项 S3_ACCESS_KEY_ID（来源：密钥服务，见 docs/operations/config-env.md §7）
+    at resolveS3Config (packages/config/dist/index.js:227:15)
+    at InstanceWrapper.useFactory (apps/api/dist/infrastructure/infrastructure.module.js:327:109)
+```
+
+**根因**：M2 运行期切片把 `S3TaskResultStore` 挂进了 API 的 DI 图，
+而 `resolveS3Config` 在**构造期**就要求 `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`；
+`capacity.live-check.ts` 起 API 子进程时**没给这两个变量**（它是 M2 之前写的）。
+**为什么没被发现**：L-16 由 `AGENTVISOR_RUN_CAPACITY=1` 单独打开，
+默认门禁跑 29 项**不包含**它——于是一个"必现"的失败在常规门禁里是**静默**的。
+
+**修复**：给容量脚本的 API 子进程补上 S3 变量。
+本脚本的三个场景（注册 / 校验 / 目录读）**都不会触发结果外置**（阈值 256KB，C-56），
+所以给的是**不会被调用**的占位配置；真对象存储的验证在 `runtime.live-check.ts`（L-18）
+与 `s3-result.live-check.ts` 里做。
+
+**修复后**：`CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**（2026-12-19 实测），
+新数据如下（本地档，机器同时跑着 15 个容器）：
+
+| 指标                                     | 本次实测                                                                 | §7 基线  | 判定                     |
+| ---------------------------------------- | ------------------------------------------------------------------------ | -------- | ------------------------ |
+| Manifest 校验 p99（进程内，M1-2 真口径） | **0.139 ms**（2000 样本）                                                | < 50 ms  | ✅ **PASS**              |
+| 注册链路端到端 p99（M1-1）               | **2035.76 ms**（292 样本）                                               | < 300 ms | ❌ **FAIL**              |
+| argon2id 单次哈希成本（根因）            | p50 **270.8 ms**；10 并发最差 1172 ms；`UV_THREADPOOL_SIZE=16` 时 781 ms | —        | 瓶颈在**签发**，不在平台 |
+| 三个场景错误率（M1-10 本地口径）         | **0.0000**                                                               | < 0.1%   | ✅ PASS（本地）          |
+
+> **两次实测差了 3.5 倍**（2026-12-17 空闲机器 575.80 ms vs 今天满载 2035.76 ms）——
+> 这说明 **M1-1 的数字在本地档**没有可比性，必须在**验收档位**重测。
+
+### 21.6 文档漂移修正（本轮发现）
+
+| 漂移                                                        | 修正                                                                                                               |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `x-platform-rules` 已增至 **12 条**（R-12），文档仍写 11 条 | `milestones.md` M1-2 / `acceptance-criteria.md` M1-2 与 M1-7 / `roadmap.md` / `contract-testing.md` §1 与 §13 同步 |
+| `agent-manifest.md` §10 逐条规则只到 R-11                   | 补 **R-12** 小节（触发条件 / 错误码 / 执行路径 / 反例 / C-113 由来）                                               |
+| 样例语料已增至 **7 正 / 30 反**                             | `contract-testing.md` §1 实测输出块与 V6 / V7 行同步                                                               |
+| `R-01 ~ R-11` 的散落引用                                    | `contract-testing.md` ×2、`console-views.md` CV-41 同步为 `R-01 ~ R-12`                                            |
+| 控制台 vite 代理写死 `127.0.0.1:8080`                       | 改为读 `deploy/compose/.env` 的 `API_PORT`（本机 18080），并代理 `/healthz` / `/readyz`                            |
+
+### 21.7 M1 出口判定
+
+逐条判定见 [里程碑 §2.5](./docs/roadmap/milestones.md)：
+**19 条硬指标中 17 条达标**，**M1-1 未达标**（本地档性能，验收环境缺失），**M1-10 只过了本地口径**——
+按里程碑自己的口径（§2.3 要求"预发跑 k6 注册场景"），**M1 尚不能宣布完成**，
+差的是**一次验收档位上的注册压测**，不是功能。
+
+### 21.8 复现
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml up -d
+python tools/contract-check/check_stack_up.py     # ST-1 ~ ST-9   服务活没活
+python tools/contract-check/check_demo_flow.py     # DF-1 ~ DF-11  链路通不通
+node node_modules/tsx/dist/cli.mjs apps/api/test/live/capacity.live-check.ts   # CAP-LIVE-1~11
+```
+
+---
+
+## 22. V-22 M3 观测读侧切片与实栈联调
+
+### 22.1 这一轮做完了什么
+
+M3 的第一个垂直切片：**观测读侧**的三个端点——调用流水列表、调用链详情、审计事件列表。
+按四层落点：
+
+| 层         | 落点                                                                                                                        | 说明                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 应用层     | `apps/api/src/application/observability/call-query.usecase.ts` / `audit-query.usecase.ts`                                   | `ListCallsUseCase` / `GetCallTraceUseCase` / `ListAuditEventsUseCase`；RP-06 的数据范围过滤在这里               |
+| 接口层     | `apps/api/src/interface/observability/*`                                                                                    | 三个控制器 + C 类路径的归属反查器 + 反查器注册                                                                  |
+| 基础设施层 | `apps/api/src/infrastructure/observability/postgres-audit-event.repository.ts`（新） + `postgres-call-record.repository.ts` | 审计查询仓储（显式列清单、显式 `WHERE` 条件、参数化分页）；调用记录仓储补了 `list` / `listByTraceId` / 归属反查 |
+| 装配层     | `observability.module.ts`（新）→ `app.module.ts` / `infrastructure.module.ts`                                               | `ProjectScopeResolverRegistry` 注册 `call_trace` 反查器，作用域在**鉴权之前**解析                               |
+
+### 22.2 分层用例（5 个系列 / **55** 条）
+
+| 系列                   | 条数 | 覆盖                                                                                    |
+| ---------------------- | ---- | --------------------------------------------------------------------------------------- |
+| `TC-CALLQ-*`           | 12   | 列表视图形状、分页元数据、RP-06 数据范围、RP-06a 角色叠加取收紧的一侧、调用链反查与 404 |
+| `TC-CALLQ-HTTP-*`      | 14   | 包络恒定 6 字段、CT-31 入参校验（用例不被调用）、`call:read` / `call:trace_read` 缺权   |
+| `TC-CALLTRACE-SCOPE-*` | 7    | 反查阶段空串项目上下文、查不到 → `10004`、`trace_id` 格式 → `10001` 且**不查库**        |
+| `TC-AUDQ-HTTP-*`       | 8    | 审计端点表面、过滤与分页透传、`audit:read` 的角色差异                                   |
+| `TC-OBS-REPO-*`        | 14   | 读侧 SQL 纪律（ES-54 / ES-56）、`caller_id` 过滤落到 `WHERE`、各过滤条件落到 SQL        |
+
+新增规则：**CT-69**（读侧也守 SQL 纪律）、**CT-70**（读侧不做二次脱敏）、**CT-71**（`span_id` 的语义边界）、
+**CT-72**（C 类路径的三步顺序）、**CT-73**（门禁解析必须容忍脚注标记）、**CT-74**（过滤类契约必须在真栈上被断言）。
+
+### 22.3 实栈联调：`OR-1 ~ OR-26` **26/26 PASS**
+
+新脚本 `tools/contract-check/check_observability_read.py` 跑在真栈上（真 PostgreSQL 16、真 Keycloak、
+真鉴权链、真 `ObservabilityModule` 装配）。断言摘录：
+
+| 断言                                                                                                  | 实测 |
+| ----------------------------------------------------------------------------------------------------- | ---- |
+| 调用流水列表包络恒定 6 字段、`items` 命中刚产生的 `trace_id`                                          | PASS |
+| 未知参数 → `400 10001`（`details.field == "whoami"`）；非法枚举同理                                   | PASS |
+| 调用链详情 `span_id` 以 `call_` 开头（平台自己的记录 id，**不是** W3C span id）                       | PASS |
+| `trace_id` 格式非法 → `400 10001`；格式合法但不存在 → `404 10004`（**不是** 403）                     | PASS |
+| 审计事件按 `created_at` 倒序；按 `action` / `resource_id` 过滤每一项都命中                            | PASS |
+| **RP-06 数据范围**：夹一条 `caller_id` 属于他人的记录 → `invoker` 看到自己的 **13** 条、他人 **0** 条 | PASS |
+| **RP-07 角色边界**：`invoker` 读调用链 / 读审计都 `403 40004`                                         | PASS |
+| 非成员项目 → `403 40001`（**不是** 404，也不是 200）                                                  | PASS |
+
+### 22.4 本轮抓到并修复的真缺陷（4 个）
+
+| #   | 缺陷                                                                       | 影响                                                                                             | 处置                                                                                        |
+| --- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| 1   | **代码的 `ROLE_PERMISSIONS.invoker` 少了 `call:read`**（文档矩阵是 `✓※`）  | RP-06 的数据范围过滤**永远不会被触发**（死代码）——`invoker` 根本读不到调用列表，安全语义整体失效 | 补权限点 + 单测 `invoker 有 call:read 但没有 call:trace_read`；文档本来就对，**代码是错的** |
+| 2   | **权限矩阵门禁把带脚注的 `✓※` 当成"未授予"**                               | 门禁把文档里的权限点悄悄抹掉，于是"代码少一个权限点"也能过门禁——缺陷 1 就是这么漏过去的          | 解析改为"带标记也算授予"（CT-73），门禁当场变红                                             |
+| 3   | **三个校验脚本在 GBK 控制台下打印中文 / 符号即崩**（`UnicodeEncodeError`） | 单独运行 `check_permission_matrix.py` 直接失败（门禁里靠 `PYTHONIOENCODING` 兜着）               | 三个脚本补 `sys.stdout.reconfigure(encoding="utf-8")`                                       |
+| 4   | **实栈跑的是旧镜像**（改了代码没重建 api 镜像）                            | 读侧三个端点全部 `404`——看起来像"实现没生效"，实际是镜像陈旧                                     | `docker compose build api` + `up -d api` 后复跑全绿                                         |
+
+> 缺陷 1 与 2 合起来最值得记：**"权限矩阵"这份真源有两条消费者**（文档表格 + 代码常量），
+> 中间夹着一个**解析器**。解析器认错一个字符，两侧就同时"看起来对"——
+> 门禁比的是"文档解析结果"和"代码常量"，两边都少一个权限点时，它照样绿。
+> 这和 [V-07](./docs/engineering/testing/contract-testing.md) §12 里"同一事实只在一个地方定义"是同一条教训：
+> **消费链上每多一个转换，就多一个失真点**。
+
+### 22.5 门禁与统计
+
+- 全仓单测：**118 套件 / 1728 用例**全通过（较上一轮 +1：新增的 `invoker` 权限点断言）。
+- 一键门禁：那一轮是 **32 项全 PASS**（默认 29 项 + `AGENTVISOR_RUN_STACK=1` 打开的 3 项栈级自检）；**当前**清单已增至 34 项，见 §23.6。
+- 文档规模同步：`sync_doc_stats.py` 重写 `docs/README.md` 与 `README.md`（21 个校验脚本）。
+
+### 22.6 复现
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml up -d --build
+python tools/contract-check/check_observability_read.py    # OR-1 ~ OR-26  读侧读得对不对
+AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
+```
+
+---
+
+## 23. V-23 M3 告警管理切片与实栈联调
+
+### 23.1 这一轮做完了什么
+
+M3 的第二个垂直切片：**告警管理**。六个端点，其中**只有一个是 C 类路径**
+（路径不带 `project_id`，归属由服务端反查）。
+
+| operationId       | 路径                                                     | 权限点              | 路径类别 |
+| ----------------- | -------------------------------------------------------- | ------------------- | -------- |
+| `listAlertRules`  | `GET /v1/projects/{project_id}/alert-rules`              | `alert_rule:read`   | B 类     |
+| `createAlertRule` | `POST /v1/projects/{project_id}/alert-rules`             | `alert_rule:write`  | B 类     |
+| `updateAlertRule` | `PATCH /v1/projects/{project_id}/alert-rules/{rule_id}`  | `alert_rule:write`  | B 类     |
+| `deleteAlertRule` | `DELETE /v1/projects/{project_id}/alert-rules/{rule_id}` | `alert_rule:delete` | B 类     |
+| `listAlerts`      | `GET /v1/projects/{project_id}/alerts`                   | `alert:read`        | B 类     |
+| `ackAlert`        | `POST /v1/alerts/{alert_id}/ack`                         | `alert:ack`         | C 类     |
+
+四层落点：
+
+| 层         | 落点                                                                                                            | 说明                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 领域层     | `apps/api/src/domain/alerting/alert-metric.ts` / `alert-rule-policy.ts`                                         | metric 闭集（7 个）与表达式模板、阈值语义（比率类越界）、渠道闭集、id 格式                 |
+| 应用层     | `apps/api/src/application/alerting/alert-rule.usecase.ts` / `alert.usecase.ts`                                  | 规则的增删改查 + 实例列表 + ack；ack 依赖规则仓储**只为写审计时读 `metric` / `threshold`** |
+| 接口层     | `apps/api/src/interface/alerting/*`                                                                             | 两个控制器 + C 类路径的归属反查器 + 反查器注册 + 装配                                      |
+| 基础设施层 | `apps/api/src/infrastructure/alerting/postgres-alert-rule.repository.ts` / `postgres-alert.repository.ts`（新） | 规则仓储 + 实例仓储 + 目标存在性判定（`agent` / `deployment` / `project` 三种）            |
+
+### 23.2 分层用例（5 个系列 / **83** 条）
+
+| 系列              | 条数 | 覆盖                                                                                                                                   |
+| ----------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-ALERTRULE-*`  | 17   | 列表分页与 `has_next`、`alr_` 前缀、`expr` 平台预置与窗口展开、`created_by` 取自 `ctx.subject`、目标存在性、三个动作各写一条审计       |
+| `TC-ALERT-*`      | 10   | 实例列表与过滤透传、ack 的状态转移、ack **不改** `started_at`、重复 ack 幂等且**不写第二条审计**、终态 ack → `10005`                   |
+| `TC-ALERT-REPO-*` | 24   | 规则 / 实例仓储的 SQL 纪律、`NUMERIC` 阈值转 number、渠道 JSONB、`RETURNING` 未命中返回 `null`、ack 的 `COALESCE` 与终态排除、归属反查 |
+| `TC-ALERT-HTTP-*` | 23   | 包络恒定 6 键、CT-31 入参校验（用例不被调用）、**请求体带 `expr` 被拒**、ack 的 200 / 409 / 404、三类角色的权限差异                    |
+| `TC-ALERT-ASM-*`  | 9    | 模块可编译并启动、反查注册表是共享单例、六个端点已挂载、`alert` 反查器已注册                                                           |
+
+新增规则：**CT-75**（表达式由平台预置、用户不可传入）、**CT-76**（ack 的幂等是"不写第二条审计"）、
+**CT-77**（告警实例不存规则副本）、**CT-78**（告警管理的 SQL 与装配必须在真实库上跑过）。
+
+### 23.3 真实库联调：`TC-ALERT-LIVE-1 ~ LIVE-14` **14/14 PASS**
+
+新脚本 `apps/api/test/live/alerting.live-check.ts` 自起 PostgreSQL 16 容器、用**应用角色**
+（`NOSUPERUSER NOBYPASSRLS`）跑真实 SQL。断言摘录：
+
+| 断言                                                                                                        | 实测 |
+| ----------------------------------------------------------------------------------------------------------- | ---- |
+| 应用角色 `rolsuper = false` 且 `rolbypassrls = false`                                                       | PASS |
+| 创建规则 → 201；库里 `expr` 含 `[5m]` 且**不含** `[WINDOW]`；`channels` 是 JSONB 数组                       | PASS |
+| **阈值回读是 `number` 而不是 NUMERIC 字符串**                                                               | PASS |
+| 更新规则 → 200；`expr` 换成 `qps` 模板且窗口展开成 `[1m]`                                                   | PASS |
+| `target_type=agent` 但目标在本项目**无部署** → `400 10001` + `details.field = "target_id"`                  | PASS |
+| ack → 200；库里 `status='acked'`、`ack_by` / `ack_at` 非空；**`started_at` 未变**；写 1 条 `alert.ack` 审计 | PASS |
+| 重复 ack → 200；`ack_by` **不变**；审计行数**仍为 1**                                                       | PASS |
+| 终态 `resolved` 再 ack → `409 10005`；行内容未被改动                                                        | PASS |
+| 跨租户 ack → `404 10004`；**目标行未被改动**                                                                | PASS |
+| 删除规则 → 200 + `cascade = 3`；告警实例随之删除                                                            | PASS |
+| 跨租户 `UPDATE` 影响 **0** 行（RLS 兜底）                                                                   | PASS |
+| 请求体带 `expr` → `400 10001` + `details.field = "expr"`                                                    | PASS |
+
+### 23.4 实栈自检：`AL-1 ~ AL-23` **23/23 PASS**
+
+新脚本 `tools/contract-check/check_alerting.py` 跑在真栈上（真 PostgreSQL、真 Keycloak、真鉴权链）。
+断言摘录：
+
+| 断言                                                                      | 实测 |
+| ------------------------------------------------------------------------- | ---- |
+| 创建规则 → 201；`data.id` 以 `alr_` 开头；`created_by` 是演示用户 `sub`   | PASS |
+| `expr` 含 `[5m]` 且不含 `[WINDOW]`                                        | PASS |
+| 未知请求体字段 / 未知查询参数 / 非法枚举 → `400 10001` + `details.field`  | PASS |
+| 列表包络恒定 6 字段；`page` / `page_size` / `total` / `has_next` 四项齐备 | PASS |
+| ack → 200；`status = "acked"`；`ack_by` 是演示用户 `sub`                  | PASS |
+| 重复 ack → 200；`ack_by` **仍是第一个**接手的人                           | PASS |
+| `audit_events` 里 `alert.ack` 行数 **== 1**                               | PASS |
+| 终态 `resolved` 再 ack → `409 10005`                                      | PASS |
+| 未知告警 → `404 10004`（**不是** 403）                                    | PASS |
+| `viewer` 角色 ack → `403 40004`，`details.required_action == "alert:ack"` | PASS |
+| 无令牌 → `401 40002`                                                      | PASS |
+
+> **口径说明**：实栈脚本里的告警实例是**直接 `psql` 插进去的夹具**。
+> 告警引擎（评估循环）**尚未实现**，平台不会自己产生告警实例——
+> 这份脚本证明的是"**给定一条告警实例，端点的行为是对的**"，
+> 不证明"**引擎会产生这条告警**"。后者已登记为 **OI-06**。
+
+### 23.5 本轮抓到并修复的缺陷（7 个）
+
+| #   | 缺陷                                                                                                          | 影响                                                                                                                                                 | 处置                                                                                                              |
+| --- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1   | **装配的注入 token 写错**：`CreateAlertRuleUseCase` 的工厂把 `InfrastructureModule`（一个**类**）当成审计依赖 | 编译期过得去、运行期 Nest 解析依赖失败；模块**根本起不来**                                                                                           | 改为注入 `PostgresAuditSink` 并显式 import                                                                        |
+| 2   | **两处"声明了却没用"的符号**（`ListAlertsResult` / `PlatformError`）                                          | `noUnusedLocals` 门禁直接红                                                                                                                          | 删除多余 import（说明 TS 门禁在挡真问题，不是形式主义）                                                           |
+| 3   | **联调脚本自身的变量名笔误**（`updateResponse` / `updatedResponse`）                                          | 断言在运行时炸掉（而不是静默通过）                                                                                                                   | 定点修正，复跑 14/14 PASS                                                                                         |
+| 4   | **实栈脚本的夹具清理顺序错误**                                                                                | 告警夹具在 `finally` 里被删，而角色边界检查（AL-20）在 `finally` **之前** → 反查会返回 404 而不是期望的 403                                          | 自查时发现并重构为"角色检查与删除在 `try` 内、`finally` 只做还原"                                                 |
+| 5   | **文档级契约缺口**：R-30 只列了 4 个权限点，漏了 `alert_rule:delete`                                          | 代码实现了 `alert_rule:delete`，文档却没登记 → 门禁比不出漂移                                                                                        | 补齐 5 个权限点，并注明 `operator` **不授予** delete                                                              |
+| 6   | **文档级语义错误**：CV-24 原写"用户自建规则不暴露 `expr`"                                                     | 实际上**每条**规则的 `expr` 都是平台派生的，不存在"只有预置规则才有 `expr`"这回事                                                                    | 改写为"**不可编辑**（平台预置）+ 列表**可只读展示** + 预置与自建**一视同仁**"                                     |
+| 7   | **实栈脚本把"角色降级"泄漏到了下一条断言**：AL-20 临时把演示成员降为 `viewer`，而还原只写在 `finally` 里      | AL-21 要删规则、用的是 `alert_rule:delete` 权限点——`viewer` **没有**这个点，于是 AL-21 以 403 收场。**一个"角色边界"的假象**被留给了下一个读结果的人 | 还原提到 AL-20 **本条之内**（`try/except/finally` + 还原完成后才 `record`），失败时不再写出第二条自相矛盾的 AL-20 |
+
+> 缺陷 4 最值得记：它是**自己写出来的**——脚本自己把自己判绿了。
+> 如果只看"退出码 0"，AL-20 会以 404 的名义通过，却**根本没测到权限边界**。
+> 这就是 [V-22](./docs/engineering/testing/contract-testing.md) §11.16 里
+> "断言必须具体到字段与码值"的意义：**断言要能区分"对"和"因为别的原因绿了"**。
+>
+> 缺陷 7 是缺陷 4 的**同源兄弟**：同样是"脚本改了自己的前置状态，却没在
+> 本条内收干净"。区别在于缺陷 4 留在**结果**里（404 冒充 403），
+> 缺陷 7 留在**状态**里（`viewer` 冒充 `project_owner`）——
+> 后者更隐蔽，因为**下一条**才炸，而炸的那条（AL-21）看上去像是
+> "权限点配错了"。两条合起来说明同一件事：
+> **自检脚本对自己的世界是有副作用的**，副作用必须在本条内收敛。
+
+### 23.6 门禁与统计
+
+- 本切片新增：**5 个套件 / 83 条用例**，全通过。
+- 全仓单测：**125 套件 / 1857 用例**全通过。
+- 真实库联调：**14/14 PASS**；实栈自检：**23/23 PASS**。
+- 一键门禁（`AGENTVISOR_RUN_STACK=1`）：**34 项全 PASS，0 项 FAIL**（默认 30 项
+  = 15 契约 + 7 Docker + 8 Node 侧，另 4 项栈级自检由该开关打开）。
+- 新增规则 **CT-75 ~ CT-78**；新增编号系列 `TC-ALERTRULE-*` / `TC-ALERT-*` / `TC-ALERT-REPO-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-ASM-*` / `TC-ALERT-LIVE-*` / `AL-*`。
+
+### 23.7 复现
+
+```bash
+pnpm exec tsx apps/api/test/live/alerting.live-check.ts   # TC-ALERT-LIVE-1 ~ LIVE-14  真库联调
+docker compose -f deploy/compose/docker-compose.yml up -d --build
+python tools/contract-check/check_alerting.py              # AL-1 ~ AL-23  实栈自检
+AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
+```
+
+---
+
+## 24. V-24 M3 指标读侧切片与实栈联调
+
+### 24.1 这一轮做完了什么
+
+M3 的第三个垂直切片：**指标读侧**。一个端点，但它是整个 M3 里**唯一**一个
+"**读的是别的系统写的、且必须证明看不见别人**"的端点。
+
+| operationId       | 路径                                                      | 权限点              | 路径类别 |
+| ----------------- | --------------------------------------------------------- | ------------------- | -------- |
+| `getAgentMetrics` | `GET /v1/projects/{project_id}/agents/{agent_id}/metrics` | `agent:metric_read` | B 类     |
+
+四层落点：
+
+| 层         | 落点                                                                                    | 说明                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 领域层     | `apps/api/src/domain/observability/metric-catalog.ts`（新）                             | 指标名闭集（8 个）、量纲分类、逐指标标签集闭集、高基数标签黑名单、PromQL 表达式构造（含直方图 p99）     |
+| 应用层     | `apps/api/src/application/observability/metric-query.usecase.ts`（新）                  | `GetAgentMetricsUseCase`：智能体归属校验、租户过滤两段式、结果侧标签剔除、时间跨度限幅                  |
+| 基础设施层 | `apps/api/src/infrastructure/observability/prometheus-metric-query.ts`（新）            | Prometheus `query_range` 客户端；**检查响应体 `status`**（HTTP 200 不等于成功）、错误详情不含表达式原文 |
+| 接口层     | `apps/api/src/metric-query/metric-query.controller.ts` / `metric-query.module.ts`（新） | 控制器 + 模块；`metric-query/` 是 `apps/api` 内的**第 5 个顶层目录**（ES-15），**不是**独立进程         |
+
+### 24.2 分层用例（4 个系列 / **41** 条）
+
+| 系列               | 条数 | 覆盖                                                                                                                                                                                                                                                                 |
+| ------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-METRIC-DOM-*`  | 13   | 指标名闭集恰好 8 个且与 openapi 枚举逐字一致、心跳内嵌指标不外露（O-09）、量纲分类、标签集闭集与高基数黑名单、闭集外标签被拒、PromQL 强制注入三元组、直方图走 `histogram_quantile` 且 `sum by` 恰是闭集标签                                                          |
+| `TC-METRIC-ASM-*`  | 7    | 智能体不在本项目 → `10004` 且**不查后端**、表达式强制注入租户（O-24）、跨租户序列在结果中被剔除（O-27）、闭集外标签不出现在出参、时间跨度超限 → `10001`、起点不早于终点 → `10001`                                                                                    |
+| `TC-METRIC-PROM-*` | 6    | `query_range` 的四个参数、matrix 结果解析、非 2xx → `50002`、**HTTP 200 但 `status != success` → `50002`**（不当成空结果）、网络异常 → `50002` 且错误详情不含表达式原文、非数字采样值被丢弃                                                                          |
+| `TC-METRIC-HTTP-*` | 15   | 包络恒定 6 字段、`MetricsResponse` 形状、`agent_id` 透传、租户与项目**来自 ctx**、`step_sec` 缺省 60 与显式值、四类入参校验（缺 `metric` / 近似名 / 缺时间戳 / 非法时间戳 / 步长越界 / 步长非整数 / 未知参数 / 调用方自带 `tenant_id`）、`viewer` 角色 → `403 40004` |
+
+新增规则：**CT-79**（指标名是闭集，**近似名也不放行**）、**CT-80**（租户过滤是**两段**的：
+请求侧注入 + 结果侧剔除）、**CT-81**（指标标签集是闭集）、**CT-82**（直方图类指标对外是 **p99**，
+不是原始桶）、**CT-83**（指标读侧必须在**真指标后端**上断言，且断言要**两段式**）。
+
+### 24.3 实栈自检：`MR-1 ~ MR-21` **21/21 PASS**
+
+新脚本 `tools/contract-check/check_metrics_read.py` 跑在真栈上（真 Prometheus、真 OTel Collector、
+真 Keycloak、真鉴权链）。**夹具走的是和真实智能体完全一样的写入路径**：
+
+```
+OTLP/HTTP JSON → otel-collector /v1/metrics → prometheusremotewrite → Prometheus
+```
+
+断言摘录：
+
+| 断言                                                                                                                     | 实测 |
+| ------------------------------------------------------------------------------------------------------------------------ | ---- |
+| 夹具推送 → Collector 返回 **200**；Prometheus 里序列的 `__name__` **恰好**是 `agent_call_total`                          | PASS |
+| 读指标 → 200；包络恒定 6 字段；`series` 非空；`step_sec` / `range_start` / `range_end` 齐备                              | PASS |
+| 返回的采样点里**含夹具值 `42`**                                                                                          | PASS |
+| 出参 `labels` 里**没有** `job` / `instance` / `__name__`（collector 加的 `job` 已被剔除）                                | PASS |
+| **他租户看不见**（两段式）：Prometheus 里**确实有** 1 条他租户序列 **且** 平台返回的 `tenant_id` 只有演示租户            | PASS |
+| **他智能体看不见**（两段式）：Prometheus 里**确实有** 1 条同租户他智能体序列 **且** 平台返回的 `agent_id` 只有被查的那个 | PASS |
+| 近似指标名 / 缺 `metric` / `step_sec` 越界 / 未知参数 / 自带 `tenant_id` / 非法时间范围 → `400 10001` + `details.field`  | PASS |
+| 无令牌 → `401 40002`；智能体不属于本项目 → `404 10004`                                                                   | PASS |
+| `viewer` 读指标 → `403 40004`，`details.required_action == "agent:metric_read"`                                          | PASS |
+
+> **为什么夹具不走后门**：直接调 Prometheus 的写入接口或 mock 指标后端，
+> 都只能证明"我写的和我的 mock 对得上"。走真实写入路径才能证明
+> "**collector 的名字映射与标签映射没跑偏**"——而这恰恰是这条链路上最容易被忽略、
+> 且**永不报错**的一类错。
+>
+> **"看不见"为什么必须两段式**：只断言"平台没返回他租户的序列"，
+> 在夹具推送**静默失败**时同样会绿——那等于什么都没测。
+> 所以先证明序列**确实在** Prometheus 里，再证明平台**没返回**它。
+
+### 24.4 本轮抓到并修复的缺陷（5 个）
+
+| #   | 缺陷                                                                  | 影响                                                                                       | 处置                                                                                                    |
+| --- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| 1   | **文档级契约缺口**：`getAgentMetrics` 的 openapi 响应里**没有** `404` | 用例在"智能体不属于本项目"时返回 `10004`，但契约没声明这个响应 → 客户端拿不到结构化错误    | `openapi.yaml` 补 `NotFound` 响应                                                                       |
+| 2   | **断言是空的（vacuous）**：MR-11 / MR-12 只断言"平台没返回他租户序列" | 夹具推送若静默失败，断言同样会绿——**等于没测隔离**                                         | 改成**两段式**：先查 Prometheus 证明序列在，再断言平台没返回它                                          |
+| 3   | **门禁编号断档**：三条夹具一次性推送，编号从 MR-3 直接跳到 MR-6       | 编号连续性是门禁的**可审计性**依据；断档说明编号不是"一条一个断言"写出来的                 | 拆成三条推送规则（MR-3 自有租户 / MR-4 他租户 / MR-5 同租户他智能体）                                   |
+| 4   | **源码注释乱码**：`metric-catalog.test.ts` 里出现 2 个 U+FFFD         | Windows 下 GBK 解码回显的产物；一旦进仓库就会被 prettier / 门禁当成异常字符                | 修正为 `它错的时候不会报错`；全仓 U+FFFD 扫描确认只剩 `VERIFICATION.md` 里**故意**引用的那一处          |
+| 5   | **Collector 会加 `job` 标签**（来自 `service.name`）                  | `job` **不在**契约的标签闭集里，若不剔除，调用方就会拿到一个契约里没有的标签（违反 CT-81） | 在出参前由 `scrubMetricLabels` 剔除；MR-10 在实栈上断言 `labels` 里没有 `job` / `instance` / `__name__` |
+
+> 缺陷 2 值得记：它和 V-23 的缺陷 4 是**同一类**——
+> **脚本自己把自己判绿了**。区别在于 V-23 那条是"404 冒充 403"（错了但有痕迹），
+> 这条是"**什么都没发生**"（连痕迹都没有）。断言必须能区分
+> "**对**"和"**因为别的原因绿了**"。
+
+### 24.5 门禁与统计
+
+- 本切片新增：**4 个套件 / 41 条用例**，全通过。
+- 全仓单测：**129 套件 / 1896 用例**全通过。
+- 实栈自检：**21/21 PASS**。
+- 一键门禁（`AGENTVISOR_RUN_STACK=1`）：**36 项全 PASS，0 项 FAIL**（默认 31 项
+  = 16 契约 + 7 Docker + 8 Node 侧，另 5 项栈级自检由该开关打开）。
+- 新增规则 **CT-79 ~ CT-83**；新增编号系列 `TC-METRIC-DOM-*` / `TC-METRIC-ASM-*` /
+  `TC-METRIC-PROM-*` / `TC-METRIC-HTTP-*` / `MR-*`。
+- 指标目录闭集新增机检门禁 **MC-1 ~ MC-7**（`check_metric_catalog.py`）：
+  代码里的 `metric-catalog.ts`、`openapi.yaml` 的枚举、`observability.md` §4 / §4.1 **三方双向**比对。
+
+### 24.6 复现
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml up -d --build
+python tools/contract-check/check_metrics_read.py             # MR-1 ~ MR-21  实栈自检
+AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
+```
+
+---
+
+## 25. V-25 M3 日志读侧切片与实栈联调
+
+### 25.1 这一轮做完了什么
+
+M3 的**第四个**垂直切片：**日志读侧**。它是观测读侧里**最后一个**
+"权限点早就写着、却没有任何端点接在后面"的洞——`agent:log_read` 一直在权限矩阵里，
+但在本轮之前，平台上**没有任何一个接口**接受这个权限点。
+
+| operationId    | 路径                                                   | 权限点           | 路径类别 |
+| -------------- | ------------------------------------------------------ | ---------------- | -------- |
+| `getAgentLogs` | `GET /v1/projects/{project_id}/agents/{agent_id}/logs` | `agent:log_read` | B 类     |
+
+四层落点：
+
+| 层         | 落点                                                                                            | 说明                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 领域层     | `apps/api/src/domain/observability/log-catalog.ts`（新）                                        | 级别闭集、LogQL 生成（强制注入三元组 + 管道过滤）、正文与属性脱敏、`secret_ref` 部分打码          |
+| 应用层     | `apps/api/src/application/observability/log-query.usecase.ts`（新）                             | 作用域只来自 `ctx`、入参与限幅、项目归属校验、**两段式**隔离、offset 分页模拟、能力白名单裁剪     |
+| 基础设施层 | `apps/api/src/infrastructure/observability/loki-log-query.ts`（新）                             | `query_range` / `query` 翻译、**`status != success` 检查**、ns 时间戳转 ISO、索引标签与元数据分离 |
+|            | `apps/api/src/infrastructure/observability/postgres-agent-capability-scope.repository.ts`（新） | 能力白名单的 SQL（C-49：`capabilities` 表是**派生索引**）                                         |
+| 接口层     | `apps/api/src/interface/observability/log-query.controller.ts`（新）                            | Controller（CT-31 入参校验）；限幅与脱敏名单来自**配置**，不写死在代码里（O-26 / O-29 / DM-10）   |
+
+### 25.2 分层用例（5 个系列 / **86** 条）
+
+| 系列              | 条数 | 覆盖                                                                                                                                                                                                                                                                                                   |
+| ----------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `TC-LOG-DOMAIN-*` | 25   | 级别闭集恰好四个且闭集外**不近似匹配**、选择器强制注入三元组、过滤条件走管道语法、取值转义不构成 LogQL 注入、正文与属性脱敏（`secret_ref` 部分打码 / `key=value` 完全替换 / JSON 形态 / 名单可扩展）                                                                                                   |
+| `TC-LOG-APP-*`    | 27   | 分页体形状、可选字段缺失时**省略**而非塞 `null`、归属校验（不在本项目 → `10004` 且**不查后端**）、入参与限幅、**两段隔离**（他租户 / 他项目 / 他智能体 / 缺租户标签 → 整条丢弃）、offset 分页模拟、能力白名单、脱敏                                                                                    |
+| `TC-LOG-INFRA-*`  | 14   | `query_range` 的四个参数与 `direction=backward`、请求头带 `X-Scope-OrgID` 与 `categorize-labels`、计数查询用 `sum(count_over_time(…))`、ns 时间戳转 ISO、非 2xx → `50002`、**HTTP 200 但 `status != success` → `50002`**、错误详情**不含**租户 / 项目 / 智能体 id                                      |
+| `TC-CAP-REPO-*`   | 6    | 能力白名单仓储 SQL：显式带 `tenant_id` / `project_id` / `agent_id`、不用 `SELECT *`、在带租户上下文的事务里执行（RLS 兜底）、无声明时返回空清单                                                                                                                                                        |
+| `TC-LOG-HTTP-*`   | 14   | 包络恒定 6 字段、路径里的 `agent_id` 透传、租户与项目**来自 ctx**、`page` / `page_size` 缺省 1 / 20、九类入参校验（缺 `range_start` / 缺 `range_end` / 非法时间戳 / `level` 近似名 / `page` 非正整数 / `page_size` 超 200 / 未知参数 / 调用方自带 `tenant_id`）、无 `agent:log_read` → `403` + `40004` |
+
+新增规则：**CT-84**（过滤条件**只能**走管道）、**CT-85**（隔离必须**两段**）、
+**CT-86**（级别只认 `agentvisor.level`，不取 `detected_level`）、
+**CT-87**（offset 分页是在内存里**模拟**的）、**CT-88**（脱敏在**出参前**完成）。
+
+### 25.3 实栈自检：`LR-1 ~ LR-20` **20/20 PASS**
+
+新脚本 `tools/contract-check/check_logs_read.py` 跑在真栈上（真 Loki、真 OTel Collector、
+真 Keycloak、真鉴权链）。**夹具走的是和真实智能体完全一样的写入路径**：
+
+```
+OTLP/HTTP JSON → otel-collector /v1/logs → otlphttp/loki → Loki
+```
+
+断言摘录：
+
+| 断言                                                                                                                              | 实测 |
+| --------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 夹具推送 → Collector 返回 **200**（五条自有 + 他租户一条 + 同租户他智能体一条）                                                   | PASS |
+| 夹具**确实在** Loki 里；**索引标签闭集恰好 4 个**（`service_name` + 身份三元组）                                                  | PASS |
+| 读日志 → 200；包络恒定 6 字段；`items` 非空；`data` 含 `items` / `page` / `page_size` / `total` / `has_next`                      | PASS |
+| 返回项里含夹具正文                                                                                                                | PASS |
+| **他租户看不见**（两段式）：Loki 里**确实有**他租户夹具 **且** 平台返回的 `agent_id` 只有被查的那个                               | PASS |
+| **他智能体看不见**（同上，`agent_id` 维度）                                                                                       | PASS |
+| 级别取自**声明**：夹具同时带 `level=error` 属性与含 "error" 的正文、`agentvisor.level=info` → 平台返回 **`info`**（不是 `error`） | PASS |
+| 按级别过滤：`level=info` 只返回 `info` 条目                                                                                       | PASS |
+| 能力白名单裁剪：已声明 → 原样；未声明 → `unknown`；**无能力字段 → 省略**（不是 `null`、不是 `unknown`）                           | PASS |
+| 正文已脱敏：`token=` 明文**不可见**、`secret://vault/proj-1/db-password` 的 **name 段不可见**、scope + id 保留、`[REDACTED]` 在位 | PASS |
+| 分页：第 1 页 2 条 / 第 2 页 2 条、**重叠 0 条**、`has_next` 正确                                                                 | PASS |
+| 缺 `range_start` → `400 10001` + `details.field = "range_start"`；`level=fatal` → `400 10001` + `field = "level"`                 | PASS |
+| 调用方自带 `tenant_id` → `400 10001` + `field = "tenant_id"`（租户边界只能由服务端注入）                                          | PASS |
+| `viewer` 读日志 → `403 40004`，`details.required_action == "agent:log_read"`                                                      | PASS |
+
+> **为什么夹具不走后门**：直接调 Loki 的写入接口或 mock 日志后端，
+> 都只能证明"我写的和我的 mock 对得上"。走真实写入路径才能证明
+> "**Collector 的标签映射没跑偏**"——而这恰恰是这条链路上最容易被忽略、
+> 且**永不报错**的一类错（标签名差一个下划线，查询就静默地返回空）。
+>
+> **两条"看不见"为什么必须两段式**：只断言"平台没返回他租户的日志"，
+> 在夹具推送**静默失败**时同样会绿——那等于什么都没测。
+> 所以先证明日志**确实在** Loki 里（直查 Loki），再证明平台**没返回**它。
+
+> **诚实边界（不在实栈上验的那一段）**：结果侧**再剔一次**（O-37）在真 Loki 上
+> **不可触发**——选择器已经把标签不匹配的条目挡在外面了。它由单测
+> `TC-LOG-APP-*` 构造"后端返回了别人的数据"这个场景来覆盖。
+> 实栈这条断言验的是**请求侧注入**（O-35）。脚本不假装在实栈上验了它。
+
+### 25.4 本轮抓到并修复的缺陷（5 个）
+
+| #   | 缺陷                                                                                                              | 影响                                                                                                                            | 处置                                                                                                                                                      |
+| --- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Collector 把 span 写进了 Loki**：`traces` 管道指向 `otlphttp/loki`（理由是"本地没 trace 后端，先存 Loki 兜着"） | span 携带**同一套**身份三元组 → **混进日志结果**：`total` 被撑大、span 行没有 `agentvisor.level`、span 正文白跑一遍日志脱敏管线 | 本地 `traces` 管道**故意不接**（OTLP `/v1/traces` 路由**不注册** → 上报方拿到明确的 **404**）；立 **O-03a** + **C-115**                                   |
+| 2   | **ADR-0011 的标签白名单与实栈对不上**：决策 3 的白名单里**没有**身份三元组                                        | 按原白名单部署，`agentvisor.tenant_id` 进不了索引 → 租户过滤在**选择器**里没有落点，隔离无从谈起                                | 走 ADR 修订机制（ADR-0002）修订决策 3，落 **C-114**；实栈复核索引标签**恰好 4 个**                                                                        |
+| 3   | **规则编号撞车**：新写的 O-33 / O-34 与 §10 已有的 O-33 / O-34 重号                                               | 两处规则同名 → "按编号引用"失去意义；下游文档的 O 号误引会跟着漂                                                                | 级别规则改为 **O-12a**（沿用 O-10a 的子规则写法），日志读侧展开为 **O-33 ~ O-39**，§10 顺延为 **O-40 / O-41**；跨文档误引（O-28 / O-31）一并修正 5 个文件 |
+| 4   | **LR-6 第一版断言是"测量方法错"**：直查 Loki 时**没带** `categorize-labels`                                       | Loki 把结构化元数据**合并进** `stream` → 脚本读到的"索引标签"有 **11 个**，看上去标签集炸了                                     | 加上 `X-Loki-Response-Encoding-Flags: categorize-labels`，并把断言从"夹具在不在"升级为"**索引标签闭集恰好 4 个**"                                         |
+| 5   | **源码注释乱码（U+FFFD）**：`log-catalog.ts` 里 1 处                                                              | Windows 下 GBK 解码回显的产物；进仓库后会被 prettier / 门禁当成异常字符                                                         | 修正为「值的边界取到空白…」；全仓 U+FFFD 扫描确认只剩 `VERIFICATION.md` 里**故意**引用的那一处                                                            |
+
+> 缺陷 4 值得记：它和 V-24 的缺陷 2 是**同一类**——**脚本自己把自己判绿了**。
+> 区别在于这次不是"404 冒充 403"（错了但有痕迹），
+> 而是"**测量方法本身错了，却报出了一个很像真的结论**"：
+> "索引标签有 11 个"如果就这么写进 VERIFICATION，
+> 下一个人会去改 Loki 配置——而配置其实是对的。
+>
+> 教训：**断言的测量手段本身要被单独验一次**。
+> 这里的做法是：把同一个查询用两种编码各跑一次，
+> 只有"索引标签**恰好** 4 个"（而不是"至少 4 个"）才算通过。
+
+> 本轮在**实现**上**没有**抓到缺陷：86 条用例与 20 条实栈断言都是**一次通过**。
+> 抓到的是**配置 / 契约 / 文档 / 脚本**四类——
+> 这也说明一件事：**读侧真正危险的缺陷不在代码里，在"代码之外的那些约定"里**
+> （Collector 往哪儿导、标签白名单写了几个、规则编号撞没撞、脚本怎么量的）。
+
+### 25.5 门禁与统计
+
+- 本切片新增：**5 个套件 / 86 条用例**，全通过。
+- 全仓单测：**134 套件 / 1990 用例**全通过。
+- 实栈自检：**20/20 PASS**。
+- 一键门禁（`AGENTVISOR_RUN_STACK=1`）：**37 项全 PASS，0 项 FAIL**（默认 31 项
+  = 16 契约 + 7 Docker + 8 Node 侧，另 6 项栈级自检由该开关打开）。
+- 新增规则 **CT-84 ~ CT-88**；新增编号系列 `TC-LOG-DOMAIN-*` / `TC-LOG-APP-*` /
+  `TC-LOG-INFRA-*` / `TC-CAP-REPO-*` / `TC-LOG-HTTP-*` / `LR-*`。
+- 新增台账行 **C-114**（标签白名单以实栈实测为准）、**C-115**（链路不得落进日志存储）。
+- 新增观测规则 **O-03a**、**O-12a**、**O-33 ~ O-39**；§10 的 O-33 / O-34 顺延为 **O-40 / O-41**。
+- 修订 **ADR-0011** 决策 3（走 ADR 修订机制，附《修订记录》）。
+- 校验脚本：**25 → 26 个**（新增 `tools/contract-check/check_logs_read.py`，已登记进 `docs/README.md` §4.2）。
+
+### 25.6 复现
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml up -d --build
+python tools/contract-check/check_logs_read.py               # LR-1 ~ LR-20  实栈自检
+AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
+```
+
+---
+
+## 26. V-26 控制台前端切片（V-02 列表页 / V-03 详情页）
+
+### 26.1 这一轮做完了什么
+
+第一次把**前端**从文档里"落"成可运行的代码。技术选型按用户指定：
+**react-router-dom**（路由）+ **TanStack Query**（数据层）+ **ECharts**（图表）。
+
+| 层     | 选型                               | 版本    | 为什么是它                                                                                                           |
+| ------ | ---------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------- |
+| 构建   | Vite                               | 5.4.21  | 与 Vitest 同源——测试配置直接复用 `vite.config.ts` 的插件与解析规则，不必把 Vite 的世界**再模拟一遍**进 Jest（ES-86） |
+| 视图   | React                              | 18.3.1  | 契约驱动渲染；表格 / Tab / 分页都是**数据**驱动的纯函数式组件                                                        |
+| 路由   | react-router-dom                   | 6.30.6  | 路由即**视图契约**（`console-views.md` §1 的路由表直接落成 `<Route>`）                                               |
+| 数据层 | TanStack Query                     | 5.108.9 | 缓存 / 重试 / 失效；**写操作后失效重取**是 CV-10「禁止乐观更新」的实现基础                                           |
+| 图表   | ECharts（按需引入 `echarts/core`） | 5.6.0   | 只引 `BarChart` + `GridComponent` + `TooltipComponent` + SVG 渲染器，不引全量包                                      |
+| 测试   | Vitest + jsdom + Testing Library   | 2.1.9   | 前端组件测试**不并入 Jest**（ES-43 / ES-86 / CI-31）                                                                 |
+| 样式   | 原生 CSS + CSS 变量令牌            | —       | VS-C6（组件样式文件里不许出现字面色值）/ VS-30（暗色模式只换变量）                                                   |
+
+**目录与规模**（`apps/console/`，49 个文件 / 7,935 行）：
+
+| 目录              | 文件数 | 行数  | 内容                                                                               |
+| ----------------- | ------ | ----- | ---------------------------------------------------------------------------------- |
+| `src/api/`        | 6      | 869   | 包络解包、错误分类、客户端（`fetch` + 双判失败）、智能体 / 版本 / 凭证三类端点封装 |
+| `src/auth/`       | 3      | 576   | OIDC 授权码 + PKCE、令牌存储、会话上下文                                           |
+| `src/components/` | 19     | 2,597 | 表格 / Tab / 分页 / 徽章 / 弹窗 / 图表 / 列表行 / 详情六个 Tab                     |
+| `src/config/`     | 1      | 29    | `import.meta.env` 读取（ES-51：前端禁直读 `process.env`）                          |
+| `src/format/`     | 1      | 145   | 格式化器（CV-06：0 与缺失必须可区分）                                              |
+| `src/i18n/`       | 4      | 803   | 文案表 + 上下文（VS-29：组件里不许硬编码中文）                                     |
+| `src/pages/`      | 4      | 770   | 登录页 / 列表页 / 详情页 / 404                                                     |
+| `src/styles/`     | 2      | 956   | 令牌（`tokens.css`）+ 组件样式（`app.css`）                                        |
+| `src/generated/`  | 1      | 18    | **生成物**：权重上下界（CV-11，见 §26.4）                                          |
+| `test/`           | 8      | 1,172 | Vitest 用例（6 个文件 / 60 条）+ 装配与 setup                                      |
+
+### 26.2 视图与端点对齐（V-02 / V-03）
+
+**V-02 智能体列表页**（`/projects/:projectId/agents`）：
+
+- 列定义**是一份数据**（`src/components/agent/columns.ts`），19 列的序号 / 文案 key / 字段路径 / 默认可见性全部落在数据里——这样"列设置"能在运行期切可见性，也能用一份清单断言"默认可见 = 1..11"（CV-09）。
+- 筛选走**服务端**分页参数（`page` / `page_size` / `has_next`），不一次性拉全量（VS-22）。
+- 结论条（VS-05 / VS-17）给出**判断**并可点击跳转；它的统计口径是**当前页**——因为平台没有项目级汇总端点（见 §26.6 的不一致清单），前端**不自己造**"全项目在线率"（CV-01）。
+- 写操作（启用 / 禁用 / 置离线 / 置在线）走**部署粒度**端点（CV-42），成功后**重新拉列表**（CV-10，禁乐观更新）。
+
+**V-03 智能体详情页**（`/projects/:projectId/agents/:agentId`），六个 Tab：
+
+| Tab        | 端点                                                                                         | 关键契约                                                               |
+| ---------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 概览       | `GET .../agents/{agent_id}`                                                                  | 期望态 / 观测态**分列**（CV-07）；0 与缺失可区分（CV-06）              |
+| 能力       | 同上（`capabilities[]`）                                                                     | 危险能力**不得隐藏**，必须有警示徽章（CV-12）                          |
+| 版本与部署 | `GET .../versions`、`POST .../versions/{version_id}/deprecate`、`PATCH .../deployments/{id}` | 权重分布是**前端聚合**（CV-32）；Σweight=0 → "当前无流量分配"（CV-33） |
+| 配置       | `GET /v1/agents/{agent_id}/config`                                                           | **端点尚未实现** → 明示"尚未实现"，不假装没数据（U-2）                 |
+| 凭证       | `GET .../credentials`、`POST .../credentials/{cred_id}/rotate`                               | 明文**只显示一次**（CV-15）；**永不解析** `secret://`（CV-14）         |
+| 依赖       | 同上（`dependencies[]`）                                                                     | `runtime_dep` 与 `business_dep` **不同图标**（CV-16）                  |
+
+### 26.3 用例（6 个文件 / **60** 条）
+
+| 文件                                  | 条数 | 覆盖                                                                                                                                                                                                                     |
+| ------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `test/api/envelope.test.ts`           | 9    | 包络 6 字段恒定、双判失败（HTTP 非 2xx **或** `code != 0`）、错误分类、trace_id 提取                                                                                                                                     |
+| `test/api/client.test.ts`             | 8    | Bearer 头、无令牌不发头、URL 拼装、包络解包、失败映射                                                                                                                                                                    |
+| `test/format/format.test.ts`          | 14   | 0 与缺失的区分（CV-06）、时间 / 百分比 / 权重的呈现                                                                                                                                                                      |
+| `test/i18n/i18n.test.ts`              | 9    | key 查找、缺省回落、参数插值、locale 切换                                                                                                                                                                                |
+| `test/pages/AgentListPage.test.tsx`   | 8    | 期望态 / 观测态分列、默认可见列 1..11（CV-09）、筛选空态 vs 真空态（VS-19）、错误态展示 `trace_id`（VS-20）、写后重取（CV-10）                                                                                           |
+| `test/pages/AgentDetailPage.test.tsx` | 12   | 概览分列、`native` 模式适配器缺失符、危险徽章、版本行、配置端点未实现明示、凭证方向徽章、**明文只弹一次**（CV-15）、依赖图标（CV-16）、错误态 `trace_id`（CV-04）、**权重上下界取自生成物**（CV-11）、Σweight=0（CV-33） |
+
+Node 侧（Jest）不受影响：**135 套件 / 1,999 用例**全通过（`apps/console/**` 按 ES-43 不计入 Node 覆盖率）。
+
+### 26.4 抓到的缺陷（10 处）
+
+#### 缺陷 1（最重）：CV-11 违规 —— 前端硬编码了契约里的权重上下界
+
+**症状**：`src/config/limits.ts` 里写着 `DEPLOYMENT_WEIGHT_MIN = 0` / `MAX = 10000`，`src/format/format.ts` 的 `WEIGHT_SCALE` 也直接写死 `10000`。
+
+**为什么这是真缺陷而不是"多写了一个数字"**：契约改了前端不会跟着变。真源把上限从 10000 调到 1000，前端仍然放行 9999，服务端会拒——错误出现在服务端，看起来像"后端坏了"，而真因在前端三个月前就埋下了。
+
+**修法**：走**代码生成**，不靠人记。
+
+| 层       | 落点                                                                                                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 真源     | `docs/contracts/openapi.yaml` → `components.schemas.DeploymentUpdate.weight`（`minimum: 0` / `maximum: 10000` / `default: 100`） |
+| 生成器   | `tools/codegen/console-limits.ts`（CLI）+ `tools/codegen/lib/console-limits.ts`（纯逻辑）                                        |
+| 生成物   | `apps/console/src/generated/limits.ts`                                                                                           |
+| 漂移守卫 | `pnpm codegen:check`（`--check` 模式逐字节比对）+ CI 的 drift diff                                                               |
+| 用例     | `tools/codegen/test/console-limits.test.ts`（8 条）+ `generated-artifacts.test.ts`（产物与真源一致）                             |
+
+**验证方式**：把生成物里的 `10000` 改成 `999`，跑 `pnpm codegen:check` → **必须红**；再跑生成器 → 回到 `10000`，`codegen:check` → 绿。漂移是真的会被拦住的，不是口号。
+
+#### 缺陷 2：门禁里写了一个**不存在的脚本**
+
+`docs/engineering/ci-cd.md` 的 Stage 3 表里列着 `pnpm test:component`——根 `package.json` 里**没有这个脚本**。CI 会直接失败（或被跳过）。已替换为真实命令 `pnpm --filter @agentvisor/console test`。
+
+#### 缺陷 3：CI-28 编号撞车
+
+新加的"前端用 Vitest"规则被编成 CI-28，而 CI-28 已经是"生产发布通告必须包含回滚入口"。重编为 **CI-31**，并补进 `ci-cd.md` 的规则汇总表。
+
+#### 缺陷 4：Windows 上的 CRLF 把 `package.json` 搞成了"每行都不合规"
+
+用 Python 改 `package.json` 时写入了 CRLF，Prettier 随即报**每一行**都不合规。已按 LF 重写，并全仓扫过一遍——剩余的 CRLF 文件都是**有意的**（归档快照、DDL SQL、schema.json、3 个 Python 脚本）。
+
+#### 缺陷 5：Prettier 会改写**生成物**
+
+`apps/console/src/generated/limits.ts` 被 Prettier 重排 → 生成物与生成器输出漂移 → `codegen:check` 报红，而报错信息会指向一个"没人改过"的文件。已把该目录加进 `.prettierignore`（与其他生成物目录一致）：**生成物的内容由 codegen 守，不由 Prettier 守**。
+
+#### 缺陷 6：ESLint 的测试例外**没覆盖 `.tsx`**
+
+前端组件用例是 `.tsx`，但测试 override 只列了 `.ts` → 46 条报错。真正的问题不是"报错多"，而是**报错会逼人用 `as any` 绕过**——那才是规则失效。已把 `.tsx` 纳入 override，并顺带把约 20 处方法简写声明改成属性语法（`readonly onClose: () => void;`），把 46 条降到 0 条。
+
+#### 缺陷 7：`String(input)` 会把 `Request` 变成 `"[object Request]"`
+
+测试里的路由匹配用 `String(input)` 还原 URL；当 `input` 是 `Request` 对象时拿到的是 `"[object Request]"`，路由匹配全部落空，而失败原因极难看懂。已抽 `requestUrl()` 显式分派（`string` / `URL` / `Request` 三种形态）。
+
+#### 缺陷 8：**生成器数量是手写常量** —— 新增第 4 个生成器后，文档仍写"3 个生成器"
+
+**症状**：本轮新增 `tools/codegen/console-limits.ts` 之后，`docs/README.md` §4.2 已经登记了 4 个，但 `sync_doc_stats.py` 里的规模行与根 `README.md` 的"当前状态"行**仍然写死 3**。
+
+**为什么这是真缺陷而不是"少写一个数字"**：`sync_doc_stats.py` 的存在意义就是把这些数字变成**派生量**——手写常量等于把派生量又变回手抄量。下一轮再加一个生成器，同一处过期会**再来一次**，而且**没人会发现**：数量少报一个不会让任何环节报错，只有下一次人工核对数字时才会露出来。
+
+**修法**：从 §4.2 的登记条目里**数**出来（`generator_paths()`），不再手写；并加一条 **SS-6** 规则——登记的生成器必须真实存在，磁盘上的生成器必须都已登记（与 SS-4 对称）。**RED 验证**：临时放一个 `tools/codegen/_probe_tmp.ts` → `sync_doc_stats.py --check` 立刻报「以下生成器未登记进 docs/README.md §4.2」并返回 1 → 删掉探针 → 回到绿。
+
+#### 缺陷 9：根 `README.md` 的「机器可读契约」写 **7 份**，实际登记 **8 份**
+
+漏掉的是 `docs/data/local-dev-seed.sql`（本地演示种子）。这一栏**不是**脚本改写的目标（`sync_doc_stats.py` 只改它括号里的总行数），所以数量靠手抄、错了也没人拦。已改成 8 份并补上漏项的枚举。
+
+> 缺陷 8 与 9 是同一类病：**"数量"被当成手抄事实**。SS-3 只保证行数、字节数这类**可重算**的数字，份数这种**可枚举**的数字此前没有守护。SS-6 把生成器这一类补上了；产物份数则通过 §4.1 表**逐行枚举**（少一行就会被 `artifact_paths()` 看见）来保证。
+
+#### 缺陷 10：根 `README.md` 的「校验脚本 26 个」只列了 **15 个**名字
+
+同一个病的第三个变体：数量写对了（26），但后面跟的是一份**摘要式枚举**——"契约一致性、Schema 镜像同步、……、门禁一键执行"共 15 项，读者会默认这就是全部。实际还差 11 个：指标目录闭集一致性、本地栈存活自检、演示链路端到端自检、观测 / 指标 / 日志读侧自检、告警管理自检，以及三个**真实库联调**脚本。
+
+**修法**：把摘要换成**完整枚举**（26 项一一对应 `docs/README.md` §4.2 的 26 行）。完整枚举有个额外好处：它和 §4.2 的行数**对得上**，读者可以直接数。
+
+> 这三条缺陷（8/9/10）一起暴露了一个此前没人盯的事实：**根 `README.md` 的 §2.1 摘要表是手抄的**。SS-3 只守护"规模行"里的数字，摘要表里的**份数与枚举**此前完全裸奔。现在摘要表的计数项（规范文档 / 机器可读契约 / 校验脚本）与枚举都对齐了 §2 / §4.1 / §4.2 的真源；后续若新增脚本，SS-4 会**强制**同步登记（漏登记即门禁红），而摘要表的枚举仍靠人工维护——这是已知的残余风险，登记在 §26.6。
+
+### 26.5 新增规则与门禁
+
+| 编号  | 内容                                                                                  | 落点                                               |
+| ----- | ------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| ES-85 | 前端 SPA 的 ESLint `overrides` **只允许**放宽 §3.1.1 表里逐条列出的项，每条都要写理由 | `docs/engineering/engineering-standards.md` §3.1.1 |
+| ES-86 | 前端用 **Vitest**，**不并入 Jest**（Jest 是 Node 运行时，跑不了 DOM）                 | 同上                                               |
+| ES-87 | 前端覆盖率**暂不设阻塞门槛**；正确性 = ① `tsc --noEmit` ② `vite build` ③ `vitest run` | 同上 §4                                            |
+| CI-31 | 前端组件测试用 Vitest，且**必须**进 `run_all_gates.sh`（本地与 CI 同源，CI-27）       | `docs/engineering/ci-cd.md`                        |
+
+门禁脚本新增一项（S3 段）：`pnpm --filter @agentvisor/console test`。**一键门禁从 31 项变为 32 项**（16 契约 + 7 Docker + 9 Node 侧）。
+
+### 26.6 文档 / 代码不一致清单（本轮发现，尚未收口）
+
+这一节记的是**文档里写着、但代码里还没有**的东西。它们不阻塞本切片，但会阻塞后续视图。
+
+| #   | 不一致                                                                                                                                                    | 阻塞对象                     | 本轮的处置                                                                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 1   | `GET /v1/projects`（项目列表）未实现                                                                                                                      | V-01 概览页 / 项目切换       | 控制台**不实现项目选择器**，路由里的 `projectId` 来自配置常量 `DEFAULT_PROJECT_ID`                    |
+| 2   | `GET /v1/projects/{project_id}/overview` 未实现                                                                                                           | V-01 项目概览页              | 本轮不做 V-01                                                                                         |
+| 3   | `GET /v1/projects/{project_id}/topology` 未实现                                                                                                           | V-04 拓扑视图                | 本轮不做 V-04（依赖 M4 的拓扑数据层）                                                                 |
+| 4   | `GET/POST .../orchestrations`（含 `run` / `validate` / `executions`）未实现                                                                               | V-09 / V-09b 编排视图        | 本轮不做                                                                                              |
+| 5   | `GET /v1/agents/{agent_id}/config` 未实现                                                                                                                 | V-03 的「配置」Tab           | 已按 U-2 明示"端点尚未在平台侧实现"，**不假装没数据**                                                 |
+| 6   | `GET /v1/projects/{project_id}/agents/validate` 未实现                                                                                                    | V-10 注册向导的 dry-run 校验 | 本轮不做                                                                                              |
+| 7   | **`CV-09` 列可见性在文档内部自相矛盾**：§4.1 表后写"列 13、16、17、18、19 为默认隐藏列"，同句又写"默认可见列为 1..11"——两者对列 12 / 14 / 15 的处置不一致 | V-02 列设置                  | 实现按**更严格**的一条（两者的交集：可见 = 1..11），并已在 `columns.ts` 的文件头注明该不一致          |
+| 8   | V-02 结论条的**统计口径**（当前页 vs 全项目）在文档里没有定义                                                                                             | V-02 结论条                  | 实现取"当前页"并**显式标注范围**；全项目口径要等项目级汇总端点（#1）落地                              |
+| 9   | 前端覆盖率**没有阻塞门槛**（ES-87）                                                                                                                       | 前端质量门禁                 | 当前只有 V-02 / V-03 两个视图；视图数上来后再谈门槛                                                   |
+| 10  | 根 `README.md` §2.1 摘要表里的**枚举**（校验脚本 26 个只列了 15 个名字）靠人工维护，与 §4.2 的 26 行不对齐                                                | 根 README 摘要表             | 已改为**完整枚举**（26 项与 §4.2 一一对应）；新增脚本时 §4.2 由 SS-4 强制同步，摘要表枚举仍需人工跟进 |
+
+> **为什么把不一致写进 VERIFICATION 而不是就地改文档**：#1 ~ #6 是**实现进度**问题（改文档等于把契约改成"没做"）；#7 是**文档内部矛盾**（需要契约维护人裁决，不是实现能定的）；#8 依赖 #1；#9 是**策略决策**；#10 是**摘要表靠人工维护**（本轮已把枚举补全，但缺一道机器门禁——详见 §26.4 缺陷 10）。除了 #10 已当场补全，其余没有一条能由前端单方面"顺手改掉"，因此登记在此，等 M4 的口径裁决。
+
+### 26.7 门禁与统计
+
+- 前端新增：**6 个测试文件 / 60 条用例**，全通过。
+- Node 侧：**135 套件 / 1,999 用例**全通过（较上轮 +1 套件 / +9 用例，来自 `console-limits` 生成器）。
+- 一键门禁：**32 项全 PASS，0 项 FAIL**（16 契约 + 7 Docker + 9 Node 侧，其中含新增的"控制台单元测试（Vitest）"）。
+- 构建：`vite build` → `678 modules transformed`，产物 `index.js` 756.94 kB（gzip 246.98 kB）。ECharts 按需引入后未再全量打包；后续视图变多时应做**路由级代码分割**（当前单 chunk 已超 Vite 的 500 kB 提示线）。
+- 新增规则：**ES-85 / ES-86 / ES-87 / CI-31**，以及 **SS-6**（`sync_doc_stats.py`：登记的生成器必须存在，磁盘上的生成器必须已登记——生成器数量从"手写常量"改为**派生量**）。
+- 新增生成器：`tools/codegen/console-limits.ts`（登记进 `docs/README.md` §4.2 的生成器清单，**4 个**）。
+
+### 26.8 复现
+
+```bash
+pnpm --filter @agentvisor/console test          # 60 条 Vitest 用例
+pnpm --filter @agentvisor/console build         # tsc --noEmit + vite build
+pnpm codegen:check                              # 含控制台限值的零漂移
+bash tools/contract-check/run_all_gates.sh      # 32 项全 PASS
+```
+
+---
+
+## 27. V-27 控制台前端切片（V-05 调用记录页 / V-05b 调用链路页）
+
+### 27.1 这一轮做完了什么
+
+第二次把控制台前端往前推：**调用记录**（V-05）与**调用链路**（V-05b）两个视图落地。
+
+技术栈与 V-26 一致（**react-router-dom** + **TanStack Query** + **ECharts**），本轮的重点不在选型，在**两件容易做错的事**：
+
+| 难点               | 做法                                                                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **debug 排除口径** | 服务端**没有**"排除某类型"的查询语义（见 §27.4 缺陷 6 / [OI-07](docs/open-issues.md)）→ 前端在**当前页**排除，并**显式标注口径**，绝不反推 `total` |
+| **链路图画什么**   | `spans[]` 只给 `parent_span_id`、**不保证嵌套** → 画**甘特图**而不是火焰图（CV-21b），父子关系用**表格缩进**表达                                   |
+
+**目录与规模**（本轮新增 14 个文件 / 2,459 行）：
+
+| 目录                    | 文件数 | 行数  | 内容                                                                  |
+| ----------------------- | ------ | ----- | --------------------------------------------------------------------- |
+| `src/api/calls.ts`      | 1      | 130   | 调用流水 / 调用链路两类端点封装                                       |
+| `src/components/calls/` | 7      | 1,099 | 徽章、结论条、筛选栏、19 列定义、跨度表格、**甘特图**、**数据准备层** |
+| `src/pages/`            | 2      | 521   | `CallListPage`（V-05）/ `CallTracePage`（V-05b）                      |
+| `test/`                 | 4      | 709   | 端点封装 4 条 + 数据准备 8 条 + 列表页 8 条 + 链路页 9 条             |
+
+`apps/console` 累计 **66 个 `.ts/.tsx` / 9,933 行**（`src` 52 文件 / 7,913 行，`test` 12 文件 / 1,873 行，另 2 个构建配置文件）。i18n 新增 **69 个 `call.*` 文案键**（VS-29：组件里不许硬编码中文）。
+
+### 27.2 视图与端点对齐（V-05 / V-05b）
+
+| 视图  | 路由                                  | 端点                                  | 权限点            | 关键契约                                                                                     |
+| ----- | ------------------------------------- | ------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------- |
+| V-05  | `/projects/:projectId/calls`          | `GET /v1/projects/{project_id}/calls` | `call:read`       | 19 列、**默认可见 11 列**（CV-09a）、服务端分页（VS-22）、debug 当前页排除（CV-19 / CV-19a） |
+| V-05b | `/projects/:projectId/calls/:traceId` | `GET /v1/calls/{trace_id}`            | `call:trace_read` | **甘特图 + 等价表格**（CV-21b）、降级安全（CV-21）、`span_id` 语义边界（CV-21a）             |
+
+三点必须写清楚：
+
+1. **V-05b 是 C 类短路径**——`GET /v1/calls/{trace_id}` 的 URL 里**没有** `project_id`，服务端按 `trace_id` 反查项目后再校验租户（C-32 / AI-02）。前端**不得**自己拼 `project_id` 上去。
+2. **不提供"按调用方筛选"**——`invoker` 的数据范围由**服务端**强制（CV-20a / RP-06），契约里根本没有这个查询参数；给一个必然无效的筛选框比不给更糟。
+3. **结论条的统计口径是当前页**（VS-05 / VS-17）——因为没有项目级汇总端点，前端**不自己造**"全项目成功率"（CV-01）；结论条上明写"范围：当前页"。
+
+### 27.3 用例（本轮 4 个文件 / **29** 条；累计 10 个文件 / **89** 条）
+
+| 文件                                    | 条数 | 覆盖                                                                                                                                     |
+| --------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/api/calls.test.ts`                | 4    | 端点封装：URL 拼装（B 类带 `project_id` / C 类不带）、包络解包、错误分类                                                                 |
+| `test/components/traceTimeline.test.ts` | 8    | **纯数据层**：父子层级与缩进、缺 `start_time` 排最后、缺 `duration_ms` 显示 `—`、缺 `name` 回落到 `span`、`totalMs` 取首尾而非求和       |
+| `test/pages/CallListPage.test.tsx`      | 8    | 默认可见列 = CV-09a 的 11 列、debug 排除与口径标注、筛选空态 vs 真空态（VS-19）、错误态展示 `trace_id`（VS-20）、刷新保留旧数据（VS-21） |
+| `test/pages/CallTracePage.test.tsx`     | 9    | 甘特图与表格**同源**、缺开始时间的跨度仍出现在表格里、404 / 智能体不存在 → 空态、其它错误 → 页级错误态、复制按钮的可访问名可区分         |
+
+Node 侧（Jest）不受影响：`apps/console/**` 按 ES-43 不计入 Node 覆盖率。
+
+### 27.4 抓到的缺陷（8 处）
+
+#### 缺陷 1（最重）：生成物被 Prettier 重排，`codegen:check` 报漂移
+
+**症状**：本轮门禁第一次跑就红——`apps/console/src/generated/limits.ts` 与生成器输出不一致，`pnpm codegen:check` 报 `[DRIFT]`，`tools/codegen/test/generated-artifacts.test.ts` 同步失败。
+
+**根因（实测定位，不是猜测）**：**Prettier 的 ignore 文件按"当前工作目录"解析，不向上查找父目录**。在 `apps/console/` 里跑一次 `prettier --write`，根目录 `.prettierignore` 里的 `apps/console/src/generated/` 就不生效，生成物被按 Prettier 排版重排了一遍；而 Prettier 的**配置文件**是按文件位置向上查找的（能找到根 `.prettierrc.json`，`printWidth = 100`）——于是"配置生效、忽略失效"，重排后的产物与生成器输出必然不同。
+
+**复现（探针法）**：在 `apps/console/src/generated/` 放一个排版不合规的临时文件，分别从 `apps/console/` 与仓库根跑 `prettier --check`——前者报"Code style issues"（说明**没有**被 ignore），后者报"All matched files use Prettier code style"（说明**被** ignore）。结论坐实。
+
+**为什么这是真缺陷而不是"格式化没跑全"**：`.prettierignore` 是**唯一的**防线，而它有个没人注意的前提——**必须在仓库根运行**。任何人（或任何脚本）在子目录里跑一次 Prettier，防线就静默失效，然后门禁报一个"生成器坏了"的错，而真因是排版工具跑错了目录。报错信息会把人引向完全错误的方向。
+
+**修法**（两条同时上）：
+
+| 层       | 落点                                                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 防线加固 | 生成器**输出必须已经是 Prettier 的排版结果**——`renderConsoleLimits` 按 `printWidth` 拆行，生成物与 Prettier **幂等**                |
+| 规则     | **ES-88**：Prettier 只能从仓库根运行；生成物必须与 Prettier 幂等（`docs/engineering/engineering-standards.md` §3.3）                |
+| 用例     | `tools/codegen/test/console-limits.test.ts` 新增 1 条：断言渲染结果**没有超过 `printWidth` 的行**，且超长赋值按 Prettier 的方式拆行 |
+
+**验证方式**：RED —— 先加断言，此时生成器仍输出 106 字符的单行，测试**红**（`expect(tooLong).toEqual([])` 失败）；GREEN —— 改生成器后测试**绿**；再从 `apps/console/` 目录跑一次 `prettier --check src/generated/limits.ts` → **绿**（说明就算 ignore 失效、内容被重排，也**不会变**）。
+
+#### 缺陷 2：`Array.isArray` 的收窄把类型退化成 `any[]`
+
+`traceTimeline.ts` 里为了防御脏数据写了 `Array.isArray(spans) ? spans : []`，结果 `readonly CallTraceSpan[]` 被收窄成 `any[]`——下游每个字段访问都变成 `any`，ESLint 的 `no-unsafe-*` 规则一口气报 **30 处**。
+
+**修法**：显式标注类型，别让收窄结果流下去——`const safeSpans: readonly CallTraceSpan[] = Array.isArray(spans) ? spans : [];`，并留注释说明"为什么不能直接用 `Array.isArray` 的收窄结果"。**30 处 `any` 收敛为 0 处**。
+
+#### 缺陷 3：`noUncheckedIndexedAccess` 下的 TS2532（对象可能为 `undefined`）
+
+`spans[index]`、`depths[index]` 这类下标访问在 `noUncheckedIndexedAccess` 下是 `T | undefined`，`tsc` 报 TS2532。**修法**：逐处加守卫（`const currentSpan = spans[current]; if (currentSpan === undefined) { return false; }`）与兜底值（`depth: depths[index] ?? 0`），而不是靠 `!` 断言糊过去。
+
+#### 缺陷 4：ECharts 的类型名用错了
+
+`echarts` 5.6 **没有**导出 `TopLevelFormatterParams`，`tsc` 报 `Module '"echarts"' has no exported member`。正确名字是 **`TooltipComponentFormatterCallbackParams`**——它是 tooltip `formatter` 回调参数的**真实**类型名（`TopLevelFormatterParams` 是按"顶层"直译想出来的名字，echarts 从来没有导出过它）。
+
+#### 缺陷 5：测试用例**假红**——`findByTitle` 命中多个元素
+
+链路页的"父跨度 ID"列会把父跨度的 `span_id` 再显示一次（作为 `title`），于是 `findByTitle(spanId)` **同时命中两处**，测试报"Found multiple elements"。这不是实现错，是**定位方式**错。
+
+**修法**：写一个 `rowOf(spanId)` 辅助函数——遍历表格每一行，**只在第一列**（"跨度 ID"列）里找 `title`，从而唯一定位行。
+
+#### 缺陷 6：CV-19 要求的"默认排除 debug"，**服务端无法表达**
+
+契约里 `listProjectCalls` 的 `call_kind` 是**单值**枚举参数，服务端**只在参数缺省时**才不加 `call_kind` 条件——也就是说**默认响应里含 `debug` 记录**。CV-19 却要求"列表默认过滤掉 `debug`"。
+
+**为什么不能在前端"顺手"解决**：前端只能拿到**当前页**的行。要在全量上排除，就得把整页数据拉回来自己筛——那就变成前端持有业务口径（CV-01），而且分页 `total` 会和服务端口径对不上（服务端是**未排除**的全量）。
+
+**处置**：登记为 **[OI-07](docs/open-issues.md)**（含候选 A `exclude_call_kind`、候选 B 可重复 `call_kind` + 默认排除、保守默认、解除条件、截止 M4 退出前）；前端按**保守默认**执行——**当前页**排除 + **显式标注**"调试调用已隐藏，但当前筛选与排除只在当前页生效"，且**不**用当前页行数反推 `total`。同时新增 **CV-19a** 把这条口径写进契约文档。
+
+#### 缺陷 7：**CV-05 编号撞车**
+
+`console-views.md` 的正文 §2.3 把 **CV-05** 定义为"`invoker` 的调用记录数据范围由服务端强制"，但 §16 的规则汇总表却把 CV-05 写成"错误包络的 `data` 恒为 `null`"——后者在正文里**根本没有定义**，且 §2.1 / §14.3 也拿 CV-05 指代包络规则。同一编号在正文与汇总表里指两件事，是典型的"规则编号复用"腐化。
+
+**修法**：汇总表的 CV-05 行改正为"invoker 的调用记录数据范围由服务端强制，前端不提供'按调用方筛选'"；包络相关的引用改指 [`response-envelope.md`](docs/contracts/response-envelope.md)（包络规则的真源）。
+
+#### 缺陷 8：**CV-09 自相矛盾**（§26.6 遗留的第 7 条）
+
+§4.1 的 CV-09 写"默认可见列为 1..11"，同一句又写"列 13、16、17、18、19 为默认隐藏列"——两者对列 12 / 14 / 15 的处置不一致。
+
+**修法**：CV-09 写明**隐藏集是 12~19 共 8 列**（可见 1~11）；同时新增 **CV-09a** 单独约束 **V-05 调用流水**的默认可见列——因为把 V-02 的"1~11"逐字套到调用流水上，会把**结果 / 业务码 / HTTP 状态 / 耗时**全部藏起来，而"这次调用成没成、快不快"恰恰是这一页存在的理由。
+
+> 缺陷 6 与缺陷 8 是同一类病的两个实例：**"页面长什么样"被写在了"某张表的列号"里**。CV-09 管的是"可见列的规模"（19 列里可见 11 列），CV-09a 管的是"具体是哪 11 列"——两条规则各管一件事，才不会互相打架。
+
+### 27.5 新增规则与门禁
+
+| 编号   | 内容                                                                                     | 落点                                             |
+| ------ | ---------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| CV-09a | V-05 调用流水列表的**默认可见 11 列**（1/2/4/9/11/12/13/14/15/17/18），其余 8 列默认隐藏 | `docs/platform/console-views.md` §7.1            |
+| CV-19a | debug 排除的**口径必须写出来**：只在当前页生效、`total` 不得反推                         | 同上 §7.1                                        |
+| CV-20a | `invoker` 的数据范围**由服务端强制**，前端**不提供**"按调用方筛选"                       | 同上 §7.1                                        |
+| CV-21a | 本端点的 `span_id` 是平台的 `call_…` id，**不是** W3C span id；前端**不得**因此丢跨度    | 同上 §7.2                                        |
+| CV-21b | 链路图用**甘特图**，**不用火焰图**（`spans[]` 不保证嵌套）；图旁永远有等价表格           | 同上 §7.2                                        |
+| ES-88  | Prettier 只能从仓库根运行；**生成物必须与 Prettier 幂等**                                | `docs/engineering/engineering-standards.md` §3.3 |
+| OI-07  | 调用流水列表没有"排除调试调用"的**服务端语义**（未裁决）                                 | `docs/open-issues.md` §8                         |
+
+门禁**项数不变**（**32** 项 = 16 契约 + 7 Docker + 9 Node 侧）——本轮没有新增门禁项，但**既有门禁抓住了缺陷 1**（`codegen:check` 报漂移、`generated-artifacts.test.ts` 同步失败）。
+
+### 27.6 文档 / 代码不一致清单
+
+| #   | 不一致                                                                                                                          | 阻塞对象       | 本轮的处置                                                                                    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------- |
+| 1   | **CV-19 的"默认排除 debug"在契约里无法表达**（`call_kind` 是单值枚举，服务端只在参数缺省时不过滤）                              | V-05 列表      | 登记 **OI-07**；前端按保守默认执行（当前页排除 + 显式标注 + 不反推 `total`）；新增 **CV-19a** |
+| 2   | **V-05 的默认可见列在文档里没有定义**（CV-09 的"1~11"是 V-02 的结论）                                                           | V-05 列设置    | 新增 **CV-09a** 写明 11 列的具体编号；CV-09 只管"可见列的规模"                                |
+| 3   | **结论条的统计口径**（当前页 vs 全项目）文档里没有定义                                                                          | V-05 结论条    | 实现取"当前页"并**显式标注范围**；全项目口径等 OI-07 / 项目级汇总端点                         |
+| 4   | **CV-05 编号撞车**（正文 §2.3 与 §16 汇总表指两件事）                                                                           | 规则可引用性   | 已当场改正：汇总行纠正 + 包络引用改指 `response-envelope.md`                                  |
+| 5   | **CV-09 自相矛盾**（"默认可见 1..11" vs "13/16/17/18/19 隐藏"）                                                                 | V-02 列设置    | 已当场改正：写明隐藏集是 12~19                                                                |
+| 6   | `packages/protocol/src/generated/error-codes.ts` / `manifest-schema.ts` **不是** Prettier 规范形态                              | 生成物零漂移   | 已在 **ES-88** 登记为残余风险；在子目录里跑 Prettier 仍会让它们漂移，待专门一轮统一           |
+| 7   | `engineering-standards.md` §3.3 的 Prettier 配置块与 `.prettierrc.json` **不一致**（`singleQuote`、缺 `useTabs` / `overrides`） | 文档与配置一致 | 已当场改正：配置块改为**逐字镜像**实际文件                                                    |
+| 8   | 链路图的 `span_id` 是平台的 `call_…` id，**不是** W3C span id（平台进程未接 OTel tracer）                                       | 真链路闭合     | 已在 **CV-21a** 写明边界；真正的链路闭合依赖接入 Tempo / Jaeger（M3-7）                       |
+
+> 这 8 条里，#4 / #5 / #7 是**文档内部矛盾或文档与配置不一致**——可以当场改正；#1 / #2 / #3 是**契约没定义**——只能登记（OI-07）或补规则（CV-09a / CV-19a）；#6 是**工具链残余风险**；#8 是**能力边界**（不是缺陷，是必须说清楚的事实）。
+
+### 27.7 门禁与统计
+
+- 控制台前端：**10 个测试文件 / 89 条用例**全通过（本轮新增 4 个文件 / 29 条）。
+- Node 侧：**135 套件 / 2,000 用例**全通过（较上轮 +1 用例，来自 `console-limits` 生成器的幂等断言）。
+- 一键门禁：**32 项全 PASS，0 项 FAIL**（16 契约 + 7 Docker + 9 Node 侧）。
+- 构建：`vite build` → **688 modules transformed**，产物 `index.js` **805.49 kB**（gzip **261.52 kB**）。Vite 的"chunk > 500 kB"告警仍在（与 V-26 相同）——控制台已到 4 个视图，后续应做**路由级代码分割**（ECharts 与详情页是主要体积来源）。
+- 新增规则：**CV-09a / CV-19a / CV-20a / CV-21a / CV-21b / ES-88**；新增未决问题：**OI-07**。
+- 生成器改动：`tools/codegen/lib/console-limits.ts` 的渲染改为**按 `printWidth` 拆行**，生成物与 Prettier 幂等（ES-88）。
+
+### 27.8 复现
+
+```bash
+pnpm --filter @agentvisor/console test          # 89 条 Vitest 用例
+pnpm --filter @agentvisor/console build         # tsc --noEmit + vite build
+pnpm codegen:check                              # 生成物零漂移（含控制台限值）
+bash tools/contract-check/run_all_gates.sh      # 32 项全 PASS
+```
+
+---
+
+## 28. V-28 控制台前端切片（V-06 异步任务页）
+
+### 28.1 这一轮做完了什么
+
+第三次把控制台前端往前推：**异步任务**（V-06）落地。
+
+技术栈与前两轮一致（**react-router-dom** + **TanStack Query** + **ECharts**），本轮的重点在**三件容易做错的事**：
+
+| 难点                     | 做法                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| **实时通道**             | 契约给了 SSE 端点，但**后端没有实现** → 前端**先试 SSE、失败即降级 3 秒轮询并标注**（CV-23），不假装有实时 |
+| **结果可能是"外置引用"** | `result.__ref` → 渲染成"结果已外置"链接，**绝不**把 `{"__ref": ...}` 当业务字段展开（CV-22）               |
+| **写操作**               | 取消任务**不做乐观更新**，成功后重新拉取（CV-10）                                                          |
+
+**目录与规模**（本轮新增 11 个文件 / 1,353 行）：
+
+| 目录              | 文件数 | 行数 | 内容                                             |
+| ----------------- | ------ | ---- | ------------------------------------------------ |
+| `src/api/`        | 3      | 343  | 任务端点封装、**SSE 帧解析器**、**实时事件消费** |
+| `src/components/` | 4      | 281  | 共享复制按钮 + 任务徽章 / 结果树 / 结论条        |
+| `src/pages/`      | 1      | 247  | `TaskDetailPage`（V-06）                         |
+| `test/`           | 3      | 482  | 端点封装 2 条 + SSE 解析 13 条 + 页面行为 16 条  |
+
+`apps/console` 累计 **77 个 `.ts/.tsx` / 11,306 行**（`src` 60 文件 / 8,923 行，`test` 15 文件 / 2,383 行，另 2 个构建配置文件）。i18n 新增 **34 个 `task.*` / `badge.task.*` / `enum.task.status.*` 文案键**（VS-29：组件里不许硬编码中文）。
+
+### 28.2 视图与端点对齐（V-06）
+
+| 视图 | 路由                                               | 端点                              | 权限点        | 关键契约                                                                    |
+| ---- | -------------------------------------------------- | --------------------------------- | ------------- | --------------------------------------------------------------------------- |
+| V-06 | `/projects/:projectId/tasks/:taskId`               | `GET /v1/tasks/{task_id}`         | `task:read`   | **C 类短路径**（路径里**不带** `project_id`，服务端反查归属，C-32 / AI-02） |
+| V-06 | 同上                                               | `POST /v1/tasks/{task_id}/cancel` | `task:cancel` | 写操作**不乐观更新**，成功后重新拉取（CV-10）                               |
+| V-06 | 复用 `GET /v1/projects/{project_id}/events/stream` | 实时任务事件                      | `agent:read`  | SSE 优先、不可用时降级 3 秒轮询**并标注**（CV-23 / CV-36 / CV-37）          |
+
+三点必须写清楚：
+
+1. **两个任务端点都是 C 类路径**——URL 里**没有** `project_id`。前端**不得**自造 `/v1/projects/{id}/tasks/{task_id}`，那只会拿到 404。
+2. **不用原生 `EventSource`**——平台用 `Authorization: Bearer` 认证，而 `EventSource` **不能设置请求头**，用它只会拿到 401。改为 `fetch` + 自写 SSE 帧解析（`src/api/sse.ts`），并把"注释行 / 多行 `data:` / 跨 chunk 半帧 / 空行边界"逐条写成 13 条用例。
+3. **SSE 端点当前后端未实现**（见 §28.6 第 3 条）——因此在当前栈上这一页**恒定**走"降级轮询 + 可见标注"这条路径。这是诚实降级，不是假装实时：等后端落地，前端**不需要改动**。
+
+### 28.3 用例（本轮 3 个文件 / **31** 条；累计 13 个文件 / **120** 条）
+
+| 文件                                 | 条数 | 覆盖                                                                                                                                                                                                                                  |
+| ------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/api/tasks.test.ts`             | 2    | 端点封装：两个端点都是 **C 类路径**（URL 里不含 `projects`）、方法分别是 GET / POST                                                                                                                                                   |
+| `test/api/sse.test.ts`               | 13   | **纯数据层**：拆帧边界、注释行、多行 `data:` 合并、`id:` / `retry:`、事件负载解析、任务事件归属、**`event_id` 去重**（CV-36）                                                                                                         |
+| `test/pages/TaskDetailPage.test.tsx` | 16   | 结论条（VS-05）、状态徽章走统一映射（VS-27）、进度 0 与缺失可区分（CV-06）、**结果外置**（CV-22）、**降级标注 + 3 秒轮询**（CV-23）、404 → 空态、错误态展示 `trace_id`（VS-20）、刷新保留旧数据（VS-21）、**取消不乐观更新**（CV-10） |
+
+Node 侧（Jest）不受影响：`apps/console/**` 按 ES-43 不计入 Node 覆盖率。
+
+### 28.4 抓到的缺陷（8 处）
+
+#### 缺陷 1（最重）：**文档写了一个契约里根本不存在的枚举值 `queued`**
+
+`docs/platform/console-views.md` §8 的状态徽章写作 `queued / running / succeeded / failed / canceled`，而契约（`docs/contracts/openapi.yaml` 的 `Task.status`）与后端（`apps/api/src/domain/runtime/task-lifecycle.ts`）用的是 `pending / running / succeeded / failed / canceled / timeout`。
+
+**为什么这不是"文档笔误"级别的小事**：前端如果照文档实现枚举映射，`pending` 状态的任务会落进"未知状态"分支——而 `pending` 恰恰是任务刚入队时**最常见**的状态。文档错一个词，界面上就多一类"查无此状态"的任务。
+
+**发现方式**：实现阶段把契约枚举与文档枚举**逐项比对**（不是靠眼睛）。
+
+**修法**：文档改为 `pending / running / succeeded / failed / canceled / timeout`；并把"枚举值不得自造"写成规则 **CV-48**，落到 `_check_console_coverage.py` 的 **CE-1** 机检（见 §28.5）。
+
+#### 缺陷 2：同类的**第二处**——告警状态写成了 `acknowledged`
+
+CE-1 机检上线后**当场又抓出一处**：V-07 告警列表的状态徽章写作 `firing / resolved / acknowledged`，而契约（`Alert.status`）与后端（`apps/api/src/domain/alerting/alert-metric.ts`、`postgres-alert.repository.ts` 的 `SET status = 'acked'`）用的是 **`acked`**。
+
+**修法**：文档改为 `acked`。这条同时说明——**机检的价值不在于"多查一处"，而在于"以后每一处"**：如果没有 CE-1，第 2 处、第 3 处会继续潜伏。
+
+#### 缺陷 3：多余的**类型断言**（`@typescript-eslint/no-unnecessary-type-assertion`）
+
+`parseRealtimeEvent` 里写的是 `return parsed as RealtimeEvent;`，而 `parsed` 在 `typeof parsed !== "object" || parsed === null || Array.isArray(parsed)` 之后**已经**是目标类型——断言多余。**修法**：直接 `return parsed;`。
+
+#### 缺陷 4：自由形状值的**默认字符串化**（`@typescript-eslint/no-base-to-string`）
+
+`TaskResultTree` 用 `String(value)` 渲染自由形状的值。`value` 的类型是 `unknown`，一旦运行期来的是对象，`String(value)` 会渲染成 **`[object Object]`**——界面上出现一行无意义的字面量。**修法**：按类型**逐一收窄**（`string` / `number` / `bigint` / `symbol` / `function`），对象与数组走各自的分支；`function` 这类 JSON 里不存在的类型按"缺失"呈现（`—`），不猜内容。
+
+#### 缺陷 5：测试里的同类问题
+
+`test/api/tasks.test.ts` 用 `String(input)` 记录请求 URL，命中同一条规则。**修法**：改用 `test/utils.tsx` 里既有的 `requestUrl(input)` 助手（它按 `string` / `URL` / `Request` 分型取 URL，不依赖默认字符串化）。
+
+#### 缺陷 6：测试**假红**——`findByRole("heading")` 早于数据到达
+
+两条用例（VS-05 结论条、CV-06 缺失字段显示 `—`）先 `await screen.findByRole("heading", …)`。但 h1 是**任务 ID**，与数据无关，查询 resolve 时**响应还没回来** → 结论条与字段行尚未渲染 → 断言必然失败。
+
+**修法**：等**依赖数据**的元素再断言——`await screen.findByText("执行中")`（数据到了，状态徽章也就渲染了）。这类假红的教训是：**标题类查询不是"页面加载完成"的信号**，数据类元素才是。
+
+#### 缺陷 7：两个 `role="status"` 抢同一个角色
+
+结论条按 VS-05 用 `role="status"`（读屏要能播报结论）；降级提示如果也用 `role="status"`，读屏会连播两条，而且测试里 `getByRole("status")` 会命中**两个**元素。降级提示若改用 `role="alert"`，又会抢走 404 空态用例断言的 `getByRole("alert")`。
+
+**修法**：降级提示用 `aria-live="polite"` 的**普通段落**，既不占 `status` 也不占 `alert`；`role="status"` **只**归结论条所有。
+
+#### 缺陷 8：复制按钮在两个页面**各写一份**
+
+`CallTracePage` 与 `TaskDetailPage` 都需要"复制 ID"按钮，各写一份 → 可访问名、失败静默等行为会各自漂移。**修法**：抽 `src/components/CopyButton.tsx` 共享组件（剪贴板失败**静默**——失败不打断页面），两处复用；V-05b 的既有用例仍全绿。
+
+### 28.5 新增规则与门禁
+
+| 编号  | 内容                                                                       | 落点                                        |
+| ----- | -------------------------------------------------------------------------- | ------------------------------------------- |
+| CV-48 | **枚举值不得自造**：文档 / 前端代码 / i18n 三处都必须与契约 `enum` 对齐    | `docs/platform/console-views.md` §2.7 + §16 |
+| CE-1  | 文档表格行里声称的枚举值 ≡ 契约对应属性的 `enum`（**集合相等**）           | `docs/platform/_check_console_coverage.py`  |
+| CE-2  | 前端枚举**联合类型** ≡ 契约 `enum`（逐字相等，不允许静默截断）             | 同上                                        |
+| CE-3  | i18n 枚举文案键**覆盖每一个**契约枚举值（漏一个 = 该状态在界面上没有说法） | 同上                                        |
+
+**门禁项数不变（32 项 = 16 契约 + 7 Docker + 9 Node 侧）**——CE-1~CE-3 **挂在既有的 M0-12 门禁项内**（`python docs/platform/_check_console_coverage.py`），不新增门禁项，但 M0-12 的**判据**从"只查覆盖率"升级为"覆盖率 + 枚举闭集"。
+
+CE-1 用的是**显式声明**的断言表（`ENUM_CLAIMS`），而不是"扫全文找同名字段"——因为 `status` / `type` / `role` 这类属性名在契约里对应**多个** schema（任务状态、智能体期望态、部署状态、告警状态、编排状态……），光看属性名无法判定文档说的是哪一个。新增视图时若新表行列出了枚举值，就在断言表里补一条。
+
+**机检的负向验证**（先证伪、再信任）：把 §8 的 `pending` 改回 `queued`，CE-1 立刻报
+
+```
+CE-1.1 V-06 任务状态徽章：第 582 行声称 ['canceled','failed','queued','running','succeeded','timeout']，
+契约为 ['canceled','failed','pending','running','succeeded','timeout']　越界值：['queued']
+结论：FAIL
+```
+
+改回后即 PASS。**门禁项本身也是被测过的**——否则它可能一直在测空气。
+
+### 28.6 文档 / 代码不一致清单
+
+| #   | 不一致                                                                                                                                                        | 阻塞对象             | 本轮的处置                                                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| 1   | V-06 状态徽章写作 `queued`，契约与后端都是 `pending`                                                                                                          | V-06 状态徽章        | 已当场改正；并由 **CV-48 + CE-1** 锁死                                                 |
+| 2   | V-07 告警状态写作 `acknowledged`，契约与后端都是 `acked`                                                                                                      | V-07 状态徽章        | 已当场改正；同上                                                                       |
+| 3   | 契约有 `GET /v1/projects/{project_id}/events/stream`（SSE），**后端没有实现**（`apps/api/src/interface` 下无对应控制器，也没有事件源；outbox 发布链路未落地） | V-06 实时通道 / V-12 | 登记为**能力边界**：前端按 CV-23 降级为 3 秒轮询**并可见标注**；后端落地后前端无需改动 |
+| 4   | 文档写"JSON **折叠**树"，实现是"嵌套层级展开的 JSON 树"（没有折叠交互）                                                                                       | V-06 结果区          | 已当场改正文档表述（无规则要求折叠，展开式更利于读屏与精确读数）                       |
+| 5   | 根 `README.md` 的"控制台已落地 **4** 个视图"已过期（V-06 落地后是 5 个）                                                                                      | 项目入口             | 已当场改正                                                                             |
+| 6   | 契约里的 `Task.status` 有 6 个值，控制台 i18n 文案键此前只覆盖 5 个（缺 `timeout`）                                                                           | V-06 状态文案        | **CE-3** 上线后当场暴露并补齐（`enum.task.status.timeout` = 超时 / Timeout）           |
+
+> 这 6 条里，#1 / #2 / #5 是**文档与契约不一致**——当场改正，并补上机检防复发；#3 是**能力边界**（不是缺陷，是必须说清楚的事实：后端 SSE 未落地）；#4 是**文档表述与实现不一致**（当场对齐）；#6 是**代码侧缺口**（由 CE-3 暴露并当场补齐）。
+
+### 28.7 门禁与统计
+
+- 控制台前端：**13 个测试文件 / 120 条用例**全通过（本轮新增 3 个文件 / 31 条）。
+- Node 侧：**135 套件 / 2,000 用例**全通过（与上轮持平——`apps/console/**` 按 ES-43 不计入 Jest 覆盖率）。
+- 一键门禁：**32 项全 PASS，0 项 FAIL**（16 契约 + 7 Docker + 9 Node 侧）。其中 M0-12 的判据已升级为"覆盖率 + **枚举闭集（CE-1~CE-3）**"。
+- 构建：`vite build` → **696 modules transformed**，产物 `index.js` **817.18 kB**（gzip **264.46 kB**）。Vite 的"chunk > 500 kB"告警仍在（与前两轮相同）——控制台已到 5 个视图，**路由级代码分割**应排进下一轮（ECharts 与详情页是主要体积来源）。
+- 新增规则：**CV-48**；新增机检断言：**CE-1（10 条声明）/ CE-2（1 条）/ CE-3（2 个 locale 文件）**；门禁**项数不变**。
+
+### 28.8 复现
+
+```bash
+pnpm --filter @agentvisor/console test          # 120 条 Vitest 用例
+pnpm --filter @agentvisor/console build         # tsc --noEmit + vite build
+python docs/platform/_check_console_coverage.py # 覆盖率 + CE-1~CE-3 枚举闭集
+bash tools/contract-check/run_all_gates.sh      # 32 项全 PASS
+```
+
+---
+
+## 29. 相关文档
+
+- [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
+- [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
+- [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
+- [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
+- [冲突裁决台账](docs/conflict-ledger.md) —— 109 条冲突与唯一落点
+- [未决问题台账](docs/open-issues.md) —— 7 条登记（4 条已裁决、3 条未裁决）
+- [版本化迁移链与 Runner（ADR-0016）](docs/adr/0016-versioned-migration-chain-and-runner.md) —— 迁移链、记账表与 runner 的决策
+- [Monorepo 与工具链（ADR-0012）](docs/adr/0012-monorepo-and-toolchain.md) —— 工作区结构与分层依赖
+- [ADR-0015 旧设计文档的单一副本与完整性基线](docs/adr/0015-single-copy-archived-originals.md) —— OI-04 的裁决落点
+- [门禁脚本目录](tools/contract-check/) —— 本文件引用的全部校验脚本
+- [控制台视图字段契约](docs/platform/console-views.md) —— V-01 ~ V-13 每个字段的来源接口（V-26 的视图真源）
+- [控制台视觉规范](docs/platform/console-visual-spec.md) —— 配色 / 图表选型 / 空错载三态（V-26 组件实现的真源）

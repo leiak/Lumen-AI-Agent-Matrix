@@ -1,0 +1,66 @@
+# Loki —— 本地形态：单节点文件系统存储
+auth_enabled: false
+server:
+  http_listen_port: 3100
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+limits_config:
+  retention_period: 336h
+  # ── OTLP 摄入的标签治理（ADR-0011 §3：Loki 的 stream label 只允许低基数字段）──
+  #
+  # **不写这段会怎样**（本地实测过）：Loki 3.1 会把**未命中规则**的资源属性
+  # 全部降级成结构化元数据，**这本身是对的**；真正的风险在于**默认规则**
+  # （`distributor.otlp.default_resource_attributes_as_index_labels`）会把
+  # `service.name` / `service.namespace` / `deployment.environment` 等
+  # 一整串属性提升成 index label。默认名单是**全局的、与本平台无关**的，
+  # 本平台的身份三元组并不在其中——于是 `agentvisor.tenant_id` 只能落到
+  # 结构化元数据里，**没法在 LogQL 选择器里做等值过滤**（ADR-0011 决策 7
+  # 要求租户过滤落在**选择器**里）。
+  #
+  # 所以这里显式收紧成两张表（路径来自 Loki v3.1.1 源码
+  # `pkg/loghttp/push/otlp_config.go` 的 `OTLPConfig` 结构体）：
+  #   - **index_label**（进索引，可做等值选择器）：
+  #     `service.name` + 身份三元组 `agentvisor.tenant_id` /
+  #     `agentvisor.project_id` / `agentvisor.agent_id`；
+  #   - **structured_metadata**（不进索引，可做 `| field="value"` 精确过滤）：
+  #     `level` / `trace_id` / `span_id` / `capability` / `event` 等记录属性。
+  #
+  # `ignore_defaults: true` 的作用：**不继承**上面那串与本平台无关的默认
+  # 名单——否则 `service.namespace` 之类会混进索引，让标签集不再闭集。
+  otlp_config:
+    resource_attributes:
+      ignore_defaults: true
+      attributes_config:
+        - action: index_label
+          attributes:
+            - service.name
+            - agentvisor.tenant_id
+            - agentvisor.project_id
+            - agentvisor.agent_id
+    # 注意：Loki 的 `AttributesConfig` **不允许空规则**
+    # （`attributes or regex must be set`）——想表达"这类属性一律走
+    # 结构化元数据"就必须给一条 `regex: ".*"` 的规则。
+    scope_attributes:
+      - action: structured_metadata
+        regex: ".*"
+    log_attributes:
+      - action: structured_metadata
+        regex: ".*"

@@ -1,0 +1,999 @@
+/*
+ * 控制台组件样式。
+ *
+ * 规则：
+ * - **VS-C6**：本文件**只允许** `var(--vs-*)`。字面色值只出现在 `tokens.css`。
+ * - **VS-02**：数据视图里禁用装饰性元素（阴影 / 渐变 / 立体边框）；
+ *   颜色只承载语义。
+ * - **VS-08 / VS-30**：暗色模式只换令牌，本文件不写任何 `[data-theme]` 分支。
+ * - **VS-07**：数字右对齐、等宽。
+ */
+
+/* ---- 基础 ---- */
+
+body {
+  margin: 0;
+  background: var(--vs-bg-page);
+  color: var(--vs-fg-primary);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-size: var(--vs-fs-md);
+  line-height: 1.5;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 数字：右对齐 + 等宽（VS-07） */
+.vs-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  display: inline-block;
+  min-width: 4ch;
+}
+
+/* 缺失值：弱化（CV-06） */
+.vs-muted {
+  color: var(--vs-fg-muted);
+}
+
+/* ---- 外壳 ---- */
+
+.vs-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.vs-topbar {
+  height: var(--vs-topbar-height);
+  display: flex;
+  align-items: center;
+  gap: var(--vs-space-3);
+  padding: 0 var(--vs-space-4);
+  background: var(--vs-bg-card);
+  border-bottom: 1px solid var(--vs-border);
+}
+
+.vs-topbar__brand {
+  font-weight: 600;
+}
+
+.vs-topbar__spacer {
+  flex: 1;
+}
+
+.vs-topbar__user {
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vs-shell__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.vs-sidenav {
+  width: var(--vs-sidenav-width);
+  flex: 0 0 var(--vs-sidenav-width);
+  padding: var(--vs-space-3);
+  background: var(--vs-bg-card);
+  border-right: 1px solid var(--vs-border);
+}
+
+.vs-sidenav__item {
+  display: block;
+  padding: var(--vs-space-2) var(--vs-space-3);
+  border-radius: var(--vs-radius-sm);
+  color: var(--vs-fg-primary);
+  text-decoration: none;
+}
+
+.vs-sidenav__item.active {
+  background: var(--vs-bg-subtle);
+  font-weight: 600;
+}
+
+.vs-content {
+  flex: 1;
+  min-width: 0;
+  padding: var(--vs-space-6);
+}
+
+/* ---- 页面 ---- */
+
+.vs-page__header {
+  margin-bottom: var(--vs-space-4);
+}
+
+.vs-page__title {
+  margin: 0;
+  font-size: var(--vs-fs-2xl);
+}
+
+.vs-page__subtitle {
+  margin: var(--vs-space-1) 0 0;
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+}
+
+/* ---- 结论条（VS-05 / VS-17） ---- */
+
+.vs-conclusion {
+  display: flex;
+  align-items: baseline;
+  gap: var(--vs-space-3);
+  padding: var(--vs-space-3) var(--vs-space-4);
+  margin-bottom: var(--vs-space-4);
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-left-width: 4px;
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-conclusion--normal {
+  border-left-color: var(--vs-state-success);
+}
+
+.vs-conclusion--attention {
+  border-left-color: var(--vs-state-warning);
+}
+
+/* 结论档位：异常 / 已取消（任务页用）。 */
+.vs-conclusion--critical {
+  border-left-color: var(--vs-state-danger);
+}
+
+.vs-conclusion--canceled {
+  border-left-color: var(--vs-state-neutral);
+}
+
+/* 不可点击的结论（没有可跳转的明细时）不该看起来可点。 */
+span.vs-conclusion__verdict {
+  cursor: default;
+}
+
+.vs-conclusion__verdict {
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-subtle);
+  color: var(--vs-fg-primary);
+  font-size: var(--vs-fs-sm);
+  font-weight: 600;
+  padding: 2px var(--vs-space-2);
+  cursor: pointer;
+}
+
+.vs-conclusion__text {
+  margin: 0;
+  flex: 1;
+}
+
+.vs-conclusion__scope {
+  color: var(--vs-fg-muted);
+  font-size: var(--vs-fs-xs);
+}
+
+/* ---- 筛选条 ---- */
+
+.vs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--vs-space-3);
+  padding: var(--vs-space-3) var(--vs-space-4);
+  margin-bottom: var(--vs-space-4);
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+}
+
+.vs-field__label {
+  font-size: var(--vs-fs-xs);
+  color: var(--vs-fg-secondary);
+}
+
+.vs-input,
+.vs-select {
+  padding: var(--vs-space-1) var(--vs-space-2);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-card);
+  color: var(--vs-fg-primary);
+  font-size: var(--vs-fs-sm);
+  font-family: inherit;
+}
+
+/* ---- 按钮 ---- */
+
+.vs-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vs-space-1);
+  padding: var(--vs-space-1) var(--vs-space-3);
+  min-height: 28px;
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-card);
+  color: var(--vs-fg-primary);
+  font-size: var(--vs-fs-sm);
+  font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.vs-button:disabled {
+  color: var(--vs-fg-muted);
+  cursor: not-allowed;
+}
+
+.vs-button--primary {
+  background: var(--vs-state-info);
+  border-color: var(--vs-state-info);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-button--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--vs-fg-secondary);
+}
+
+.vs-button--danger {
+  color: var(--vs-state-danger);
+}
+
+/* ---- 表格 ---- */
+
+.vs-table-wrapper {
+  overflow-x: auto;
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-table__th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  font-weight: 600;
+  color: var(--vs-fg-secondary);
+  padding: var(--vs-space-2) var(--vs-space-3);
+  border-bottom: 1px solid var(--vs-border);
+  background: var(--vs-bg-card);
+  white-space: nowrap;
+}
+
+.vs-table__td {
+  padding: var(--vs-space-2) var(--vs-space-3);
+  border-bottom: 1px solid var(--vs-border);
+  vertical-align: middle;
+}
+
+.vs-table__td--actions,
+.vs-table__th--actions {
+  white-space: nowrap;
+}
+
+.vs-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vs-space-1);
+}
+
+.vs-link {
+  color: var(--vs-state-info);
+}
+
+/* ---- 徽章（VS-04 / VS-09 / VS-13 / VS-25） ---- */
+
+.vs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vs-space-1);
+  padding: 1px var(--vs-space-2);
+  border-radius: var(--vs-radius-sm);
+  font-size: var(--vs-fs-xs);
+  white-space: nowrap;
+}
+
+/* 期望态 = 方块 + 浅底深字 */
+.vs-badge--expected {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+  border: 1px solid var(--vs-border-strong);
+}
+
+.vs-badge--expected-active {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+  border-color: var(--vs-state-expected-active);
+}
+
+.vs-badge--expected-archived {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+  border-color: var(--vs-state-expected-archived);
+}
+
+.vs-badge--expected-deleted {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+  border-color: var(--vs-state-expected-deleted);
+  text-decoration: line-through;
+}
+
+/* 观测态 = 圆点 + 浅底深字；unknown 与 disabled 必须不同（VS-09） */
+.vs-badge--observed {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--observed-online {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--observed-degraded {
+  background: var(--vs-badge-warning-bg);
+  color: var(--vs-badge-warning-fg);
+}
+
+.vs-badge--observed-offline {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+.vs-badge--observed-disabled {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--observed-unknown {
+  background: var(--vs-badge-unknown-bg);
+  color: var(--vs-badge-unknown-fg);
+}
+
+/* ---- ID 单元格 ---- */
+
+.vs-id {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vs-space-1);
+}
+
+.vs-id__text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.vs-id__copy {
+  border: none;
+  background: transparent;
+  color: var(--vs-fg-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+/* ---- 标签组 ---- */
+
+.vs-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--vs-space-1);
+}
+
+.vs-tag {
+  padding: 0 var(--vs-space-2);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-subtle);
+  font-size: var(--vs-fs-xs);
+}
+
+/* ---- 错误 / 空 / 骨架（VS-18 ~ VS-23） ---- */
+
+.vs-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--vs-space-3);
+  padding: var(--vs-space-3) var(--vs-space-4);
+  margin-bottom: var(--vs-space-4);
+  border: 1px solid var(--vs-state-critical);
+  border-radius: var(--vs-radius-md);
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+.vs-error__body {
+  flex: 1;
+}
+
+.vs-error__title,
+.vs-error__summary,
+.vs-error__hint,
+.vs-error__trace {
+  margin: 0 0 var(--vs-space-1);
+}
+
+.vs-error__trace code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.vs-empty {
+  padding: var(--vs-space-8) var(--vs-space-4);
+  text-align: center;
+  background: var(--vs-bg-card);
+  border: 1px dashed var(--vs-border);
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-empty--filtered {
+  border-style: solid;
+  border-color: var(--vs-state-warning);
+  background: var(--vs-badge-warning-bg);
+  color: var(--vs-badge-warning-fg);
+}
+
+.vs-empty__title {
+  margin: 0 0 var(--vs-space-2);
+  font-weight: 600;
+}
+
+.vs-empty__description {
+  margin: 0;
+  color: var(--vs-fg-secondary);
+}
+
+.vs-skeleton {
+  padding: var(--vs-space-3);
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-skeleton__row {
+  display: flex;
+  gap: var(--vs-space-3);
+  padding: var(--vs-space-2) 0;
+}
+
+.vs-skeleton__cell {
+  flex: 1;
+  height: 14px;
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-subtle);
+}
+
+/* ---- 分页（VS-22） ---- */
+
+.vs-pagination {
+  display: flex;
+  align-items: center;
+  gap: var(--vs-space-3);
+  padding: var(--vs-space-3) var(--vs-space-1);
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-pagination__nav {
+  display: flex;
+  align-items: center;
+  gap: var(--vs-space-2);
+}
+
+/* ---- 列设置（CV-09） ---- */
+
+.vs-column-settings {
+  margin-top: var(--vs-space-2);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-column-settings__summary {
+  cursor: pointer;
+  color: var(--vs-fg-secondary);
+}
+
+.vs-column-settings__body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vs-space-3);
+  padding: var(--vs-space-3) 0;
+}
+
+.vs-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vs-space-1);
+}
+
+/* ---- 模态框 ---- */
+
+.vs-modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--vs-fg-primary);
+  opacity: 0.4;
+}
+
+.vs-modal__dialog {
+  width: min(560px, 92vw);
+  max-height: 86vh;
+  overflow: auto;
+  background: var(--vs-bg-card);
+  color: var(--vs-fg-primary);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-lg);
+  opacity: 1;
+}
+
+.vs-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--vs-space-3) var(--vs-space-4);
+  border-bottom: 1px solid var(--vs-border);
+}
+
+.vs-modal__title {
+  margin: 0;
+  font-size: var(--vs-fs-lg);
+}
+
+.vs-modal__body {
+  padding: var(--vs-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-3);
+}
+
+.vs-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--vs-space-2);
+  padding: var(--vs-space-3) var(--vs-space-4);
+  border-top: 1px solid var(--vs-border);
+}
+
+/* ---- 权重分布（CV-32 / CV-33） ---- */
+
+.vs-distribution {
+  border-top: 1px solid var(--vs-border);
+  padding-top: var(--vs-space-3);
+}
+
+.vs-distribution__title {
+  margin: 0 0 var(--vs-space-2);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-distribution__list {
+  list-style: none;
+  margin: 0 0 var(--vs-space-2);
+  padding: 0;
+}
+
+.vs-distribution__item {
+  display: flex;
+  align-items: center;
+  gap: var(--vs-space-3);
+  padding: var(--vs-space-1) 0;
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-distribution__label {
+  flex: 1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* ---- 登录页 ---- */
+
+.vs-login {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--vs-space-3);
+  min-height: 100vh;
+  padding: var(--vs-space-6);
+}
+
+.vs-login__title {
+  margin: 0;
+  font-size: var(--vs-fs-xl);
+}
+
+/* ---- 标签页（详情页 6 个 Tab） ---- */
+
+.vs-tabs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vs-space-1);
+  border-bottom: 1px solid var(--vs-border);
+  margin-bottom: var(--vs-space-4);
+}
+
+.vs-tabs__tab {
+  border: none;
+  background: transparent;
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+  font-family: inherit;
+  padding: var(--vs-space-2) var(--vs-space-3);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.vs-tabs__tab--active {
+  color: var(--vs-fg-primary);
+  font-weight: 600;
+  border-bottom-color: var(--vs-state-info);
+}
+
+.vs-tabs__panel {
+  min-width: 0;
+}
+
+/* ---- 详情页区块 ---- */
+
+.vs-detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-4);
+}
+
+.vs-card {
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+  padding: var(--vs-space-4);
+}
+
+.vs-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vs-space-3);
+  margin-bottom: var(--vs-space-3);
+}
+
+.vs-card__title {
+  margin: 0 0 var(--vs-space-3);
+  font-size: var(--vs-fs-lg);
+}
+
+.vs-card__header .vs-card__title {
+  margin: 0;
+}
+
+.vs-card__description {
+  margin: 0 0 var(--vs-space-3);
+  color: var(--vs-fg-secondary);
+}
+
+.vs-card__schema {
+  margin-top: var(--vs-space-2);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-card__schema summary {
+  cursor: pointer;
+  color: var(--vs-fg-secondary);
+}
+
+/* ---- 字段行（标签 + 值） ---- */
+
+.vs-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--vs-space-2) var(--vs-space-4);
+  margin-bottom: var(--vs-space-3);
+}
+
+.vs-field-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+  min-width: 0;
+}
+
+.vs-field-row__label {
+  font-size: var(--vs-fs-xs);
+  color: var(--vs-fg-secondary);
+}
+
+.vs-field-row__value {
+  font-size: var(--vs-fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.vs-field__error {
+  color: var(--vs-state-danger);
+  font-size: var(--vs-fs-sm);
+  margin: var(--vs-space-1) 0;
+}
+
+.vs-input--textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  resize: vertical;
+}
+
+/* ---- 代码块（Schema / 明文 / 密文引用） ---- */
+
+.vs-code {
+  margin: var(--vs-space-2) 0 0;
+  padding: var(--vs-space-3);
+  background: var(--vs-bg-subtle);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--vs-fs-xs);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- 徽章补充 ---- */
+
+.vs-badge--neutral {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--danger {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+  border: 1px solid var(--vs-state-danger);
+}
+
+/* ---- 依赖类型图标（CV-16：两种类型必须不同） ---- */
+
+.vs-dep-icon {
+  display: inline-block;
+  margin-right: var(--vs-space-1);
+  font-size: var(--vs-fs-sm);
+}
+
+/* ---- 权重分布 ---- */
+
+.vs-distribution__empty {
+  margin: var(--vs-space-2) 0;
+  color: var(--vs-fg-muted);
+}
+
+.vs-distribution__chart {
+  width: 100%;
+  height: 120px;
+  margin: var(--vs-space-2) 0;
+}
+
+.vs-table--compact {
+  font-size: var(--vs-fs-xs);
+}
+
+.vs-table--compact .vs-table__th,
+.vs-table--compact .vs-table__td {
+  padding: var(--vs-space-1) var(--vs-space-2);
+}
+
+/* ---- 顶栏补充 ---- */
+
+.vs-topbar__menu {
+  display: none;
+}
+
+.vs-topbar__locale {
+  display: inline-flex;
+}
+
+/* ---- 调用流水（V-05）---- */
+
+/* 口径提示行：说明"隐藏调试调用"只作用于当前页 */
+.vs-call-scope {
+  margin: var(--vs-space-2) 0;
+  color: var(--vs-fg-muted);
+  font-size: var(--vs-fs-sm);
+}
+
+/* 调用类型 / 调用结果徽章：与期望态/观测态徽章是**不同的语义**，
+   不共用形状与色系（否则"平台错误"会被读成"观测态离线"）。 */
+.vs-badge--call {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--call-success {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--call-warning {
+  background: var(--vs-badge-warning-bg);
+  color: var(--vs-badge-warning-fg);
+}
+
+.vs-badge--call-danger {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+/* ---- 调用链路（V-05b）---- */
+
+.vs-trace-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--vs-space-2);
+}
+
+.vs-trace-heading .vs-page__title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--vs-fs-lg);
+  overflow-wrap: anywhere;
+}
+
+.vs-trace-chart {
+  margin: 0 0 var(--vs-space-4);
+  padding: var(--vs-space-3) var(--vs-space-4);
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-trace-chart__canvas {
+  width: 100%;
+  height: 260px;
+}
+
+.vs-trace-attributes__summary {
+  cursor: pointer;
+  color: var(--vs-state-info);
+  font-size: var(--vs-fs-xs);
+}
+
+.vs-trace-attributes__list {
+  margin: var(--vs-space-2) 0 0;
+  font-size: var(--vs-fs-xs);
+}
+
+.vs-trace-attributes__entry {
+  display: flex;
+  gap: var(--vs-space-2);
+}
+
+/* ---- 异步任务（V-06）---- */
+
+/* 任务状态徽章：单一维度的状态集，与"期望态 / 观测态"不是一回事，
+   所以不复用那套形状与色系。 */
+.vs-badge--task {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--task-info {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--task-success {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--task-warning {
+  background: var(--vs-badge-warning-bg);
+  color: var(--vs-badge-warning-fg);
+}
+
+.vs-badge--task-danger {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+/* 进度条：只在 running 时出现（进度在其它状态下没有意义）。 */
+.vs-progress {
+  position: relative;
+  height: 8px;
+  margin: 0 0 var(--vs-space-3);
+  background: var(--vs-bg-subtle);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  overflow: hidden;
+}
+
+.vs-progress__fill {
+  display: block;
+  height: 100%;
+  background: var(--vs-state-info);
+}
+
+/* 结果外置（CV-22）。 */
+.vs-result-external {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--vs-space-2);
+}
+
+/* 自由形状结果的树。 */
+.vs-result-tree {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+}
+
+.vs-result-tree__row {
+  display: flex;
+  gap: var(--vs-space-2);
+  align-items: baseline;
+}
+
+.vs-result-tree__key {
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-result-tree__value {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vs-result-tree__list {
+  margin: 0;
+  padding-left: var(--vs-space-4);
+}
+
+/* 降级提示（CV-23：降级为轮询时必须标注）。 */
+.vs-notice {
+  margin: 0 0 var(--vs-space-3);
+  padding: var(--vs-space-2) var(--vs-space-3);
+  border: 1px solid var(--vs-border);
+  border-left-width: 4px;
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-card);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-notice--warning {
+  border-left-color: var(--vs-state-warning);
+  color: var(--vs-fg-primary);
+}
+
+.vs-task-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-2);
+  align-items: flex-start;
+}

@@ -1,0 +1,56 @@
+{
+  "name": "@agentvisor/health",
+  "version": "0.1.0",
+  "private": true,
+  "description": "观测态垂直切片：裁决内核（纯函数）+ 应用层端口与用例 + PostgreSQL 实现",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./domain": {
+      "types": "./dist/domain/index.d.ts",
+      "default": "./dist/domain/index.js"
+    },
+    "./application": {
+      "types": "./dist/application/index.d.ts",
+      "default": "./dist/application/index.js"
+    },
+    "./infrastructure": {
+      "types": "./dist/infrastructure/index.d.ts",
+      "default": "./dist/infrastructure/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "domain": [
+        "dist/domain/index.d.ts"
+      ],
+      "application": [
+        "dist/application/index.d.ts"
+      ],
+      "infrastructure": [
+        "dist/infrastructure/index.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.3"
+  },
+  "dependencies": {
+    "pg": "^8.13.1",
+    "@agentvisor/protocol": "workspace:*",
+    "@agentvisor/db": "workspace:*",
+    "@agentvisor/tenancy": "workspace:*"
+  }
+}

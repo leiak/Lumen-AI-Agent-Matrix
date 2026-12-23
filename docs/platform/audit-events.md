@@ -1,0 +1,368 @@
+# 审计事件与事件总线
+
+> 谁在什么时候对什么资源做了什么，全部落库可查；平台内的事件分发走 **outbox 表**，语义为 **at-least-once 投递 + 消费端幂等**。
+
+**真源状态**：本文档是**审计动作枚举表、`audit_events.detail` 规范、事件总线投递语义与重试策略**的唯一真源。表结构以 [数据库 DDL](../data/database-ddl.sql) 为准；错误码以 [error-codes.yaml](../contracts/error-codes.yaml) 为准。
+
+## 相关
+
+- [术语表与命名约定](../glossary.md) —— `aud_` / `evt_` 前缀与状态枚举
+- [冲突裁决台账](../conflict-ledger.md) —— C-46（不建 users 表）/ C-58（outbox 重试与去重）/ C-64（RLS 静默过滤）
+- [数据库 DDL](../data/database-ddl.sql) —— `audit_events` / `event_outbox` 表结构与索引
+- [平台 API 契约](../contracts/openapi.yaml) —— `listAuditEvents`、`AuditEvent`、`RealtimeEvent`
+- [多租户隔离](../domain/tenancy-isolation.md) —— 跨租户命中必须写审计
+- [观测性规范](./observability.md) —— 观测数据与审计数据的边界
+
+---
+
+## 1. 覆盖原则
+
+**规则 A-01**：所有**写操作**（注册、更新、删除、启停、轮换、调用、取消、授权变更）**100% 写审计事件**。读操作默认不写，除下列例外。
+
+**规则 A-02**：以下读操作**必须**写审计：
+
+| 场景         | 说明                                                |
+| ------------ | --------------------------------------------------- |
+| 越权访问     | 权限判定失败（`40001` / `40003` / `40004`）         |
+| 跨租户命中   | 服务端发现资源归属与 `ctx.tenant_id` 不一致（C-10） |
+| 凭证使用     | 出向凭证被用于调用智能体                            |
+| 敏感数据读取 | 明文凭证创建 / 轮换响应                             |
+
+**规则 A-03**：审计写入与业务写入**同事务**（`audit_events` 与业务表在同一事务内提交）。审计写失败 → 业务写回滚。
+
+**规则 A-04**：审计表**只追加**，不提供 update / delete 接口（仅保留期到期后的物理清理）。
+
+---
+
+## 2. `audit_events` 表字段
+
+DDL 定义（`docs/data/database-ddl.sql`）：
+
+| 字段            | 类型        | 约束                                      | 说明                           |
+| --------------- | ----------- | ----------------------------------------- | ------------------------------ |
+| `id`            | TEXT        | PK，`^aud_[0-9A-HJKMNP-TV-Z]{26}$`        | 审计事件 ID，前缀 `aud_`       |
+| `tenant_id`     | TEXT        | NOT NULL，FK → `tenants(id)`              | 租户边界；RLS 依据列           |
+| `project_id`    | TEXT        | 可空                                      | 平台级动作（租户管理）为空     |
+| `actor_id`      | TEXT        | NOT NULL                                  | 执行者标识，见 §3              |
+| `actor_type`    | TEXT        | NOT NULL，CHECK ∈ `{user, system, agent}` | 执行者类型                     |
+| `action`        | TEXT        | NOT NULL                                  | 动作名，枚举见 §5              |
+| `resource_type` | TEXT        | NOT NULL                                  | 资源类型，枚举见 §5            |
+| `resource_id`   | TEXT        | 可空                                      | 资源 ID；平台级动作为空        |
+| `trace_id`      | TEXT        | 可空                                      | 关联链路，格式 `tr_<26位ULID>` |
+| `ip`            | TEXT        | 可空                                      | 来源 IP                        |
+| `user_agent`    | TEXT        | 可空                                      | 来源 UA                        |
+| `detail`        | JSONB       | NOT NULL DEFAULT `{}`                     | 动作附加信息，见 §6            |
+| `created_at`    | TIMESTAMPTZ | NOT NULL DEFAULT `now()`                  | 发生时间（UTC）                |
+
+索引：`idx_audit_tenant_time` / `idx_audit_project_time` / `idx_audit_resource` / `idx_audit_trace`。
+
+**规则 A-05**：`audit_events` 参与 RLS（策略基于 `tenant_id`）。查询必须走带 `tenant_id` 条件的仓储方法。
+
+**规则 A-06**：应用层**不得**依赖"影响行数为 0"来推断越权——RLS 对不可见行是静默过滤而非报错（C-64）。归属校验必须在查询前显式完成。
+
+---
+
+## 3. 执行者（actor）
+
+**规则 A-07（C-46）**：平台**不建 users 表**。用户身份由外部 IdP（OIDC）负责，所有用户相关列一律存 OIDC `sub`。
+
+| `actor_type` | `actor_id` 取值                                                           | 典型场景                       |
+| ------------ | ------------------------------------------------------------------------- | ------------------------------ |
+| `user`       | OIDC `sub`（如 `0o2abc123`）                                              | 控制台操作、开放 API 调用      |
+| `system`     | 平台内部服务标识（如 `scheduler` / `health-evaluator` / `retention-job`） | 定时任务、健康裁决、清理       |
+| `agent`      | `agt_` 前缀的智能体 ID                                                    | 智能体自助注册、心跳、状态上报 |
+
+**规则 A-08**：`user` 的 `actor_id` **不透明、不解析**：平台不解析姓名、邮箱、部门，只存 `sub` 原值与 `user_agent` / `ip`。
+
+**规则 A-09**：`agent` 类型的审计事件必须能通过 `resource_id` 或 `detail.agent_id` 关联到智能体，且必须可由 `X-Agent-Key` 反查校验（C-40：以 key 反查出的 `agent_id` 为准）。
+
+**规则 A-10**：平台内部服务之间的调用**不算**智能体（C-59），`actor_type='system'`。
+
+---
+
+## 4. 资源类型（`resource_type`）
+
+| `resource_type`           | 对应表                                                     | ID 前缀 |
+| ------------------------- | ---------------------------------------------------------- | ------- |
+| `tenant`                  | `tenants`                                                  | `tn_`   |
+| `project`                 | `projects`                                                 | `prj_`  |
+| `environment`             | `environments`                                             | `env_`  |
+| `member`                  | `project_members`                                          | `mb_`   |
+| `agent`                   | `agents`                                                   | `agt_`  |
+| `agent_version`           | `agent_versions`                                           | `agv_`  |
+| `capability`              | `capabilities`                                             | `cap_`  |
+| `deployment`              | `agent_deployments`                                        | `dep_`  |
+| `instance`                | `agent_instances`                                          | `inst_` |
+| `credential`              | `agent_credentials_inbound` / `agent_credentials_outbound` | `cred_` |
+| `dependency`              | `agent_dependencies`                                       | `adp_`  |
+| `config`                  | `agent_config_items`                                       | `cfg_`  |
+| `call`                    | `call_records`                                             | `call_` |
+| `task`                    | `tasks`                                                    | `tsk_`  |
+| `alert_rule`              | `alert_rules`                                              | `alr_`  |
+| `alert`                   | `alerts`                                                   | `alt_`  |
+| `orchestration`           | `orchestrations`                                           | `orc_`  |
+| `orchestration_execution` | `orchestration_executions`                                 | `exec_` |
+
+**规则 A-11**：`resource_type` 必须是上表中的值或 `system`（平台自身设置，如 `platform_settings`）。
+
+---
+
+## 5. 审计动作枚举表
+
+命名规则：`<resource>.<verb>`，全小写，下划线分词。保留期统一取 `platform_settings.retention.default` 的 `audit_events_days`（默认 **365 天**）。
+
+| action                      | 触发者                | 资源类型      | 记录 detail        | 保留期 |
+| --------------------------- | --------------------- | ------------- | ------------------ | ------ |
+| `tenant.create`             | user                  | tenant        | 是                 | 365 天 |
+| `tenant.update`             | user                  | tenant        | 是                 | 365 天 |
+| `tenant.suspend`            | user / system         | tenant        | 是                 | 365 天 |
+| `project.create`            | user                  | project       | 是                 | 365 天 |
+| `project.update`            | user                  | project       | 是                 | 365 天 |
+| `project.archive`           | user                  | project       | 是                 | 365 天 |
+| `project.delete`            | user                  | project       | 是                 | 365 天 |
+| `environment.create`        | user / system         | environment   | 是                 | 365 天 |
+| `environment.update`        | user                  | environment   | 是                 | 365 天 |
+| `member.add`                | user                  | member        | 是                 | 365 天 |
+| `member.remove`             | user                  | member        | 是                 | 365 天 |
+| `member.role_change`        | user                  | member        | 是                 | 365 天 |
+| `agent.register`            | user / agent          | agent         | 是                 | 365 天 |
+| `agent.register_failed`     | user / agent          | agent         | 是                 | 365 天 |
+| `agent.update`              | user                  | agent         | 是                 | 365 天 |
+| `agent.archive`             | user                  | agent         | 是                 | 365 天 |
+| `agent.delete`              | user                  | agent         | 是                 | 365 天 |
+| `agent_version.create`      | user / agent          | agent_version | 是                 | 365 天 |
+| `agent_version.deprecate`   | user                  | agent_version | 是                 | 365 天 |
+| `agent_version.retire`      | user / system         | agent_version | 是                 | 365 天 |
+| `deployment.create`         | user                  | deployment    | 是                 | 365 天 |
+| `deployment.update`         | user                  | deployment    | 是                 | 365 天 |
+| `deployment.enable`         | user                  | deployment    | 是                 | 365 天 |
+| `deployment.disable`        | user                  | deployment    | 是                 | 365 天 |
+| `agent.offline`             | user                  | agent         | 是                 | 365 天 |
+| `agent.online`              | user                  | agent         | 是                 | 365 天 |
+| `deployment.delete`         | user                  | deployment    | 是                 | 365 天 |
+| `credential.create`         | user                  | credential    | 是（**不含明文**） | 365 天 |
+| `credential.rotate`         | user                  | credential    | 是（**不含明文**） | 365 天 |
+| `credential.revoke`         | user                  | credential    | 是                 | 365 天 |
+| `credential.used`           | system                | credential    | 是                 | 365 天 |
+| `config.update`             | user / system         | config        | 是                 | 365 天 |
+| `agent.invoke`              | user / agent / system | call          | 是                 | 365 天 |
+| `agent.debug_invoke`        | user                  | call          | 是                 | 365 天 |
+| `task.cancel`               | user                  | task          | 是                 | 365 天 |
+| `task.create`               | user / agent          | task          | 是                 | 365 天 |
+| `alert_rule.create`         | user                  | alert_rule    | 是                 | 365 天 |
+| `alert_rule.update`         | user                  | alert_rule    | 是                 | 365 天 |
+| `alert_rule.delete`         | user                  | alert_rule    | 是                 | 365 天 |
+| `alert.ack`                 | user                  | alert         | 是                 | 365 天 |
+| `alert.resolve`             | system                | alert         | 是                 | 365 天 |
+| `orchestration.create`      | user                  | orchestration | 是                 | 365 天 |
+| `orchestration.update`      | user                  | orchestration | 是                 | 365 天 |
+| `orchestration.run`         | user / system         | orchestration | 是                 | 365 天 |
+| `orchestration.validate`    | user                  | orchestration | 否                 | 365 天 |
+| `authorization.denied`      | user / agent          | system        | 是                 | 365 天 |
+| `tenant_boundary.violation` | system                | system        | 是                 | 365 天 |
+
+**规则 A-12**：新增 action 必须在本表新增一行，**不得**在代码中临时拼接新动作名。
+
+**规则 A-13**：编排校验（`orchestrations/{orc_id}/validate`）记为 `orchestration.validate`，且 `detail` 不记录输入内容。智能体清单校验（`agents/validate`）是**纯只读**操作，不产生业务副作用，**不写审计表**。
+
+**规则 A-14**：`credential.*` 动作的 `detail` **禁止**写入明文密钥、`secret_ref` 全量路径中的密钥名或 `ciphertext`；只允许写 `key_prefix`、凭证类型、方向（inbound/outbound）、轮换来源 ID。
+
+**入向与出向共用同一组动作**：`credential.create` / `credential.rotate` / `credential.revoke`
+对两个方向都写，靠 `detail.direction` 区分（`inbound` / `outbound`）。
+`credential.rotate` 的 `detail.rotated_from` 是**被轮换掉的上一把凭证的 ID**——
+入向轮换它一定**有值**（新旧之间是链），出向轮换同样有值；血缘靠它追溯。
+两个方向的 `detail` 键集合**完全一致**（§6 的 `credential.*` 行），不因方向分叉。
+
+**规则 A-15**：`agent.invoke` 与 `agent.debug_invoke` 的 `detail` 只写**元信息**（`call_kind` / `result` / `duration_ms` / `biz_code`），**不写**输入输出正文。
+
+---
+
+## 6. `detail` 字段规范
+
+`detail` 为 JSONB，默认 `{}`。按 action 分组，键集合固定：
+
+| action 组                                          | 允许的键                                                                                                                                                              |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `*.create` / `*.update`                            | `changed_fields`（数组：字段名列表）、`before` / `after`（**脱敏后**的快照，仅 `project` / `agent` / `config` / `alert_rule`）                                        |
+| `agent.register` / `agent.register_failed`         | `version`、`version_id`、`deployment_id`、`environment_id`、`manifest_hash`、`outcome`（`applied` / `failed`）、`reason`（失败原因）                                  |
+| `agent_version.create`                             | `agent_id`、`version`、`version_id`、`old_manifest_hash`、`new_manifest_hash`、`breaking`、`allow_breaking`、`breaking_reasons`（破坏性差异清单）                     |
+| `agent_version.deprecate` / `agent_version.retire` | `agent_id`、`version`、`from_status`、`to_status`、`trigger`（`manual` / `lifecycle_date` / `new_version`）、`outcome`（`applied` / `blocked`）、`reason`（阻塞原因） |
+| `*.delete` / `*.archive` / `*.disable`             | `reason`（可选）、`cascade`（被级联影响的对象计数）                                                                                                                   |
+| `deployment.enable` / `deployment.disable`         | `from_status`、`to_status`、`reason`（可选）                                                                                                                          |
+| `agent.offline` / `agent.online`                   | `reason`（可选）                                                                                                                                                      |
+| `credential.*`                                     | `credential_type`、`direction`、`key_prefix`、`rotated_from`                                                                                                          |
+| `agent.invoke` / `agent.debug_invoke`              | `call_kind`、`result`、`duration_ms`、`biz_code`、`http_status`、`capability`、`version_id`                                                                           |
+| `task.*`                                           | `task_status`、`error_code`                                                                                                                                           |
+| `alert.*`                                          | `rule_id`、`severity`、`metric`、`metric_value`、`threshold`                                                                                                          |
+| `orchestration.*`                                  | `orchestration_name`、`version`、`execution_id`、`temporal_run_id`                                                                                                    |
+| `authorization.denied`                             | `required_permission`、`role`、`target_resource_type`、`target_resource_id`、`error_code`                                                                             |
+| `tenant_boundary.violation`                        | `expected_tenant_id`、`actual_tenant_id`、`resource_type`、`resource_id`                                                                                              |
+
+**规则 A-16**：`detail` 中**禁止**出现：明文密钥、Token、请求体 / 响应体原文、用户 PII（姓名 / 邮箱 / 手机号）、密钥服务返回的密钥名。
+
+**规则 A-39**（C-81）：写入前的**脱敏管线**按**精确键名**放行 `key_prefix`——白名单只有这一个键。
+其余任何键名里含 `key` / `secret` / `ciphertext` / `token` / `password` / `plaintext` 的，
+连同其**嵌套位置**的值一律**整体删除**（不保留原键）。
+放行必须用**精确相等**而不是"键名包含 `key_prefix`"——否则 `my_key_prefix` 这类键会被误放行。
+`key_prefix` 是允许的（§6 的 `credential.*` 行、A-14），不是敏感信息：它是给人看的展示前缀，不含密钥材料。
+
+**规则 A-40**（自举凭证）：签发 / 吊销**自举凭证**（`type='bootstrap'`、`scope='tenant'`）
+写的仍是 `credential.create` / `credential.revoke` 两个 action，
+`resource_type = credential`，靠 `detail.credential_type = "bootstrap"` 区分。
+
+不新增 action 的理由：审计动作表是**闭集**（A-12），每加一个 action 都要同步
+OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**语义上就是一把凭证**，
+它的 `detail` 键集合与 `credential.*` **完全一致**（`credential_type` /
+`direction` / `key_prefix` / `rotated_from`），因此复用现成的 action 最省事，
+也最不容易出现"两套几乎一样的动作名"。
+
+其中 `detail.direction` 恒为 `inbound`——bootstrap key 是**智能体 → 平台**方向的凭证
+（智能体出示给平台），只是它**不绑定**任何智能体。
+
+**版本生命周期动作的语义补充**：
+
+- `agent_version.deprecate` / `agent_version.retire` 的 `trigger` 区分**人工调用废弃端点**（`manual`）、**生命周期日期到期自动迁移**（`lifecycle_date`）与**新版本发布连带废弃旧版本**（`new_version`）；`outcome` 区分迁移**已生效**（`applied`）与**被阻塞**（`blocked`）。
+- `agent_version.create` 的 `detail` 是 §8.4（version-compat）要求的**同事务审计**：`old_manifest_hash` / `new_manifest_hash` 用于回答"这次到底改了什么"，`breaking` / `allow_breaking` 用于回答"破坏性这件事是谁确认的"，`breaking_reasons` 是差异清单（路径 + 差异类型 + 说明）。
+- `outcome = "blocked"` 只出现在 LF-09 场景（版本仍被 `enabled` 部署引用，平台不自动退役），且**同一版本只记一次**——自动迁移每次读取都会重新判定，不去重会在审计表里刷屏。
+- `agent.register` 记录**注册成功**（含一次性 Agent Key 的签发事实，但 `detail` **不含**明文，`key_prefix` 也不写入此处）；`agent.register_failed` 记录**注册流程走到健康检查失败**这一步——版本与部署已落库，但部署期望态被退回 `draft`。失败响应**不含凭证明文**（C-69）。
+- `deployment.update` 的 `detail.changed_fields` 只列**本次实际改动**的字段名（`weight` / `display_name_override` / `config`）；什么都没改时不写审计。
+- `deployment.enable` / `deployment.disable` 记录**部署期望态**迁移：`from_status` 是迁移前的期望态，`to_status` 是迁移后的期望态（`enabled` / `disabled`）。这一组键**优先于** `*.disable` 通配组（`reason` 仍是可选键），因为迁移类动作必须能回答"从什么态迁到了什么态"。**目标态幂等命中时不写审计**（状态没变就没有状态变更事件）。
+- 部署期望态迁移的审计 `resource_type = deployment`、`resource_id = deployment_id`（**不是** `agent_id`）——灰度期一个智能体有多条部署，按智能体聚合会丢失粒度。
+- `agent.offline` / `agent.online` 是**观测侧**的人工覆盖动作（对应 `offlineAgent` / `onlineAgent`），**不改期望态**。它们与 `deployment.enable` / `deployment.disable` 是两回事：`deployment.*` 记录期望态迁移，`agent.offline` / `agent.online` 记录人工干预的观测证据。
+
+**规则 A-17**：`detail` 单条大小上限 **8 KB**；超限截断并置 `detail.truncated = true`。
+
+**规则 A-18**：`before` / `after` 快照必须经过与日志查询相同的脱敏管线；无对应脱敏规则的新增字段一律不写入快照。
+
+---
+
+## 7. 查询与权限
+
+`GET /v1/projects/{project_id}/audit-events`（`listAuditEvents`）：
+
+| 规则 | 内容                                                                                            |
+| ---- | ----------------------------------------------------------------------------------------------- |
+| A-19 | 可见角色：`project_owner` / `project_admin` / `operator`。其他角色返回 `40004`                  |
+| A-20 | 过滤参数：`action` / `actor_id` / `resource_type` / `resource_id` / `range_start` / `range_end` |
+| A-21 | 分页统一为 offset 分页：`page` 从 1 起，`page_size` 默认 20、上限 200（C-17）                   |
+| A-22 | `invoker` 角色**不可见**审计事件（无 `audit:read` 权限点）                                      |
+| A-23 | 查询行为本身也写审计（`system` 类型，资源 `system`），避免"审计查询无痕"                        |
+
+---
+
+## 8. 事件总线（outbox）
+
+### 8.1 `event_outbox` 表字段
+
+| 字段             | 类型        | 约束                                                                              | 说明                     |
+| ---------------- | ----------- | --------------------------------------------------------------------------------- | ------------------------ |
+| `id`             | TEXT        | PK，`^evt_[0-9A-HJKMNP-TV-Z]{26}$`                                                | 事件 ID，前缀 `evt_`     |
+| `tenant_id`      | TEXT        | NOT NULL，FK → `tenants(id)`                                                      | 租户边界                 |
+| `project_id`     | TEXT        | 可空                                                                              | 平台级事件为空           |
+| `event_type`     | TEXT        | NOT NULL                                                                          | 事件类型，取值见 §8.3    |
+| `aggregate_type` | TEXT        | NOT NULL                                                                          | 聚合根类型（如 `agent`） |
+| `aggregate_id`   | TEXT        | NOT NULL                                                                          | 聚合根 ID                |
+| `payload`        | JSONB       | NOT NULL                                                                          | 事件正文                 |
+| `dedupe_key`     | TEXT        | NOT NULL，**UNIQUE**                                                              | 去重键                   |
+| `status`         | TEXT        | NOT NULL DEFAULT `pending`，CHECK ∈ `{pending, published, failed, dead_lettered}` | 投递状态                 |
+| `attempts`       | INT         | NOT NULL DEFAULT 0                                                                | 已尝试次数               |
+| `next_retry_at`  | TIMESTAMPTZ | NOT NULL DEFAULT `now()`                                                          | 下次重试时间             |
+| `last_error`     | TEXT        | 可空                                                                              | 最近一次失败原因         |
+| `created_at`     | TIMESTAMPTZ | NOT NULL DEFAULT `now()`                                                          | 创建时间                 |
+| `published_at`   | TIMESTAMPTZ | 可空                                                                              | 成功投递时间             |
+
+索引：`uq_event_outbox_dedupe`（UNIQUE）、`idx_event_outbox_pending`（`status IN ('pending','failed')` 部分索引）。
+
+### 8.2 投递语义（C-58）
+
+**规则 A-24**：语义是 **at-least-once 投递 + 消费端幂等**。平台**不承诺** exactly-once。
+
+**规则 A-25**：业务写与 outbox 写**同一事务**提交（Transactional Outbox），杜绝"业务成功但事件丢失"。
+
+**规则 A-26**：消费者**必须**按 `event_id`（即 `evt_` 前缀 ID）做幂等处理：重复投递视为同一次事件，不得重复产生副作用。
+
+**规则 A-27**：`dedupe_key` **全局唯一**（跨租户）。生成规则：
+
+```
+dedupe_key = "<event_type>:<aggregate_type>:<aggregate_id>:<discriminator>"
+```
+
+- `discriminator` 为业务判别串：状态变更用 `to:<new_state>`，命令类用 `cmd:<command_id>`。
+- 例：`agent.registered:agent:agt_1K2P91GHFKZVE0G9F31RQ3HABX:to:active`
+
+**规则 A-28**：同一业务动作重复执行且 `discriminator` 相同时，**不得**产生第二条 outbox 记录；唯一索引冲突即视为"该事件已入队"，业务侧按幂等成功处理。
+
+**规则 A-29**：重试采用**指数退避**：`next_retry_at = now() + base * 2^(attempts-1)`，并加抖动，上限封顶。平台默认 `base = 30s`、封顶 `1h`。
+
+**规则 A-30**：`attempts` 达到平台上限（默认 **10**）后置 `status='dead_lettered'`，写 `last_error`，并产生一条 `system` 类型的审计事件（资源 `system`）提示人工介入。
+
+**规则 A-31**：`dead_lettered` 的事件**不自动重放**；重放必须由人工触发，且重放前需先修正下游问题。
+
+**规则 A-32**：`published` 状态在成功投递后写入，`published_at` 记录时刻；`published` 与 `dead_lettered` 的记录在保留期（`events_days`，默认 30 天）后清理。
+
+### 8.3 事件类型
+
+`event_type` 取值与 `openapi.yaml` 的 `RealtimeEvent.event_type` 枚举一致：
+
+| 分类           | 事件类型                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| 智能体生命周期 | `agent.online`、`agent.offline`、`agent.degraded`、`agent.disabled`、`agent.registered`、`agent.updated` |
+| 凭证           | `credential.rotated`、`credential.revoked`                                                               |
+| 调用           | `call.started`、`call.finished`、`call.failed`                                                           |
+| 任务           | `task.created`、`task.updated`、`task.finished`                                                          |
+| 告警           | `alert.triggered`、`alert.resolved`                                                                      |
+| 配置           | `config.updated`                                                                                         |
+| 编排           | `orchestration.started`、`orchestration.finished`                                                        |
+
+**规则 A-33**：新增事件类型必须同步修改 `openapi.yaml` 的枚举与本表，两处不一致视为契约漂移。
+
+### 8.4 outbox 状态机
+
+```mermaid
+stateDiagram-v2
+  [*] --> pending: 业务事务提交
+  pending --> published: 投递成功
+  pending --> failed: 投递失败 attempts+1
+  failed --> pending: 到达 next_retry_at
+  failed --> dead_lettered: attempts 达到上限
+  pending --> dead_lettered: attempts 达到上限
+  published --> [*]
+  dead_lettered --> [*]: 人工介入
+```
+
+---
+
+## 9. 审计与 outbox 的关系
+
+| 规则 | 内容                                                                                                                                                                                                |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A-34 | 审计事件**只写 `audit_events`**，**不**通过 outbox 分发；outbox 面向**实时事件流与外部集成**                                                                                                        |
+| A-35 | 需要"既留审计又发实时事件"的动作（如 `agent.registered`）写两处：审计进 `audit_events`，事件进 `event_outbox`                                                                                       |
+| A-36 | outbox 的 `payload` **不复制**审计的 `detail` 全文，只携带实时消费所需的最小字段集                                                                                                                  |
+| A-37 | 审计事件到期后**物理删除**，不做归档搬迁                                                                                                                                                            |
+| A-38 | 审计表**不参与**分区；未来分区化时 `tenant_id` 必须与 `created_at` 一致且不改变 ID 前缀规则                                                                                                         |
+| A-39 | 脱敏管线按**精确键名**放行 `key_prefix`；其余含 `key` / `secret` / `ciphertext` / `token` 的键名整体删除（含嵌套）                                                                                  |
+| A-40 | **自举凭证（bootstrap）复用 `credential.create` / `credential.revoke`**，靠 `detail.credential_type = "bootstrap"` 与智能体级入向凭证区分；不新增 action，也不放宽 A-14 / A-39 的 `detail` 键白名单 |
+
+---
+
+## 10. 保留期与归档
+
+| 数据           | 保留期键            | 默认   |
+| -------------- | ------------------- | ------ |
+| 审计事件       | `audit_events_days` | 365 天 |
+| 事件（outbox） | `events_days`       | 30 天  |
+
+> A-37 / A-38 / A-39 的内容见 [§9 规则表](#9-审计与-outbox-的关系)；A-39 的展开见 [§6](#6-detail-字段规范)。
+
+---
+
+## 11. 落地检查清单
+
+- [ ] 每个写操作在同事务内写 `audit_events`。
+- [ ] `actor_id` 用 OIDC `sub`，平台不建 users 表。
+- [ ] action 全部取自 §5 枚举表，无临时拼接。
+- [ ] `detail` 无明文密钥、无请求/响应体、无 PII，单条 ≤ 8 KB。
+- [ ] outbox 与业务写同事务提交，`dedupe_key` 全局唯一。
+- [ ] 消费者按 `event_id` 幂等；平台不承诺 exactly-once。
+- [ ] `dead_lettered` 有告警与人工介入路径。

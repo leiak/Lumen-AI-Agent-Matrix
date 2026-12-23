@@ -1,0 +1,31 @@
+{
+  "name": "@agentvisor/db",
+  "version": "0.1.0",
+  "private": true,
+  "description": "数据访问层：连接池、RLS 事务边界（SET LOCAL）、Repository 基类",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.3"
+  },
+  "dependencies": {
+    "pg": "^8.13.1",
+    "@agentvisor/protocol": "workspace:*",
+    "@agentvisor/config": "workspace:*",
+    "@agentvisor/logger": "workspace:*"
+  }
+}

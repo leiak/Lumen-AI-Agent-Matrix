@@ -1,0 +1,28 @@
+{
+  "name": "@agentvisor/telemetry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenTelemetry span / 指标 / traceparent 注入（平台只管查询与鉴权配额，不自研采集端）",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.3"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@agentvisor/protocol": "workspace:*"
+  }
+}

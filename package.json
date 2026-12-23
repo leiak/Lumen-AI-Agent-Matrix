@@ -1,0 +1,50 @@
+{
+  "name": "agentvisor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AgentVisor —— 智能体可视化管理平台（monorepo 根）",
+  "packageManager": "pnpm@10.23.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "codegen": "tsx tools/codegen/error-codes.ts && tsx tools/codegen/manifest-schema.ts && tsx tools/codegen/console-limits.ts",
+    "codegen:check": "tsx tools/codegen/error-codes.ts --check && tsx tools/codegen/manifest-schema.ts --check && tsx tools/codegen/console-limits.ts --check",
+    "build": "turbo run build",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tools/tsconfig.json && tsc -p apps/console/tsconfig.json",
+    "test:unit": "jest",
+    "test:coverage": "jest --coverage",
+    "gates": "bash tools/contract-check/run_all_gates.sh"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.10.5",
+    "@typescript-eslint/eslint-plugin": "^8.19.1",
+    "@typescript-eslint/parser": "^8.19.1",
+    "@vitest/coverage-v8": "^2.1.8",
+    "eslint": "^8.57.1",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-import-resolver-typescript": "^3.10.1",
+    "eslint-plugin-agentvisor": "workspace:*",
+    "eslint-plugin-import": "^2.31.0",
+    "jest": "^29.7.0",
+    "prettier": "^3.4.2",
+    "ts-jest": "^29.2.5",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.19.2",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8",
+    "yaml": "^2.6.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@nestjs/core"
+    ]
+  }
+}

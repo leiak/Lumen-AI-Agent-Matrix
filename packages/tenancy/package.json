@@ -1,0 +1,28 @@
+{
+  "name": "@agentvisor/tenancy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RequestContext 与权限点判定（租户边界的应用层强制点）",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.3"
+  },
+  "dependencies": {
+    "@agentvisor/protocol": "workspace:*",
+    "@agentvisor/db": "workspace:*"
+  }
+}

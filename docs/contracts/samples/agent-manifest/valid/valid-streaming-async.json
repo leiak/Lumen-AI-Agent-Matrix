@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.1",
+  "agent": {
+    "name": "contract-reviewer",
+    "display_name": "合同审查助手",
+    "type": "workflow_agent",
+    "version": "1.0.0",
+    "description": "支持流式与异步的长文档审查。"
+  },
+  "project": {
+    "project_id": "prj_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
+    "environment": "dev"
+  },
+  "runtime": {
+    "protocol": "https",
+    "contract_mode": "native",
+    "base_url": "https://agents.internal.example.com",
+    "invoke_path": "/v1/invoke",
+    "health_path": "/v1/health",
+    "streaming": true,
+    "async_task": true,
+    "timeout_ms": 30000
+  },
+  "auth": {
+    "type": "api_key",
+    "header": "X-Agent-Key",
+    "secret_ref": "secret://project/prj_01HZY7K9Q2M4N6P8R0T2V4X6Y8/reviewer_key"
+  },
+  "capabilities": [
+    {
+      "name": "review_contract",
+      "description": "审查合同文本并返回风险项。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clause": {
+                  "type": "string"
+                },
+                "risk": {
+                  "type": "string"
+                }
+              },
+              "required": ["clause", "risk"]
+            }
+          }
+        },
+        "required": ["issues"]
+      },
+      "supports_stream": true,
+      "supports_async": true
+    }
+  ],
+  "resources": {
+    "max_concurrency": 16,
+    "rate_limit_qps": 50
+  },
+  "observability": {
+    "log_report": false,
+    "metrics_report": false,
+    "trace_propagation": false
+  },
+  "health": {
+    "heartbeat_interval_sec": 30,
+    "offline_timeout_sec": 90
+  }
+}

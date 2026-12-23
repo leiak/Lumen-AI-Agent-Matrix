@@ -1,0 +1,28 @@
+{
+  "name": "@agentvisor/worker-alert",
+  "version": "0.1.0",
+  "private": true,
+  "description": "告警引擎 worker：规则评估 → alerts 落库 → 通知",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^10.4.15",
+    "@nestjs/core": "^10.4.15",
+    "@nestjs/platform-express": "^10.4.15",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "@agentvisor/protocol": "workspace:*",
+    "@agentvisor/config": "workspace:*",
+    "@agentvisor/logger": "workspace:*",
+    "@agentvisor/telemetry": "workspace:*",
+    "@agentvisor/db": "workspace:*",
+    "@agentvisor/tenancy": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,1319 @@
+{
+  "schema_version": "1.1",
+  "agent": {
+    "name": "contract-reviewer",
+    "display_name": "合同审查助手",
+    "type": "llm_agent",
+    "version": "1.0.0",
+    "description": "审查合同条款并输出风险标注。"
+  },
+  "project": {
+    "project_id": "prj_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
+    "environment": "dev"
+  },
+  "runtime": {
+    "protocol": "https",
+    "contract_mode": "native",
+    "base_url": "https://agents.internal.example.com",
+    "invoke_path": "/v1/invoke",
+    "health_path": "/v1/health",
+    "streaming": false,
+    "async_task": false,
+    "timeout_ms": 30000
+  },
+  "auth": {
+    "type": "api_key",
+    "header": "X-Agent-Key",
+    "secret_ref": "secret://project/prj_01HZY7K9Q2M4N6P8R0T2V4X6Y8/reviewer_key"
+  },
+  "capabilities": [
+    {
+      "name": "cap_00",
+      "description": "能力 cap_00",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_01",
+      "description": "能力 cap_01",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_02",
+      "description": "能力 cap_02",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_03",
+      "description": "能力 cap_03",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_04",
+      "description": "能力 cap_04",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_05",
+      "description": "能力 cap_05",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_06",
+      "description": "能力 cap_06",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_07",
+      "description": "能力 cap_07",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_08",
+      "description": "能力 cap_08",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_09",
+      "description": "能力 cap_09",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_10",
+      "description": "能力 cap_10",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_11",
+      "description": "能力 cap_11",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_12",
+      "description": "能力 cap_12",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_13",
+      "description": "能力 cap_13",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_14",
+      "description": "能力 cap_14",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_15",
+      "description": "能力 cap_15",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_16",
+      "description": "能力 cap_16",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_17",
+      "description": "能力 cap_17",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_18",
+      "description": "能力 cap_18",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_19",
+      "description": "能力 cap_19",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_20",
+      "description": "能力 cap_20",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_21",
+      "description": "能力 cap_21",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_22",
+      "description": "能力 cap_22",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_23",
+      "description": "能力 cap_23",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_24",
+      "description": "能力 cap_24",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_25",
+      "description": "能力 cap_25",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_26",
+      "description": "能力 cap_26",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_27",
+      "description": "能力 cap_27",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_28",
+      "description": "能力 cap_28",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_29",
+      "description": "能力 cap_29",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_30",
+      "description": "能力 cap_30",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_31",
+      "description": "能力 cap_31",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_32",
+      "description": "能力 cap_32",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_33",
+      "description": "能力 cap_33",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_34",
+      "description": "能力 cap_34",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_35",
+      "description": "能力 cap_35",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_36",
+      "description": "能力 cap_36",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_37",
+      "description": "能力 cap_37",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_38",
+      "description": "能力 cap_38",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_39",
+      "description": "能力 cap_39",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_40",
+      "description": "能力 cap_40",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_41",
+      "description": "能力 cap_41",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_42",
+      "description": "能力 cap_42",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_43",
+      "description": "能力 cap_43",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_44",
+      "description": "能力 cap_44",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_45",
+      "description": "能力 cap_45",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_46",
+      "description": "能力 cap_46",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_47",
+      "description": "能力 cap_47",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_48",
+      "description": "能力 cap_48",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_49",
+      "description": "能力 cap_49",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    },
+    {
+      "name": "cap_50",
+      "description": "能力 cap_50",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": ["text"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": ["result"]
+      },
+      "supports_stream": false,
+      "supports_async": false,
+      "dangerous": false
+    }
+  ],
+  "resources": {
+    "max_concurrency": 16,
+    "rate_limit_qps": 50
+  },
+  "observability": {
+    "log_report": false,
+    "metrics_report": false,
+    "trace_propagation": false
+  },
+  "health": {
+    "heartbeat_interval_sec": 30,
+    "offline_timeout_sec": 90
+  }
+}

@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentvisor.dev/schemas/response-envelope/1.1/response-envelope.schema.json",
+  "title": "AgentVisor 统一响应包络",
+  "description": "平台所有 HTTP API 统一使用此包络。字段集恒定为 6 项：code / message / data / trace_id / request_id / timestamp。details 仅在失败时可出现。失败时 data 恒为 null。",
+
+  "$defs": {
+    "envelope": {
+      "title": "Envelope",
+      "type": "object",
+      "required": ["code", "message", "data", "trace_id", "request_id", "timestamp"],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "description": "业务错误码。0 表示成功，非 0 表示失败。取值见 error-codes.yaml。",
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "description": "英文短描述。可由前端 i18n 映射为中文，勿依赖其做逻辑判断。",
+          "type": "string",
+          "maxLength": 256
+        },
+        "data": {
+          "description": "业务结果。失败时恒为 null。",
+          "nullable": true
+        },
+        "trace_id": {
+          "description": "链路标识，格式 tr_<26位ULID>。",
+          "type": "string",
+          "pattern": "^tr_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "request_id": {
+          "description": "请求标识，回传给调用方用于排障。格式 req_<26位ULID>。",
+          "type": "string",
+          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "timestamp": {
+          "description": "服务端生成时间，ISO 8601 UTC。",
+          "type": "string",
+          "format": "date-time"
+        },
+        "details": {
+          "description": "结构化错误上下文。仅失败时可出现，结构由对应错误码的 details 定义。",
+          "type": "object"
+        }
+      }
+    },
+
+    "page_meta": {
+      "title": "分页元数据",
+      "type": "object",
+      "required": ["items", "page", "page_size", "total", "has_next"],
+      "additionalProperties": false,
+      "properties": {
+        "items": { "type": "array" },
+        "page": { "type": "integer", "minimum": 1, "default": 1 },
+        "page_size": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 },
+        "total": { "type": "integer", "minimum": 0 },
+        "has_next": { "type": "boolean" }
+      }
+    },
+
+    "paged": {
+      "title": "分页响应",
+      "type": "object",
+      "required": ["code", "message", "data", "trace_id", "request_id", "timestamp"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "const": 0 },
+        "message": { "type": "string" },
+        "data": { "$ref": "#/$defs/page_meta" },
+        "trace_id": { "type": "string" },
+        "request_id": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+
+    "invoke_request": {
+      "title": "统一调用请求体",
+      "description": "平台 → 智能体（contract_mode=native）与调用方 → 平台 使用同一结构。",
+      "type": "object",
+      "required": ["capability", "input"],
+      "additionalProperties": false,
+      "properties": {
+        "capability": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "input": {
+          "description": "能力输入。必须符合该能力的 input_schema。",
+          "type": "object"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "stream": { "type": "boolean", "default": false },
+            "async": { "type": "boolean", "default": false },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 600000
+            },
+            "trace_id": {
+              "description": "仅在内部续接场景传入。外部调用方传入的值会被忽略并覆盖为网关生成值。",
+              "type": "string"
+            },
+            "idempotency_key": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        }
+      }
+    },
+
+    "invoke_response": {
+      "title": "统一调用响应体",
+      "type": "object",
+      "required": ["code", "message", "data", "trace_id", "request_id", "timestamp"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "integer" },
+        "message": { "type": "string" },
+        "data": { "type": ["object", "null"] },
+        "trace_id": { "type": "string" },
+        "request_id": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "details": { "type": "object" }
+      }
+    },
+
+    "async_task_accepted": {
+      "title": "异步任务受理响应",
+      "type": "object",
+      "required": ["code", "message", "data", "trace_id", "request_id", "timestamp"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "const": 0 },
+        "message": { "type": "string" },
+        "data": {
+          "type": "object",
+          "required": ["task_id", "status", "poll_url"],
+          "additionalProperties": false,
+          "properties": {
+            "task_id": { "type": "string", "pattern": "^tsk_[0-9A-HJKMNP-TV-Z]{26}$" },
+            "status": { "type": "string", "enum": ["pending", "running"] },
+            "poll_url": { "type": "string" }
+          }
+        },
+        "trace_id": { "type": "string" },
+        "request_id": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+
+    "heartbeat_request": {
+      "title": "心跳上报体",
+      "type": "object",
+      "required": ["instance_id", "status", "timestamp"],
+      "additionalProperties": false,
+      "properties": {
+        "instance_id": { "type": "string", "pattern": "^inst_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "status": {
+          "type": "string",
+          "enum": ["healthy", "degraded", "unhealthy", "unreachable"]
+        },
+        "reason": { "type": "string", "maxLength": 512 },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "inflight": { "type": "integer", "minimum": 0 },
+            "qps": { "type": "number", "minimum": 0 },
+            "memory_mb": { "type": "number", "minimum": 0 },
+            "queue_depth": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+
+    "status_report": {
+      "title": "状态上报体",
+      "type": "object",
+      "required": ["instance_id", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "instance_id": { "type": "string", "pattern": "^inst_[0-9A-HJKMNP-TV-Z]{26}$" },
+        "status": {
+          "type": "string",
+          "enum": ["healthy", "degraded", "unhealthy", "unreachable"]
+        },
+        "reason": { "type": "string", "maxLength": 512 }
+      }
+    }
+  },
+
+  "$ref": "#/$defs/envelope"
+}

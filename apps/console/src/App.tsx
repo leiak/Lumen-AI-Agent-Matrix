@@ -1,0 +1,174 @@
+/**
+ * 控制台入口：provider 栈 + 路由表。
+ *
+ * ## provider 顺序（有依赖，不能换）
+ *
+ * ```
+ * QueryClientProvider   查询缓存
+ *   └ I18nProvider      文案
+ *     └ AuthProvider    令牌（登录 / 续期 / 失效）
+ *       └ ApiProvider   API 客户端（要读令牌、要回调认证失效）
+ *         └ BrowserRouter
+ * ```
+ *
+ * `ApiProvider` 必须在 `AuthProvider` **之内**：客户端要读 access token，
+ * 并在服务端说"未认证"时回调会话层跳登录（AS-13）。
+ */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type ReactNode, useMemo, useRef } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+
+import { ApiProvider } from "./api/ApiContext";
+import { ApiClient } from "./api/client";
+import { useAuth, AuthProvider } from "./auth/AuthContext";
+import { Shell } from "./components/Shell";
+import { DEFAULT_PROJECT_ID } from "./config/env";
+import { I18nProvider } from "./i18n/I18nContext";
+import { AgentListPage } from "./pages/AgentListPage";
+import { AgentDetailPage } from "./pages/AgentDetailPage";
+import { CallListPage } from "./pages/CallListPage";
+import { CallTracePage } from "./pages/CallTracePage";
+import { LoginPage } from "./pages/LoginPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
+import { TaskDetailPage } from "./pages/TaskDetailPage";
+
+/**
+ * 查询客户端。
+ *
+ * 重试策略：**只对幂等的 GET 重试**，且只对网络错误与 5xx 重试——
+ * 4xx 是契约层的结果，重试没有意义（还会放大写操作的风险）。
+ */
+function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: (failureCount, error) => {
+          if (failureCount >= 2) {
+            return false;
+          }
+          const status = (error as { httpStatus?: number }).httpStatus;
+          if (status !== undefined && status >= 400 && status < 500) {
+            return false;
+          }
+          return true;
+        },
+        staleTime: 5_000,
+        refetchOnWindowFocus: false,
+      },
+      mutations: {
+        retry: false,
+      },
+    },
+  });
+}
+
+export function App(): JSX.Element {
+  return (
+    <QueryClientProvider client={useMemo(() => createQueryClient(), [])}>
+      <I18nProvider>
+        <AuthProvider>
+          <ApiBridge>
+            <BrowserRouter>
+              <AppRoutes />
+            </BrowserRouter>
+          </ApiBridge>
+        </AuthProvider>
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+}
+
+/**
+ * 把 API 客户端接到会话上。
+ *
+ * 客户端持**全局**的两件事：令牌读取与认证失效回调。
+ * 两者都用 ref 取最新值，避免每次令牌变化都重建客户端（会连带作废查询缓存）。
+ */
+function ApiBridge({ children }: { children: ReactNode }): JSX.Element {
+  const auth = useAuth();
+  const authRef = useRef(auth);
+  authRef.current = auth;
+
+  const client = useMemo(
+    () =>
+      new ApiClient({
+        getAccessToken: () => authRef.current.accessToken(),
+        onUnauthorized: () => {
+          authRef.current.expire();
+        },
+      }),
+    [],
+  );
+
+  return <ApiProvider client={client}>{children}</ApiProvider>;
+}
+
+function AppRoutes(): JSX.Element {
+  const { status } = useAuth();
+  const location = useLocation();
+
+  if (status === "loading") {
+    return <main className="vs-login" />;
+  }
+
+  if (status === "anonymous") {
+    const returnTo = `${location.pathname}${location.search}`;
+    return <LoginPage returnTo={returnTo} />;
+  }
+
+  return (
+    <Routes>
+      <Route
+        path="/"
+        element={<Navigate to={`/projects/${DEFAULT_PROJECT_ID}/agents`} replace />}
+      />
+      <Route
+        path="/projects/:projectId/agents"
+        element={
+          <ProjectShell>
+            <AgentListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/agents/:agentId"
+        element={
+          <ProjectShell>
+            <AgentDetailPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/calls"
+        element={
+          <ProjectShell>
+            <CallListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/calls/:traceId"
+        element={
+          <ProjectShell>
+            <CallTracePage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/tasks/:taskId"
+        element={
+          <ProjectShell>
+            <TaskDetailPage />
+          </ProjectShell>
+        }
+      />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}
+
+/** 项目作用域的外壳：侧导航里的链接需要知道当前项目 ID。 */
+function ProjectShell({ children }: { children: ReactNode }): JSX.Element {
+  const { projectId = DEFAULT_PROJECT_ID } = useParams<{ projectId: string }>();
+  return <Shell projectId={projectId}>{children}</Shell>;
+}

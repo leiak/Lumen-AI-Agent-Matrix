@@ -1,0 +1,10 @@
+{
+  "name": "@agentvisor/migrate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "一次性数据库迁移 Job 镜像（psql + docs/data/migrations/*.sql），非常驻进程",
+  "scripts": {
+    "migrate": "bash ./entrypoint.sh",
+    "migrate:status": "bash ./entrypoint.sh --status"
+  }
+}

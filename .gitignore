@@ -1,0 +1,88 @@
+# AgentVisor —— 仓库忽略规则
+#
+# 与 ADR-0012（Monorepo 与工具链）、docs/engineering/engineering-standards.md 的
+# 目录结构一致：pnpm workspace（Node/TS）+ 独立 Python 契约脚本（不进 workspace）。
+# 契约真源（docs/contracts/**、docs/data/**）**不得**被忽略——它们是受保护的一等公民
+# （ADR-0002 的冻结对象），generated/ 下的产物才由代码生成并提交。
+
+# ---------------------------------------------------------------- Node / pnpm
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+*.tsbuildinfo
+
+# 构建产物
+dist/
+build/
+out/
+.next/
+.turbo/
+.nuxt/
+*.tsbuildinfo
+
+# 测试与覆盖率
+coverage/
+.nyc_output/
+.vitest/
+__snapshots__/*.snap.new
+
+# ---------------------------------------------------------------- Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.eggs/
+
+# ---------------------------------------------------------------- Java（M5 SDK）
+*.class
+target/
+.gradle/
+
+# ---------------------------------------------------------------- 环境与密钥
+# 绝不入库：本地 .env 只提交 .env.example
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!deploy/certs/*.example.pem
+
+# 本地信封加密的 KEK（`KMS_PROVIDER=local`）——绝不入库。
+# 只排除密钥文件本身，保留目录里的 README（见 deploy/compose/secrets/README.md）。
+deploy/compose/secrets/*
+!deploy/compose/secrets/README.md
+
+# ---------------------------------------------------------------- 编辑器与系统
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# ---------------------------------------------------------------- 本地运行产物
+*.log
+# 压测产物（capacity/README.md 声明"不入版本库"）
+capacity/results/
+tmp/
+.cache/
+docker-data/
+.pgdata/
+.local/
+
+# 根目录下的临时代码转储（codegen_*.txt / ct.txt）——真源在 tools/codegen/**，
+# 这些只是手工排查时留下的重复副本，不入库。
+/codegen_*.txt
+/ct.txt
+
+# 注意：docs/_archive/ 是**受版本控制**的历史快照（唯一副本），不在忽略范围内；
+# 仓库根 doc/ 已按 OI-04 裁决删除（见 docs/adr/0015-single-copy-archived-originals.md），
+# 不得重新引入同名副本目录。

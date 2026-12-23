@@ -1,0 +1,259 @@
+# AgentVisor —— 本地开发环境（docker compose）
+#
+# 真源：docs/engineering/local-dev.md（服务清单、端口、启动顺序的唯一真源）
+#       docs/engineering/deployment-topology.md §1（组件清单与生产形态）
+#
+# 规则 DT-01：本文档与 local-dev.md §1 的服务清单**逐项一致**。
+# 规则 ES-01：平台进程的镜像由 `apps/<app>/Dockerfile` 构建，本文件只引用，不另建 Dockerfile（C-68）。
+#
+# 用法：
+#   cd deploy/compose && cp .env.example .env
+#   docker compose up -d
+name: agentvisor
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: agentvisor-postgres
+    environment:
+      {
+        POSTGRES_USER: postgres,
+        POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-postgres}",
+        POSTGRES_DB: postgres,
+      }
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    healthcheck:
+      {
+        test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"],
+        interval: 5s,
+        timeout: 3s,
+        retries: 20,
+      }
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["${REDIS_PORT:-6379}:6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 20 }
+  nats:
+    image: nats:2.10-alpine
+    command: ["--jetstream", "--store_dir=/data", "--http_port=8222"]
+    ports: ["4222:4222", "8222:8222"]
+    volumes: ["nats-data:/data"]
+    healthcheck:
+      {
+        test: ["CMD-SHELL", "wget --spider -q http://localhost:8222/healthz"],
+        interval: 5s,
+        timeout: 3s,
+        retries: 20,
+      }
+  temporal:
+    # Server 与**系统 worker**（System Worker：Schedule / 内部任务）由同一个镜像内的两个进程提供，
+    # 所以这里**不需要**独立的 `temporal-worker` 容器（早年的 `temporalio/worker` 镜像已不存在）。
+    # 平台的业务工作流执行器是另一个进程：`orchestration-worker`（本仓库 `apps/orchestrator-service`）。
+    image: temporalio/auto-setup:1.25
+    depends_on: { postgres: { condition: service_healthy } }
+    environment: {
+        DB: postgres12,
+        POSTGRES_USER: postgres,
+        POSTGRES_PWD: "${POSTGRES_PASSWORD:-postgres}",
+        POSTGRES_SEEDS: postgres,
+        # 镜像读的是 `DB_PORT`（不是 `POSTGRES_PORT`）：auto-setup.sh 的等待循环与
+        # temporal-sql-tool 调用都用它。不设就会退回 MySQL 的默认值 3306，
+        # 于是容器**永远**停在 "Waiting for PostgreSQL to startup."。
+        DB_PORT: "5432",
+        # 镜像默认把服务绑到**容器自己的 IP**（BIND_ON_IP=容器 IP），
+        # 于是 `127.0.0.1:7233` 连不上、健康检查永远 unhealthy；
+        # 绑 0.0.0.0 才能同时满足「本机探活」与「其他容器按 temporal:7233 访问」。
+        BIND_ON_IP: "0.0.0.0",
+      }
+    ports: ["7233:7233"]
+    healthcheck:
+      {
+        test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/7233"],
+        interval: 5s,
+        timeout: 3s,
+        retries: 30,
+      }
+  temporal-ui:
+    # UI Server 的版本线与 Server **不同**：Server 用 1.x，UI Server 用 2.x。
+    # 官方 temporalio/docker-compose 在 Server 1.25 这一行配的是 UI Server 2.26.2。
+    # 镜像仓库是 `temporalio/ui`——`grafana/temporal` **不存在**（那是抄错的仓库名）。
+    image: temporalio/ui:2.26.2
+    depends_on: { temporal: { condition: service_healthy } }
+    environment: { TEMPORAL_ADDRESS: temporal:7233, TEMPORAL_CORS_ORIGINS: http://localhost:8233 }
+    ports: ["8233:8080"]
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0.2
+    # `--import-realm` 是**必须的**：Keycloak 25 只是把导入目录挂上，
+    # 不加这个开关它**不会**导入（启动日志里连 "Importing realm" 都不会出现）。
+    command: ["start-dev", "--import-realm"]
+    environment: {
+        KC_BOOTSTRAP_ADMIN_USERNAME: "${KEYCLOAK_ADMIN:-admin}",
+        KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:-admin}",
+        KC_HEALTH_ENABLED: "true",
+        KC_HTTP_PORT: "8080",
+        KC_HOSTNAME_STRICT: "false",
+        # 固定对外主机名：默认（`hostname-strict=false`）时 issuer 跟着**请求的 Host 头**走，
+        # 于是 `localhost:8081` 与 `127.0.0.1:8081` 会签出**两个不同的 `iss`**。
+        # 平台对 `iss` 做**精确匹配**（auth-security.md §3.1），
+        # 控制台/脚本用哪个 host 取令牌就决定了令牌能不能用 —— 这不该由请求方决定。
+        # 固定后无论从哪个 host 取令牌，`iss` 恒为 http://localhost:8081/realms/agentvisor。
+        KC_HOSTNAME: "http://localhost:8081",
+      }
+    ports: ["8081:8080"]
+    # realm 导入：Keycloak 启动时自动导入 `/opt/keycloak/data/import` 下的 realm 文件。
+    # 没有它，`.env` 里配的 `AUTH_OIDC_ISSUER=.../realms/agentvisor` 指向的 realm **不存在**
+    # （404），平台拿不到 JWKS、任何用户令牌都验不过。
+    volumes: ["./keycloak:/opt/keycloak/data/import:ro"]
+    healthcheck:
+      {
+        test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"],
+        interval: 10s,
+        timeout: 5s,
+        retries: 30,
+      }
+  minio:
+    # 默认值锁定发行号（对象存储的版本漂移会改变 S3 行为）；`MINIO_IMAGE` 只为
+    # "镜像仓库不可达、但本机已有等价 tag"的受限网络环境留出口（编排层变量，非平台变量）。
+    image: "${MINIO_IMAGE:-minio/minio:RELEASE.2024-09-13T20-26-02Z}"
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      {
+        MINIO_ROOT_USER: "${MINIO_ROOT_USER:-agentvisor}",
+        MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:-agentvisor-local}",
+      }
+    ports: ["${MINIO_PORT:-9000}:9000", "${MINIO_CONSOLE_PORT:-9001}:9001"]
+    volumes: ["minio-data:/data"]
+    healthcheck:
+      {
+        test: ["CMD-SHELL", "curl -fsS http://localhost:9000/minio/health/live || exit 1"],
+        interval: 5s,
+        timeout: 3s,
+        retries: 20,
+      }
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.104.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    ports:
+      [
+        "${OTEL_GRPC_PORT:-4317}:4317",
+        "${OTEL_HTTP_PORT:-4318}:4318",
+        "${OTEL_HEALTH_PORT:-8888}:8888",
+      ]
+    volumes: ["./otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro"]
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    command:
+      [
+        "--config.file=/etc/prometheus/prometheus.yml",
+        "--storage.tsdb.path=/prometheus",
+        "--storage.tsdb.retention.time=15d",
+        "--web.enable-remote-write-receiver",
+      ]
+    ports: ["9090:9090"]
+    volumes: ["./prometheus.yml:/etc/prometheus/prometheus.yml:ro", "prometheus-data:/prometheus"]
+    healthcheck:
+      {
+        test: ["CMD-SHELL", "wget --spider -q http://localhost:9090/-/healthy"],
+        interval: 10s,
+        timeout: 5s,
+        retries: 20,
+      }
+  loki:
+    image: grafana/loki:3.1.1
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    ports: ["3100:3100"]
+    volumes: ["./loki.yaml:/etc/loki/loki.yaml:ro", "loki-data:/loki"]
+    healthcheck:
+      {
+        test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3100/ready"],
+        interval: 10s,
+        timeout: 5s,
+        retries: 20,
+      }
+  api:
+    image: agentvisor-api:dev
+    build: { context: ../.., dockerfile: apps/api/Dockerfile }
+    env_file: [".env"]
+    environment:
+      # `PLATFORM_PUBLIC_URL` 走变量：宿主端口被覆盖时，对外地址要跟着变
+      # （`environment` 的优先级高于 `env_file`，写死会盖掉 `.env` 里的值）。
+      {
+        PLATFORM_ENV: local,
+        PLATFORM_PUBLIC_URL: "${PLATFORM_PUBLIC_URL:-http://localhost:8080}",
+        LOG_FORMAT: pretty,
+      }
+    # `KMS_PROVIDER=local` 时信封加密的 KEK 来自文件（见 deploy/compose/secrets/README.md）。
+    # 生产走 Vault Transit（KEK 永不离开 KMS），这里只是本地替身。
+    volumes: ["./secrets:/run/secrets:ro"]
+    depends_on:
+      {
+        postgres: { condition: service_healthy },
+        redis: { condition: service_healthy },
+        temporal: { condition: service_healthy },
+        keycloak: { condition: service_healthy },
+      }
+    ports: ["${API_PORT:-8080}:8080"]
+    healthcheck:
+      {
+        test:
+          [
+            "CMD-SHELL",
+            'node -e "fetch(''http://127.0.0.1:8080/healthz'').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"',
+          ],
+        interval: 10s,
+        timeout: 5s,
+        retries: 20,
+      }
+  worker-outbox:
+    image: agentvisor-worker-outbox:dev
+    build: { context: ../.., dockerfile: apps/worker-outbox/Dockerfile }
+    env_file: [".env"]
+    depends_on:
+      {
+        postgres: { condition: service_healthy },
+        redis: { condition: service_healthy },
+        nats: { condition: service_healthy },
+      }
+  worker-health:
+    image: agentvisor-worker-health:dev
+    build: { context: ../.., dockerfile: apps/worker-health/Dockerfile }
+    env_file: [".env"]
+    depends_on: { postgres: { condition: service_healthy } }
+  orchestration-worker:
+    image: agentvisor-orchestration-worker:dev
+    build: { context: ../.., dockerfile: apps/orchestrator-service/Dockerfile }
+    env_file: [".env"]
+    depends_on:
+      { temporal: { condition: service_healthy }, postgres: { condition: service_healthy } }
+  agent-demo:
+    image: agentvisor-agent-demo:dev
+    build: { context: ../.., dockerfile: apps/agent-demo/Dockerfile }
+    environment: { PORT: "8080" }
+    # 宿主端口**不能**用 9090：`prometheus` 已经占了 9090（同一 compose 内自冲突）。
+    ports: ["${AGENT_DEMO_PORT:-9091}:8080"]
+    healthcheck:
+      {
+        test:
+          [
+            "CMD-SHELL",
+            'node -e "fetch(''http://127.0.0.1:8080/healthz'').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"',
+          ],
+        interval: 10s,
+        timeout: 5s,
+        retries: 20,
+      }
+
+volumes:
+  {
+    pg-data: {},
+    redis-data: {},
+    nats-data: {},
+    temporal-data: {},
+    keycloak-data: {},
+    minio-data: {},
+    prometheus-data: {},
+    loki-data: {},
+  }

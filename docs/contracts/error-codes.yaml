@@ -1,0 +1,898 @@
+# AgentVisor 错误码唯一真源 (Single Source of Truth)
+#
+# 本文件是全平台错误码的唯一权威定义。禁止在任何其他文档中重新列举错误码表，
+# 其他文档只能引用 code 数值或 const 名称。
+#
+# 生成物：
+#   packages/protocol/src/generated/error-codes.ts   （由 scripts/codegen/error-codes.ts 生成）
+#   packages/sdk-python/visor_sdk/generated/error_codes.py
+#   packages/sdk-java/.../ErrorCode.java
+#
+# 字段说明：
+#   code            业务错误码，整数，0 表示成功
+#   http            平台 API 对应的 HTTP 状态码。`code → HTTP` 是函数（每个码唯一确定一个状态），
+#                   同一状态可承载多个码，见 ADR-0008
+#   const           稳定常量名，代码生成使用，一经发布不可重命名
+#   name_zh/name_en 人类可读名（message 字段使用 name_en，本地化映射用 name_zh）
+#   category        分区归属，用于日志聚合与告警分级
+#   retryable       客户端是否可安全重试（自动重试的前提是幂等或带 Idempotency-Key）
+#   fatal           是否终止流程（编排节点遇到 fatal 错误默认失败并触发补偿）
+#   details         details 字段的结构（JSON Schema 片段），无则省略
+#   description     语义说明与触发条件
+#
+# 裁决来源：docs/conflict-ledger.md（C-01..C-60）
+# 关联 ADR：ADR-0008（错误码与 HTTP 映射）、ADR-0002（契约冻结与变更流程）
+
+version: "1.3.0"
+updated_at: "2026-12-15"
+
+# ---------------------------------------------------------------------------
+# 分区定义：码段 → 类别
+# ---------------------------------------------------------------------------
+categories:
+  success:
+    range: "0"
+    label: "成功"
+  common:
+    range: "1xxxx"
+    label: "通用 / 参数 / 限流"
+  registration:
+    range: "2xxxx"
+    label: "注册与生命周期"
+  runtime:
+    range: "3xxxx"
+    label: "调用与运行时"
+  security:
+    range: "4xxxx"
+    label: "认证 / 授权 / 配额 / 租户边界"
+  platform:
+    range: "5xxxx"
+    label: "平台内部 / 依赖故障"
+
+# ---------------------------------------------------------------------------
+# 码表
+# ---------------------------------------------------------------------------
+codes:
+  # ============================ 0 成功 ============================
+  - code: 0
+    http: 200
+    const: OK
+    name_zh: "成功"
+    name_en: "success"
+    category: success
+    retryable: false
+    fatal: false
+    description: "请求成功。data 承载业务结果。"
+
+  # ======================= 1xxxx 通用 / 参数 / 限流 =======================
+  - code: 10001
+    http: 400
+    const: INVALID_PARAM
+    name_zh: "参数校验失败"
+    name_en: "invalid parameter"
+    category: common
+    retryable: false
+    fatal: false
+    details:
+      fields: [field, reason]
+      required: [field]
+    description: "请求参数不合法。details.field 指出具体字段，details.reason 说明原因。"
+
+  - code: 10002
+    http: 400
+    const: INVALID_JSON
+    name_zh: "JSON 解析失败"
+    name_en: "invalid json body"
+    category: common
+    retryable: false
+    fatal: false
+    description: "请求体不是合法 JSON，或不符合目标 schema。"
+
+  - code: 10003
+    http: 415
+    const: UNSUPPORTED_CONTENT_TYPE
+    name_zh: "不支持的内容类型"
+    name_en: "unsupported content type"
+    category: common
+    retryable: false
+    fatal: false
+    description: "Content-Type 不受支持。平台只接受 application/json（流式接口除外）。"
+
+  - code: 10004
+    http: 404
+    const: NOT_FOUND
+    name_zh: "资源不存在"
+    name_en: "resource not found"
+    category: common
+    retryable: false
+    fatal: false
+    description: "通用资源不存在。语义更明确的资源请使用各自的专属码（如 20013）。"
+
+  - code: 10005
+    http: 409
+    const: CONFLICT
+    name_zh: "资源冲突"
+    name_en: "resource conflict"
+    category: common
+    retryable: false
+    fatal: false
+    description: "通用资源冲突。语义更明确的冲突请使用 20002 / 20005。"
+
+  - code: 10006
+    http: 429
+    const: RATE_LIMITED
+    name_zh: "触发速率限制"
+    name_en: "rate limited"
+    category: common
+    retryable: true
+    fatal: false
+    details:
+      fields: [scope, limit, remaining, reset_at]
+      required: [scope, reset_at]
+    description: >
+      短窗口速率超限（滑动窗口，默认 1s/1min）。响应必须带 X-RateLimit-Limit /
+      X-RateLimit-Remaining / X-RateLimit-Reset / Retry-After 四个头。
+      与 40007（配额超限，长窗口）的区别见 docs/security/rate-quota.md。
+
+  - code: 10007
+    http: 413
+    const: PAYLOAD_TOO_LARGE
+    name_zh: "请求体过大"
+    name_en: "payload too large"
+    category: common
+    retryable: false
+    fatal: false
+    details:
+      fields: [limit_bytes, actual_bytes]
+      required: [limit_bytes]
+    description: "请求体超过 max_payload_bytes 限制（默认 1MB）。"
+
+  - code: 10008
+    http: 409
+    const: RETIRED_INVALID_CURSOR
+    name_zh: "（已作废）游标分页非法"
+    name_en: "retired: invalid cursor"
+    category: common
+    retryable: false
+    fatal: false
+    retired: true
+    description: >
+      【已作废，保留码位不复用】平台已统一为 offset 分页（见 C-17）。
+      任何客户端收到本码说明使用了过期的分页实现。
+
+  - code: 10009
+    http: 400
+    const: RESERVED
+    name_zh: "（预留）"
+    name_en: "reserved"
+    category: common
+    retryable: false
+    fatal: false
+    reserved: true
+    description: "【预留码位，不可使用】按 ADR-0002 保留，避免与历史码段混淆。"
+
+  - code: 10010
+    http: 409
+    const: IDEMPOTENCY_KEY_CONFLICT
+    name_zh: "幂等键冲突"
+    name_en: "idempotency key conflict"
+    category: common
+    retryable: false
+    fatal: false
+    details:
+      fields: [idempotency_key]
+      required: [idempotency_key]
+    description: >
+      相同 Idempotency-Key 被用于不同的请求体。平台不会执行第二次请求。
+      相同 key + 相同 body 返回首次结果（幂等成功，HTTP 200）。
+
+  # ====================== 2xxxx 注册与生命周期 ======================
+  - code: 20001
+    http: 400
+    const: MANIFEST_INVALID
+    name_zh: "Manifest 校验失败"
+    name_en: "manifest validation failed"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [errors]
+      required: [errors]
+      errors_item: { path: string, keyword: string, message: string, code: integer }
+    description: >
+      Manifest 不符合 agent-manifest.schema.json 或跨字段规则。
+      details.errors 逐条给出 JSON Pointer 路径与平台错误码。
+
+  - code: 20002
+    http: 409
+    const: AGENT_VERSION_EXISTS
+    name_zh: "智能体版本已存在"
+    name_en: "agent version already exists"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [agent_id, version, manifest_hash]
+      required: [agent_id, version]
+    description: >
+      同一 agent 下同版本号但 manifest 内容不同（manifest_hash 不一致）。
+      注意：内容完全一致时返回 HTTP 200 幂等成功，不返回本码（C-16 裁决）。
+
+  - code: 20003
+    http: 401
+    const: CREDENTIAL_INVALID
+    name_zh: "凭证无效"
+    name_en: "credential invalid"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [direction, upstream_status]
+      required: []
+    description: >
+      出向：平台持有的调用凭证被智能体拒绝（details.direction=outbound）。
+      入向：智能体拒绝平台签名或 Agent Key（details.direction=inbound，
+      details.upstream_status=401）。不为此场景新增码位（C-13 裁决）。
+
+  - code: 20004
+    http: 410
+    const: CREDENTIAL_EXPIRED
+    name_zh: "凭证已过期"
+    name_en: "credential expired"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [direction, expired_at]
+      required: []
+    description: "出向或入向凭证已超过 expires_at。需轮换。"
+
+  - code: 20005
+    http: 409
+    const: AGENT_NAME_CONFLICT
+    name_zh: "智能体名称冲突"
+    name_en: "agent name conflict"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [name, existing_agent_id]
+      required: [name]
+    description: >
+      同一租户内 agent.name 已存在（唯一性作用域为租户，见 C-06 裁决）。
+      名称唯一键为 lower(name)，大小写不敏感。
+
+  - code: 20006
+    http: 400
+    const: CAPABILITY_DUPLICATE
+    name_zh: "能力名重复"
+    name_en: "duplicate capability name"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [name]
+      required: [name]
+    description: "同一 Manifest 内 capabilities 数组出现重复的 name。"
+
+  - code: 20007
+    http: 400
+    const: SCHEMA_INVALID
+    name_zh: "输入输出 Schema 非法"
+    name_en: "invalid input/output schema"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [capability, target, reason]
+      required: [capability, target]
+      target_enum: [input_schema, output_schema]
+    description: >
+      capability 的 input_schema / output_schema 不是合法的 JSON Schema，
+      或 type 不是 object。"
+
+  - code: 20008
+    http: 503
+    const: HEALTH_CHECK_FAILED
+    name_zh: "健康检查失败"
+    name_en: "health check failed"
+    category: registration
+    retryable: true
+    fatal: false
+    details:
+      fields: [health_path, upstream_status, reason]
+      required: [health_path]
+    description: >
+      注册流程中平台对 health_path 的连通性探测失败。
+      HTTP 状态为 503 而非 422，因为语义是"依赖侧不健康"（C-11 裁决）。
+
+  - code: 20009
+    http: 409
+    const: ENV_NOT_ALLOWED
+    name_zh: "环境不允许"
+    name_en: "environment not allowed"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [environment, reason]
+      required: [environment]
+    description: >
+      目标环境不存在且项目未开启自动创建环境，或环境名不合法。
+
+  - code: 20010
+    http: 409
+    const: VERSION_RETIRED
+    name_zh: "版本已下线"
+    name_en: "version retired"
+    category: registration
+    retryable: false
+    fatal: true
+    details:
+      fields: [agent_id, version, sunset_at]
+      required: [agent_id, version]
+    description: >
+      版本状态为 retired，禁止调用。deprecated 状态仍可调用，仅返回告警头。
+      注意：常量名用 RETIRED 而非 DEPRECATED —— deprecated 不拒绝调用，不产生错误码。
+
+  - code: 20011
+    http: 404
+    const: DEPLOYMENT_NOT_FOUND
+    name_zh: "部署不存在"
+    name_en: "deployment not found"
+    category: registration
+    retryable: false
+    fatal: false
+    description: >
+      指定的部署在当前 project + agent 下不存在（含：不属于该 project、不属于该 agent、
+      已被软删除 status='deleted'）。部署级端点
+      POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/{enable,disable}
+      在部署不存在时返回本码（HTTP 404）。
+
+  - code: 20012
+    http: 409
+    const: DEPLOYMENT_STATE_INVALID
+    name_zh: "部署状态非法"
+    name_en: "deployment state invalid"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [current_state, attempted_action, allowed_actions]
+      required: [current_state, attempted_action]
+    description: >
+      对处于非法状态的部署执行了状态迁移操作。
+      期望态状态机见 docs/domain/state-machines.md。
+      details.allowed_actions 是**当前期望态下可用的端点动作**列表（取值 enable / disable）：
+      从 enabled 出发是 ["disable"]；从 draft / registering / disabled / deprecated 出发是 ["enable"]；
+      从 deleted 出发是 []。该字段供调用方做按钮可用性判断，不做客户端状态机实现。
+
+  - code: 20013
+    http: 404
+    const: AGENT_NOT_FOUND
+    name_zh: "智能体不存在"
+    name_en: "agent not found"
+    category: registration
+    retryable: false
+    fatal: false
+    description: "agent_id 不存在，或不存在于当前租户。"
+
+  - code: 20014
+    http: 403
+    const: AGENT_DISABLED
+    name_zh: "智能体已禁用"
+    name_en: "agent disabled"
+    category: registration
+    retryable: false
+    fatal: true
+    details:
+      fields: [agent_id, deployment_id]
+      required: [agent_id]
+    description: "部署处于 disabled 期望态，调用被拒绝。"
+
+  - code: 20015
+    http: 400
+    const: CONTRACT_MODE_UNSUPPORTED
+    name_zh: "接入模式不支持"
+    name_en: "unsupported contract mode"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [contract_mode, supported]
+      required: [contract_mode]
+    description: >
+      contract_mode 不在支持列表，或该模式下缺少必填的适配器配置。
+
+  - code: 20016
+    http: 400
+    const: MANIFEST_VERSION_UNSUPPORTED
+    name_zh: "Manifest 版本不支持"
+    name_en: "unsupported manifest schema version"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [schema_version, supported]
+      required: [schema_version, supported]
+    description: "schema_version 不在平台当前支持的版本集合内。"
+
+  - code: 20017
+    http: 400
+    const: DEPENDENCY_INVALID
+    name_zh: "依赖声明非法"
+    name_en: "invalid dependency declaration"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [index, reason]
+      required: [index, reason]
+    description: "Manifest 的 dependencies[] 声明不合法（自环、指向不存在的 agent、缺 capability）。"
+
+  - code: 20018
+    http: 409
+    const: VERSION_STATE_INVALID
+    name_zh: "版本状态非法"
+    name_en: "version state invalid"
+    category: registration
+    retryable: false
+    fatal: false
+    details:
+      fields: [current_state, attempted_action, allowed_states]
+      required: [current_state, attempted_action]
+    description: >
+      对处于非法状态的版本执行了状态迁移操作。
+      版本状态机为 active → deprecated → retired（docs/contracts/version-compat.md §6），
+      终态 retired 不可再迁移；`deprecated` 是终态之外唯一可迁移态。
+      与 20012（DEPLOYMENT_STATE_INVALID）分属两台状态机，不得互相替代。
+
+  # ======================== 3xxxx 调用与运行时 ========================
+  - code: 30001
+    http: 503
+    const: AGENT_OFFLINE
+    name_zh: "智能体离线"
+    name_en: "agent offline"
+    category: runtime
+    retryable: true
+    fatal: false
+    details:
+      fields: [agent_id, instance_id, last_heartbeat_at]
+      required: [agent_id]
+    description: >
+      部署的派生 runtime_status 为 offline（心跳超时或探测持续失败）。
+      客户端可重试，但应在熔断阈值内。
+
+  - code: 30002
+    http: 504
+    const: AGENT_TIMEOUT
+    name_zh: "调用超时"
+    name_en: "agent invocation timeout"
+    category: runtime
+    retryable: true
+    fatal: false
+    details:
+      fields: [agent_id, timeout_ms, elapsed_ms]
+      required: [agent_id, timeout_ms]
+    description: "在 timeout_ms 内未收到智能体的完整响应。"
+
+  - code: 30003
+    http: 400
+    const: CAPABILITY_UNSUPPORTED
+    name_zh: "能力不支持"
+    name_en: "capability unsupported"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [capability]
+      required: [capability]
+    description: "智能体声明不具备该能力，或该能力未开启流式/异步却收到对应请求。"
+
+  - code: 30004
+    http: 502
+    const: ADAPTER_ERROR
+    name_zh: "适配器错误"
+    name_en: "adapter error"
+    category: runtime
+    retryable: true
+    fatal: false
+    details:
+      fields: [adapter_type, reason]
+      required: [adapter_type]
+    description: "Adapter 在协议转换、凭证注入或错误翻译过程中失败。"
+
+  - code: 30005
+    http: 502
+    const: AGENT_BAD_RESPONSE
+    name_zh: "智能体返回非法"
+    name_en: "malformed agent response"
+    category: runtime
+    retryable: true
+    fatal: false
+    details:
+      fields: [agent_id, reason, raw_excerpt]
+      required: [agent_id, reason]
+    description: "智能体返回的内容不是合法 JSON，或不符合统一包络结构。"
+
+  - code: 30006
+    http: 503
+    const: AGENT_OVERLOADED
+    name_zh: "智能体并发超限"
+    name_en: "agent overloaded"
+    category: runtime
+    retryable: true
+    fatal: false
+    details:
+      fields: [agent_id, max_concurrency, inflight]
+      required: [agent_id, max_concurrency]
+    description: "已达到 max_concurrency 或能力级并发上限。"
+
+  - code: 30007
+    http: 400
+    const: STREAM_UNSUPPORTED
+    name_zh: "不支持流式"
+    name_en: "streaming unsupported"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [capability]
+      required: [capability]
+    description: "请求了 stream=true，但该能力或该接入模式不支持流式。"
+
+  - code: 30008
+    http: 400
+    const: ASYNC_UNSUPPORTED
+    name_zh: "不支持异步"
+    name_en: "async unsupported"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [capability]
+      required: [capability]
+    description: "请求了 async=true，但该能力不支持异步任务。"
+
+  - code: 30009
+    http: 504
+    const: TASK_TIMEOUT
+    name_zh: "任务超时"
+    name_en: "task timeout"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [task_id, timeout_ms]
+      required: [task_id]
+    description: "异步任务超过最长执行时限（默认 24h）仍未完成。"
+
+  - code: 30010
+    http: 500
+    const: TASK_FAILED
+    name_zh: "任务失败"
+    name_en: "task failed"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [task_id, error_code, error_message]
+      required: [task_id]
+    description: >
+      异步任务执行失败。注意：轮询 GET /v1/tasks/{task_id} 本身仍返回 HTTP 200，
+      失败信息体现在 task.status 与 task.error_code 中。
+
+  - code: 30011
+    http: 409
+    const: TASK_CANCELED
+    name_zh: "任务已取消"
+    name_en: "task canceled"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [task_id]
+      required: [task_id]
+    description: "对已取消或已结束的任务执行了取消操作。"
+
+  - code: 30012
+    http: 404
+    const: TASK_NOT_FOUND
+    name_zh: "任务不存在"
+    name_en: "task not found"
+    category: runtime
+    retryable: false
+    fatal: false
+    description: "task_id 不存在，或不属于当前租户。"
+
+  - code: 30013
+    http: 502
+    const: OUTPUT_SCHEMA_VIOLATION
+    name_zh: "输出不符合 Schema"
+    name_en: "output schema violation"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [capability, path, reason]
+      required: [capability, reason]
+    description: "智能体返回的 data 不符合该能力声明的 output_schema。"
+
+  - code: 30014
+    http: 404
+    const: CAPABILITY_NOT_FOUND
+    name_zh: "能力未声明"
+    name_en: "capability not declared"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [capability]
+      required: [capability]
+    description: "该 agent 版本的 Manifest 中未声明此能力。与 30003 的区别：30003 是智能体明确拒绝，30014 是平台侧查不到声明。"
+
+  - code: 30015
+    http: 502
+    const: STREAM_PROTOCOL_VIOLATION
+    name_zh: "流式协议违规"
+    name_en: "stream protocol violation"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [capability, reason, expected_seq, actual_seq]
+      required: [capability, reason]
+    description: >
+      SSE 事件序列违反契约（缺 start / 非 start 开头 / seq 非单调递增 / 缺 end 或 error）。
+
+  # ================= 4xxxx 认证 / 授权 / 配额 / 租户边界 =================
+  - code: 40001
+    http: 403
+    const: PROJECT_FORBIDDEN
+    name_zh: "无项目权限"
+    name_en: "project forbidden"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [project_id]
+      required: [project_id]
+    description: "调用方不是该项目成员，或对项目数据的访问被 RLS 拒绝。"
+
+  - code: 40002
+    http: 401
+    const: UNAUTHENTICATED
+    name_zh: "未认证"
+    name_en: "unauthenticated"
+    category: security
+    retryable: false
+    fatal: true
+    description: "缺少凭据、凭据格式非法，或使用的凭据类型不适用于该接口。"
+
+  - code: 40003
+    http: 403
+    const: TENANT_FORBIDDEN
+    name_zh: "无租户权限"
+    name_en: "tenant forbidden"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [tenant_id]
+      required: []
+    description: "跨租户访问被拒绝。触发时写审计事件 action=permission.change。"
+
+  - code: 40004
+    http: 403
+    const: ROLE_FORBIDDEN
+    name_zh: "角色权限不足"
+    name_en: "role forbidden"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [required_action, role]
+      required: [required_action]
+    description: >
+      角色不包含所需权限点。语义严格限定为 RBAC 判定失败，
+      配额超限请用 40007（C-01 裁决）。
+
+  - code: 40005
+    http: 403
+    const: ENV_FORBIDDEN
+    name_zh: "无环境权限"
+    name_en: "environment forbidden"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [environment]
+      required: [environment]
+    description: >
+      目标环境不允许该操作（例如 debug 接口仅限 dev/test，见 C-60 裁决）。
+
+  - code: 40006
+    http: 401
+    const: TOKEN_EXPIRED
+    name_zh: "令牌过期"
+    name_en: "token expired"
+    category: security
+    retryable: true
+    fatal: true
+    description: "JWT 已过期。客户端应刷新令牌后重试。"
+
+  - code: 40007
+    http: 429
+    const: QUOTA_EXCEEDED
+    name_zh: "配额超限"
+    name_en: "quota exceeded"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [scope, limit, used, window, reset_at]
+      required: [scope, limit, used, reset_at]
+    description: >
+      长窗口配额（项目级调用量 / 存储 / 任务数 / 并发连接数）耗尽。
+      与 10006（短窗口速率）的区别见 docs/security/rate-quota.md。
+
+  - code: 40008
+    http: 401
+    const: AGENT_KEY_INVALID
+    name_zh: "Agent Key 无效"
+    name_en: "agent key invalid"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [reason]
+      required: []
+      reason_enum: [not_found, revoked, expired, malformed]
+    description: "X-Agent-Key 不存在、已吊销、已过期或格式非法。"
+
+  - code: 40009
+    http: 403
+    const: AGENT_KEY_MISMATCH
+    name_zh: "Agent Key 与资源不匹配"
+    name_en: "agent key mismatch"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [agent_id]
+      required: [agent_id]
+    description: >
+      Agent Key 与 URL 中的 agent_id 不绑定。服务端一律以 key 反查出的
+      agent_id 为准，不信任 URL 参数（C-04 裁决）。
+
+  - code: 40010
+    http: 401
+    const: SIGNATURE_INVALID
+    name_zh: "签名校验失败"
+    name_en: "signature invalid"
+    category: security
+    retryable: false
+    fatal: true
+    description: "X-Platform-Signature 与服务端计算值不匹配（智能体侧校验平台请求时返回）。"
+
+  - code: 40011
+    http: 401
+    const: SIGNATURE_EXPIRED
+    name_zh: "签名超出时间窗"
+    name_en: "signature expired"
+    category: security
+    retryable: false
+    fatal: true
+    details:
+      fields: [window_sec, server_time]
+      required: []
+    description: "X-Platform-Timestamp 与服务端时间差超过允许窗口（默认 ±300s）。"
+
+  # ==================== 5xxxx 平台内部 / 依赖故障 ====================
+  - code: 50001
+    http: 500
+    const: INTERNAL_ERROR
+    name_zh: "平台内部错误"
+    name_en: "internal server error"
+    category: platform
+    retryable: true
+    fatal: true
+    description: "未分类的平台内部异常。必须记录 trace_id 与堆栈。"
+
+  - code: 50002
+    http: 503
+    const: DEPENDENCY_UNAVAILABLE
+    name_zh: "依赖不可用"
+    name_en: "dependency unavailable"
+    category: platform
+    retryable: true
+    fatal: true
+    details:
+      fields: [dependency]
+      required: [dependency]
+    description: "外部依赖（Redis / MQ / 智能体上游）不可用。"
+
+  - code: 50003
+    http: 504
+    const: DEPENDENCY_TIMEOUT
+    name_zh: "依赖超时"
+    name_en: "dependency timeout"
+    category: platform
+    retryable: true
+    fatal: true
+    details:
+      fields: [dependency, timeout_ms]
+      required: [dependency]
+    description: "外部依赖调用超时。"
+
+  - code: 50004
+    http: 500
+    const: DB_ERROR
+    name_zh: "数据库错误"
+    name_en: "database error"
+    category: platform
+    retryable: true
+    fatal: true
+    description: "数据库操作失败。"
+
+  - code: 50005
+    http: 503
+    const: MQ_UNAVAILABLE
+    name_zh: "消息队列不可用"
+    name_en: "message queue unavailable"
+    category: platform
+    retryable: true
+    fatal: true
+    description: "事件总线不可用。事件写入失败走 outbox 重试，不阻断主链路。"
+
+  - code: 50006
+    http: 500
+    const: SERIALIZATION_ERROR
+    name_zh: "序列化失败"
+    name_en: "serialization error"
+    category: platform
+    retryable: false
+    fatal: true
+    details:
+      fields: [target]
+      required: []
+    description: "请求/响应体与目标 schema 互不兼容（序列化或反序列化抛错）。"
+
+  - code: 50007
+    http: 503
+    const: SECRET_UNAVAILABLE
+    name_zh: "密钥服务不可用"
+    name_en: "secret service unavailable"
+    category: platform
+    retryable: true
+    fatal: true
+    details:
+      fields: [secret_ref]
+      required: []
+    description: "KMS/Vault 不可用或 secret_ref 解析失败。"
+
+  - code: 50008
+    http: 503
+    const: TEMPORAL_UNAVAILABLE
+    name_zh: "编排引擎不可用"
+    name_en: "orchestration engine unavailable"
+    category: platform
+    retryable: true
+    fatal: true
+    details:
+      fields: [operation]
+      required: []
+    description: "Temporal 服务不可用，编排无法提交或查询执行态。"
+
+  - code: 50009
+    http: 500
+    const: STORAGE_ERROR
+    name_zh: "对象存储错误"
+    name_en: "object storage error"
+    category: platform
+    retryable: true
+    fatal: true
+    details:
+      fields: [operation, bucket]
+      required: [operation]
+    description: "对象存储读写失败（大结果外置、流式分片落地）。"

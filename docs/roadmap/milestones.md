@@ -1,0 +1,408 @@
+# 里程碑（M0 ~ M5）
+
+> AgentVisor 的六个交付里程碑，每个里程碑带**可量化的硬指标**、验收方式与阻塞项。阶段划分（阶段 0~5）与本文档一一对应。
+
+**真源状态**：本文档是**里程碑硬指标的唯一真源**。逐条验收清单见 [验收标准](../engineering/testing/acceptance-criteria.md)，二者必须逐条对齐；阶段目标与交付物见 [路线图](./roadmap.md)。
+
+## 相关
+
+- [路线图](./roadmap.md) —— 阶段 0~5 的目标、范围、交付物与退出标准
+- [验收标准](../engineering/testing/acceptance-criteria.md) —— M0~M5 逐条验收清单
+- [术语表与命名约定](../glossary.md) —— ID 前缀与枚举值的唯一真源
+- [错误码真源](../contracts/error-codes.yaml) —— 指标口径中引用的错误码
+- [平台 API 契约](../contracts/openapi.yaml) —— 被验收的接口集合
+- [冲突裁决台账](../conflict-ledger.md) —— 各里程碑依赖的裁决
+- [观测性规范](../platform/observability.md) —— 指标目录与 SLA 口径
+
+---
+
+## 0. 里程碑总览
+
+| 里程碑 | 名称           | 阶段   | 核心交付                                | 前置 |
+| ------ | -------------- | ------ | --------------------------------------- | ---- |
+| **M0** | 契约冻结与地基 | 阶段 0 | 契约文件、DDL、CI 门禁跑通              | —    |
+| **M1** | 注册与生命周期 | 阶段 1 | Manifest 注册、版本、部署、凭证         | M0   |
+| **M2** | 调用与运行时   | 阶段 2 | 同步 / 流式 / 异步调用、灰度路由        | M1   |
+| **M3** | 观测与告警     | 阶段 3 | 指标 / 日志 / 链路 / 告警规则与实例     | M2   |
+| **M4** | 编排与治理     | 阶段 4 | 编排 DSL、Temporal 提交、审计与配置继承 | M3   |
+| **M5** | 多租户与规模化 | 阶段 5 | RLS 隔离、限流配额、容量与灰度发布      | M4   |
+
+> **规则 MS-01**：一个里程碑的"退出标准"全部达成，才能宣布该里程碑完成，并允许进入下一里程碑的**开发**（不阻塞并行探索）。
+>
+> **规则 MS-02**：M0 的契约门禁是**永久性**的，后续每个里程碑的验收都必须重跑同一套门禁（见 [CI/CD](../engineering/ci-cd.md)）。
+
+---
+
+## 1. M0 —— 契约冻结与地基
+
+### 1.1 目标
+
+把"平台到底长什么样"用可执行的文件钉死：API、错误码、Manifest Schema、数据库 DDL 全部机器可校验，并接入 CI 门禁。
+
+### 1.2 硬指标
+
+| 编号  | 硬指标                                                                                                                                   | 度量口径                                                                             |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| M0-1  | `docs/contracts/error-codes.yaml` 中错误码数量 ≥ 60，且**无重复 code、无同 const 双义**                                                  | `python docs/contracts/verify-contracts.py` 的 V1 项输出                             |
+| M0-2  | **每个** code 唯一确定一个 HTTP 状态（`code → HTTP` 是函数）                                                                             | 同上 V2 项输出                                                                       |
+| M0-3  | OpenAPI 引用的错误码 100% 存在于码表；码表中的 HTTP 状态 100% 被 OpenAPI 覆盖                                                            | 同上 V3a / V3b 项输出                                                                |
+| M0-4  | `agent-manifest.schema.json` 与 `orchestration.schema.json` 的 `x-platform-rules.error_code` 100% 存在于码表                             | 同上 V4 项输出                                                                       |
+| M0-5  | `openapi.yaml` 内嵌 schema 镜像与独立真源**逐字段一致**（零漂移）                                                                        | `python docs/contracts/sync-openapi-schemas.py --check` 退出码 0                     |
+| M0-6  | `openapi.yaml` 通过 `openapi-spec-validator` 离线校验                                                                                    | 校验器退出码 0                                                                       |
+| M0-7  | `docs/data/database-ddl.sql` 在 PostgreSQL 16 上执行成功（0 错误）                                                                       | `psql -v ON_ERROR_STOP=1 -f docs/data/database-ddl.sql` 退出码 0                     |
+| M0-8  | `docs/data/ddl-smoke-test.sql` 全部用例 PASS：行为用例 **T1~T11 共 11 条** + RLS 用例 **RLS-1~RLS-9 共 9 条** = **20 条全 PASS，0 FAIL** | 冒烟脚本输出的 `PASS` / `FAIL` 行                                                    |
+| M0-9  | 应用角色 `visor_app` 满足 `NOSUPERUSER` 且 `NOBYPASSRLS`                                                                                 | `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname='visor_app'` 两列均为 `f` |
+| M0-10 | ID 前缀一致性：DDL 全部 `id` 列的 CHECK 与术语表 §7 前缀表**完全一致**，含 `dep_`（部署）与 `adp_`（依赖边）区分                         | `check_id_prefixes.py`（ID-1~5：DDL↔术语表↔`ids.ts`）+ T4 / T7                       |
+| M0-11 | 契约门禁脚本在 CI 中**阻塞发布**（非 `allow_failure`）                                                                                   | CI 配置中该步骤 `continue-on-error` 不存在                                           |
+
+### 1.3 验收方式
+
+```bash
+# 1) 契约一致性（含 Manifest 样例语料）
+python docs/contracts/verify-contracts.py --samples
+
+# 2) 内嵌 schema 镜像零漂移
+python docs/contracts/sync-openapi-schemas.py --check
+
+# 3) OpenAPI 离线校验
+openapi-spec-validator docs/contracts/openapi.yaml
+
+# 4) DDL + 冒烟
+psql -v ON_ERROR_STOP=1 -f docs/data/database-ddl.sql
+docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
+  -v ON_ERROR_STOP=1 -f - < docs/data/ddl-smoke-test.sql
+```
+
+### 1.4 阻塞项
+
+| 阻塞项                                                                  | 影响的指标                                                                                                                | 解除条件                                                                                                                                                | 状态                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Manifest 样例语料目录 `docs/contracts/samples/agent-manifest/` 未建立   | M0-5 的 `--samples` 项直接判 FAIL                                                                                         | 建立 `valid/` 与 `invalid/` 两个子目录及语料                                                                                                            | ✅ **已解除**（2026-12-12）：`valid/` 6 例 + `invalid/` 29 例已落盘，`verify-contracts.py --samples` 的 V6 项 35 例全通过                                                                                                                                                                                 |
+| `openapi-spec-validator` 依赖外部 schema URL（C-62）                    | M0-6 无法离线执行                                                                                                         | 采用"真源 + 镜像 + 同步 + 漂移校验"四件套                                                                                                               | ✅ **已解除**（2026-12-12）：四件套已落地，`openapi.yaml` 内嵌 schema 由 `sync-openapi-schemas.py --check` 保证零漂移                                                                                                                                                                                     |
+| 代码仓库（`package.json` / pnpm workspace）与 CI 流水线配置**尚未创建** | **M0-11**（门禁在 CI 中阻塞发布）**无法实测**——判据是"CI 配置中该步骤 `continue-on-error` 不存在"，而 CI 配置本身还不存在 | M0 实现期初始化 monorepo（[ADR-0012](../adr/0012-monorepo-and-toolchain.md)）并落地流水线配置，把 `run_all_gates.sh` 作为**阻塞**步骤调用（规则 CI-27） | ✅ **已解除**（2026-12-14）：pnpm workspace（`apps/` 11 个部署单元 + `packages/` 11 个发布单元 + `tools/` 3 个工具）已初始化；`.github/workflows/ci.yml` 已落地，门禁以 `bash tools/contract-check/run_all_gates.sh` 作为**阻塞步骤**调用（全仓无 `continue-on-error`），本地与 CI **同源**（规则 CI-27） |
+
+---
+
+## 2. M1 —— 注册与生命周期
+
+### 2.1 目标
+
+一个智能体能被写入目录、版本化、部署到环境、并拿到唯一凭据。
+
+### 2.2 硬指标
+
+| 编号  | 硬指标                                                                                                                                                                                                                                                                                                                                                                                  | 度量口径                                                                                  |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| M1-1  | 注册链路端到端可用（Manifest → 注册 → 拿凭证），**p99 < 300ms**                                                                                                                                                                                                                                                                                                                         | 预发环境连续 1000 次注册压测的 p99 端到端时延                                             |
+| M1-2  | Manifest 校验耗时 **p99 < 50ms**（含 12 条 `x-platform-rules` 全量校验）                                                                                                                                                                                                                                                                                                                | 校验器埋点直方图                                                                          |
+| M1-3  | 注册幂等正确：同 agent + 同 version + 同 `manifest_hash` → **HTTP 200 且 `idempotent=true`**，不返回 `20002`                                                                                                                                                                                                                                                                            | 契约测试用例 TC-REG-IDEM-1                                                                |
+| M1-4  | 版本冲突正确：同 agent + 同 version + **不同** `manifest_hash` → `20002`（HTTP 409）                                                                                                                                                                                                                                                                                                    | TC-REG-IDEM-2                                                                             |
+| M1-5  | 同 `Idempotency-Key` + 不同 body → `10010`（HTTP 409）                                                                                                                                                                                                                                                                                                                                  | TC-IDEM-KEY-1                                                                             |
+| M1-6  | 入向 Agent Key 明文**仅在注册响应返回一次**（C-69），后续 `listCredentials` 100% 不返回明文或哈希                                                                                                                                                                                                                                                                                       | TC-CRED-LEAK-1                                                                            |
+| M1-7  | Manifest 非法输入的判定准确率 **100%**：每条违规至少命中一个预期错误码（`20001`/`20006`/`20007`/`20016`/`20017`/`20015`）                                                                                                                                                                                                                                                               | ≥ 15 组正反样例全部符合预期                                                               |
+| M1-8  | 名称唯一性按**租户**判定：同租户重名 → `20005`；跨租户同名 → **允许**（C-06）                                                                                                                                                                                                                                                                                                           | TC-REG-NAME-1 / TC-REG-NAME-2                                                             |
+| M1-9  | 平台侧失败 **100% 为非 2xx HTTP**（`code → HTTP` 是函数）                                                                                                                                                                                                                                                                                                                               | 契约测试遍历全部码表条目                                                                  |
+| M1-10 | 注册失败率（5xx）**< 0.1%**，滚动 7 天                                                                                                                                                                                                                                                                                                                                                  | 平台指标 `agent_call_total{result="platform_error"}`                                      |
+| M1-11 | 接入手册可执行：按 [接入手册](../engineering/runbooks/onboarding-agent.md) 全流程走一遍，无人工干预                                                                                                                                                                                                                                                                                     | 走查，全部步骤通过                                                                        |
+| M1-12 | 版本生命周期正确：废弃版本写入 `deprecate_after`、退役版本写入 `retire_after`；`status` 流转 `active → deprecated → retired`                                                                                                                                                                                                                                                            | TC-VER-DOM-3 / TC-VER-APP-2 / TC-VER-APP-5                                                |
+| M1-13 | 生命周期日期语义：`deprecate_after` / `retire_after` 按 **UTC 日历日**判定、**当日结束时刻到期**；`retire_after ≤ deprecate_after` 判为配置错误并**忽略** `retire_after`                                                                                                                                                                                                                | TC-VER-DOM-1 / TC-VER-DOM-2 / TC-VER-DOM-6                                                |
+| M1-14 | 退役引用守卫（LF-09）：`retire_after` 到期但版本仍被 `enabled` 部署引用 → **不自动退役**，记一条 `outcome=blocked` 的 `agent_version.retire` 审计且**去重**；解除引用后再次读取 → 正常退役                                                                                                                                                                                              | TC-VER-DOM-4 / TC-VER-APP-3                                                               |
+| M1-15 | 灰度权重可写且可审计：权重经 `PATCH /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}` 调整后**立即生效**并落 `deployment.update` 审计；越界 → `10001`（**报错不截断**）；字段省略 → 不改                                                                                                                                                                         | TC-DEP-APP-2 / TC-DEP-HTTP-1 / TC-DEP-HTTP-2                                              |
+| M1-16 | 期望态迁移按**部署粒度**：启用 / 禁用经 `POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/{enable,disable}` 迁移**单条部署**的期望态；落 `deployment.enable` / `deployment.disable` 审计（`resource_type = deployment`）；非法迁移 → `20012` 且 `details` 含 `current_state` / `attempted_action` / `allowed_actions`；灰度期停旧部署**不影响**同环境新部署 | TC-DEP-STATE-DOM-1 / TC-DEP-STATE-APP-2 / TC-DEP-STATE-APP-4 / TC-DEP-STATE-HTTP-1        |
+| M1-17 | 目标态幂等与乐观锁：目标态已达成时返回 **HTTP 200** 且 `data.changed = false`，**不写库、不写审计**；并发修改导致乐观锁未命中时**重读**并按真实态报 `20012`，**不覆盖**对方意图                                                                                                                                                                                                         | TC-DEP-STATE-DOM-2 / TC-DEP-STATE-APP-3 / TC-DEP-STATE-APP-5 / TC-DEP-STATE-REPO-2        |
+| M1-18 | 自举凭证发放可用：租户级 bootstrap key 的签发 / 列举 / 吊销三端点闭环；明文**仅签发响应返回一次**，列表与审计 100% 不含明文；有效期上限由 `AUTH_BOOTSTRAP_KEY_TTL_SEC` 定死，请求体只接受**更早**的 `expires_at`；吊销**立即生效**且**不**级联到已签发的 Agent Key；三个权限点**只授予 `project_owner`**                                                                                | TC-BOOT-DOM-2 / TC-BOOT-APP-1 / TC-BOOT-APP-5 / TC-BOOT-HTTP-4                            |
+| M1-19 | 观测态闭环：心跳 / 状态上报两条路径**只写证据**、不改 `agent_instances.health_status`；Health Evaluator 按 `status_report > heartbeat > probe` 裁决，规则 -1（人工下线）优先级最高；人工下线走 `manually_offlined` **状态位**（`offlineAgent` 置位 / `onlineAgent` 清除，心跳与状态上报**无权**清除）；无 `project_id` 的端点上 `ctx.project_id` 恒为空串且 fail-closed                 | TC-HEALTH-DOM-1 / TC-HEALTH-DOM-10 / TC-HEALTH-APP-1 / TC-HEALTH-APP-5 / TC-HEALTH-HTTP-4 |
+
+### 2.3 验收方式
+
+- 契约测试套件全绿（见 [契约测试](../engineering/testing/contract-testing.md)）。
+- 预发跑 k6 注册场景（见 [容量测试](../engineering/capacity-testing.md)）。
+- 走一遍 [智能体接入手册](../engineering/runbooks/onboarding-agent.md) 的全部步骤，无人工干预。
+
+### 2.4 阻塞项
+
+| 阻塞项                          | 影响                  | 解除条件                                        |
+| ------------------------------- | --------------------- | ----------------------------------------------- |
+| `capabilities` 派生索引重建时机 | M1-7 判定依赖派生索引 | 与 `agent_versions.manifest` 同事务重建（C-49） |
+
+> **已解除**：`agent_bootstrap` 类型的租户级 key 发放流程（原先阻塞 M1-1 压测，因为没有凭据）
+> 已由**切片 C** 定义并实现——发放接口见 `POST /v1/projects/{project_id}/bootstrap-credentials`
+> （[OpenAPI](../contracts/openapi.yaml) 的 `createBootstrapCredential`），
+> 有效期上限 `AUTH_BOOTSTRAP_KEY_TTL_SEC`，规则见 [认证与安全 §5.4.1](../security/auth-security.md)，
+> 硬指标见 M1-18。
+
+### 2.5 M1 出口判定（2026-12-19 实测）
+
+> 下表是**逐条实测**的结论，不是"感觉做完了"。每行的证据都能在门禁输出里找到。
+> 判定口径见 [VERIFICATION.md](../../VERIFICATION.md) §17（V-17）与 §19（限制表）。
+
+| 编号  | 状态          | 证据与结论                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| M1-1  | ❌ **未达标** | **本地档**注册端到端 p99 = **2035.76 ms**（2026-12-19 实测，机器同时跑着 15 个容器）＞ 300 ms 基线；同日 2026-12-17 在空闲机器上是 **575.80 ms**——两次差 3.5 倍，是**机器负载**差异。根因已定位到 **argon2id**（每次注册签发一把 Agent Key，单次哈希 271 ~ 1172 ms，`UV_THREADPOOL_SIZE=16` 时 781 ms）；平台自身开销（Manifest 校验 0.139 ms）不是瓶颈。**验收环境（预发 + 连续 1000 次）本机不具备** |
+| M1-2  | ✅ 达标       | 进程内 `validateManifest` p99 = **0.139 ms**（基线 50 ms，2000 样本 + 200 次预热）——`CAP-LIVE-7`                                                                                                                                                                                                                                                                                                       |
+| M1-3  | ✅ 达标       | `TC-REG-IDEM-1`                                                                                                                                                                                                                                                                                                                                                                                        |
+| M1-4  | ✅ 达标       | `TC-REG-IDEM-2`                                                                                                                                                                                                                                                                                                                                                                                        |
+| M1-5  | ✅ 达标       | `TC-IDEM-KEY-1`                                                                                                                                                                                                                                                                                                                                                                                        |
+| M1-6  | ✅ 达标       | `TC-CRED-LEAK-1`（`listCredentials` 100% 不含明文与哈希）                                                                                                                                                                                                                                                                                                                                              |
+| M1-7  | ✅ 达标       | 样例语料 **7 正 / 30 反**全部命中预期错误码；**12 条** `x-platform-rules` 与样例双向绑定（V6 / V7）                                                                                                                                                                                                                                                                                                    |
+| M1-8  | ✅ 达标       | `TC-REG-NAME-1` / `TC-REG-NAME-2`                                                                                                                                                                                                                                                                                                                                                                      |
+| M1-9  | ✅ 达标       | V1 / V2 / V3：**64 个码**全部唯一且 `code → HTTP` 是函数（平台侧失败 100% 非 2xx）                                                                                                                                                                                                                                                                                                                     |
+| M1-10 | ⚠️ **部分**   | **本地口径**错误率 0.0000 < 0.1%（`CAP-LIVE-9`）；但指标原文要求的是"**滚动 7 天**"的平台指标，**本地无生产数据**，不能宣称达标                                                                                                                                                                                                                                                                        |
+| M1-11 | ✅ 达标       | 接入手册全流程走查 = 演示链路 `DF-1 ~ DF-11`（真实 compose 栈，**11/11 PASS**，含注册 / 凭证 / 心跳 / 调用 / 异步任务终态）                                                                                                                                                                                                                                                                            |
+| M1-12 | ✅ 达标       | `TC-VER-DOM-3` / `TC-VER-APP-2` / `TC-VER-APP-5`                                                                                                                                                                                                                                                                                                                                                       |
+| M1-13 | ✅ 达标       | `TC-VER-DOM-1` / `TC-VER-DOM-2` / `TC-VER-DOM-6`                                                                                                                                                                                                                                                                                                                                                       |
+| M1-14 | ✅ 达标       | `TC-VER-DOM-4` / `TC-VER-APP-3`（退役引用守卫 LF-09）                                                                                                                                                                                                                                                                                                                                                  |
+| M1-15 | ✅ 达标       | `TC-DEP-APP-2` / `TC-DEP-HTTP-1` / `TC-DEP-HTTP-2`                                                                                                                                                                                                                                                                                                                                                     |
+| M1-16 | ✅ 达标       | `TC-DEP-STATE-DOM-1` / `APP-2` / `APP-4` / `HTTP-1`                                                                                                                                                                                                                                                                                                                                                    |
+| M1-17 | ✅ 达标       | `TC-DEP-STATE-DOM-2` / `APP-3` / `APP-5` / `REPO-2`                                                                                                                                                                                                                                                                                                                                                    |
+| M1-18 | ✅ 达标       | `TC-BOOT-DOM-2` / `APP-1` / `APP-5` / `HTTP-4`                                                                                                                                                                                                                                                                                                                                                         |
+| M1-19 | ✅ 达标       | `TC-HEALTH-DOM-1` / `DOM-10` / `APP-1` / `APP-5` / `HTTP-4`                                                                                                                                                                                                                                                                                                                                            |
+
+**出口判定**：19 条硬指标中 **17 条达标**，**M1-1 未达标**（本地档性能，验收环境缺失），**M1-10 只过了本地口径**。
+按里程碑自己的口径（§2.3 要求"预发跑 k6 注册场景"），**M1 尚不能宣布完成**；
+差的是**一次在验收档位上的注册压测**，不是功能。
+
+> **M1-1 的两条候选解法**（都还没做，需要 ADR）：
+> ① **签发策略**：Agent Key 的 argon2id 成本是**每注册一次**付一次，而幂等重放**不签发**——
+> 可以在压测口径里区分"首签"与"重放"（当前口径是全量首签）；
+> ② **成本参数**：argon2id 的 `m/t/p` 是**安全参数**，降它等于降安全（ES-84 禁止把生产参数与测试成本混为一谈），
+> 所以只能在**预发档**用生产参数测，不能在本机降参取巧。
+
+---
+
+## 3. M2 —— 调用与运行时
+
+### 3.1 目标
+
+平台能把一次调用正确路由到正确的智能体版本，正确归一化响应，正确记账。
+
+### 3.2 硬指标
+
+| 编号 | 硬指标                                                                                                              | 度量口径                                                |
+| ---- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| M2-1 | 同步调用端到端 **p99 < 500ms**（不含智能体自身业务耗时，只计平台开销）                                              | 平台侧 `duration_ms` 扣减智能体自报耗时的差值，7 天滚动 |
+| M2-2 | 平台路由开销 **p99 < 50ms**                                                                                         | 网关入站到转发出去的差值                                |
+| M2-3 | 灰度分流偏差 **≤ ±2%**（配置 80/20，实测落在 78~22）                                                                | `call_records.hit_weight` 加权统计，采样 ≥ 10000 次     |
+| M2-4 | 智能体侧 `HTTP 200 + 非 0 code` 被 Adapter **100% 归一化**为平台侧非 2xx（ADR-0008 / C-53）                         | Adapter 契约测试两套（native / adapted）全绿            |
+| M2-5 | 输出 schema 校验：`data` 不符合 `output_schema` → `30013`，**误判率 0**                                             | TC-ADAPT-OUTPUT-1                                       |
+| M2-6 | 统一包络字段集**恒为 6 项**：`code`/`message`/`data`/`trace_id`/`request_id`/`timestamp`；失败时 `data` 恒为 `null` | 包络 schema 校验 100% 通过                              |
+| M2-7 | 异步任务：受理返回 `task_id` + `poll_url`，**24h** 未完成置 `timeout` 并返回 `30009`                                | TC-ASYNC-1 / TC-ASYNC-2                                 |
+| M2-8 | 流式（SSE）事件序列 100% 满足：非 `start` 开头、`seq` 单调递增、以 `end` 或 `error` 收尾；违规 → `30015`            | TC-STREAM-1 ~ TC-STREAM-3                               |
+| M2-9 | 调用流水完整率 **100%**：每次调用都有 `call_records` 记录，且含 `version_id` / `hit_weight` / `tenant_id`           | 对账脚本：请求数 vs 落库数                              |
+
+### 2.3 验收方式
+
+- Adapter 契约测试（native 与 adapted 各一套）全绿。
+- 灰度比例对账脚本执行 ≥ 10000 次调用后自动判定。
+- SSE 协议违规用例逐条注入。
+
+### 2.4 阻塞项
+
+| 阻塞项                                 | 影响               | 解除条件                                         |
+| -------------------------------------- | ------------------ | ------------------------------------------------ |
+| 智能体侧统一包络 schema 未下发到接入方 | M2-4/M2-6 无法验证 | 随 Manifest 发布 `response-envelope.schema.json` |
+| 灰度随机算法未在 SDK 侧统一            | M2-3 偏差不可归因  | 平台侧实现，SDK 不参与路由                       |
+
+---
+
+## 4. M3 —— 观测与告警
+
+### 4.1 目标
+
+每一次调用都能被观测到，每一次异常都能被告警发现，每一次告警都能被定位到链路。
+
+### 4.2 硬指标
+
+| 编号  | 硬指标                                                                                                                                                                                          | 度量口径                                             |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| M3-1  | 指标目录与 `openapi.yaml` 的 `getAgentMetrics` 枚举**完全一致**（8 个），无多余无缺失                                                                                                           | 逐项比对                                             |
+| M3-2  | 指标标签集为**闭集**，且高基数属性（`trace_id`/`span_id`/`request_id`）**0 次**出现在指标标签中                                                                                                 | 标签白名单校验器 0 违规                              |
+| M3-3  | SLI 可用性 **≥ 99.9%**（30 天滚动），错误预算消耗 **< 50%**                                                                                                                                     | 见 [SLO 与观测](../engineering/observability-slo.md) |
+| M3-4  | `p99_latency_ms` 的 SLO 目标 **< 1000ms**                                                                                                                                                       | Prometheus 直查 `agent_call_duration_ms`             |
+| M3-5  | 告警规则与平台能力名**一一对应**：7 个能力名（`error_rate`/`p99_latency_ms`/`qps`/`heartbeat_lost`/`offline_duration_sec`/`inflight`/`task_fail_rate`）各自**唯一** PromQL 语义，用户不可自定义 | `alert_rules.expr` 只读校验                          |
+| M3-6  | 告警链路：规则触发 → `alerts` 实例落库 → 通知发出，**p99 < 60s**                                                                                                                                | 端到端时延埋点                                       |
+| M3-7  | 链路闭合率 **≥ 99%**：平台入口生成的 `trace_id` 能在时序后端查到对应 span                                                                                                                       | 抽样 1000 条 `call_records.trace_id`                 |
+| M3-8  | 调试调用**不污染** SLA：`call_kind='debug'` 在 `error_rate` / `p99_latency_ms` 聚合中被 100% 排除（C-60）                                                                                       | PromQL 断言                                          |
+| M3-9  | 日志查询强制脱敏：抽样 1000 条返回日志，**0 条**命中 `LOG_REDACT_FIELDS` 中的敏感字段值                                                                                                         | 脱敏回归测试                                         |
+| M3-10 | 跨租户指标越权 **0 次**：非本租户标签值在查询结果中被剔除（C-30）                                                                                                                               | `metric_query` 越权用例全绿                          |
+
+### 4.3 验收方式
+
+- 按 [SLO 与观测](../engineering/observability-slo.md) 中的 SLI 查询语句逐条执行并记录。
+- 告警演练：人为触发 5 类告警，核对 `alerts` 表实例与通知。
+- 链路闭合抽样脚本。
+
+### 4.4 阻塞项
+
+| 阻塞项                                             | 影响                | 解除条件                                                  |
+| -------------------------------------------------- | ------------------- | --------------------------------------------------------- |
+| 智能体侧未直连 OTel Collector / Prometheus（C-57） | M3-7 链路闭合率不足 | Manifest `observability` 声明位为 `true` 且接入方完成直连 |
+| `metric_query` 未强制注入租户过滤                  | M3-10 无法保证      | 过滤逻辑下沉到服务端（C-30）                              |
+
+### 4.5 M3 阶段进度（2026-12-19 实测）
+
+**M3 的 10 条硬指标尚未开始验收**——告警**引擎**（评估循环）、
+`metric_series` 数据源、SLI/SLO 看板都还没实现。下表只记录**已落地的切片**
+与它对硬指标的前置作用。
+
+| 已落地内容    | 端点                                                          | 用例系列                                                                                  | 对硬指标的作用                                                                   |
+| ------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 调用流水列表  | `GET /v1/projects/{project_id}/calls`                         | `TC-CALLQ-*` / `TC-CALLQ-HTTP-*` / `TC-OBS-REPO-*`                                        | M3-4 / M3-8 的**数据源**已就位（p99 与 debug 隔离可基于它判定）                  |
+| 调用链详情    | `GET /v1/calls/{trace_id}`                                    | `TC-CALLQ-*` / `TC-CALLTRACE-SCOPE-*` / `TC-OBS-REPO-*`                                   | M3-7 的**平台侧**一半已就位；另一半依赖 trace 后端（见下）                       |
+| 审计事件列表  | `GET /v1/projects/{project_id}/audit-events`                  | `TC-AUDQ-HTTP-*` / `TC-OBS-REPO-*`                                                        | 治理类端点的读侧就位（写侧与产品化属阶段 4）                                     |
+| 告警规则 CRUD | `GET/POST/PATCH/DELETE /v1/projects/{project_id}/alert-rules` | `TC-ALERTRULE-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-REPO-*`                                  | M3-5 的**规则侧**已就位（`expr` 平台预置、用户不可自定义）                       |
+| 告警实例列表  | `GET /v1/projects/{project_id}/alerts`                        | `TC-ALERT-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-REPO-*`                                      | M3-6 的**读侧**已就位（实例从哪来仍待 OI-06 裁决）                               |
+| 告警确认      | `POST /v1/alerts/{alert_id}/ack`                              | `TC-ALERT-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-ASM-*`                                       | 告警处置链路的**确认**环节已就位（幂等 + 终态 409 + 审计只写一条）               |
+| 智能体指标    | `GET /v1/projects/{project_id}/agents/{agent_id}/metrics`     | `TC-METRIC-DOM-*` / `TC-METRIC-ASM-*` / `TC-METRIC-PROM-*` / `TC-METRIC-HTTP-*`           | M3-1 / M3-2 / M3-10 的**读侧**已就位（指标目录闭集 + 标签闭集 + 租户过滤两段式） |
+| 智能体日志    | `GET /v1/projects/{project_id}/agents/{agent_id}/logs`        | `TC-LOG-DOMAIN-*` / `TC-LOG-APP-*` / `TC-LOG-INFRA-*` / `TC-CAP-REPO-*` / `TC-LOG-HTTP-*` | M3-9 的**读侧**已就位（出参前脱敏 + 租户过滤两段式）                             |
+
+> **实栈已验证（`OR-1~OR-26`，2026-12-19）**：三个端点不止停在单测——
+> `tools/contract-check/check_observability_read.py` 在真栈（真 PostgreSQL、真 Keycloak、
+> 真鉴权链）上逐条断言：**数据范围**（`invoker` 看得到自己的 13 条、看不到他人的 0 条）、
+> **角色边界**（`invoker` 读调用链 / 读审计都 `403 40004`）、404 与 403 不互相掩盖、
+> 审计过滤与倒序、分页元数据。
+>
+> 实栈自检当场抓出并修掉了一个**真缺陷**：代码的 `ROLE_PERMISSIONS.invoker` 少了
+> `call:read`，导致 RP-06 的数据范围过滤**永远不会被触发**（死代码）——
+> 文档（矩阵 `✓※`）是对的，代码是错的。门禁之所以没发现，是因为权限矩阵校验
+> 把带脚注的 `✓※` 当成"未授予"（CT-73）。
+
+> **口径提醒（M3-7 尚未闭合）**：`getCallTrace` 返回的 `span_id` 是**平台自己的调用记录 id**
+> （`call_…`），**不是** W3C span id——平台进程当前**没有**接入 OTel tracer provider。
+> 所以本切片给的是"**平台自己记录的调用序列**"，不是完整的分布式链路。
+> M3-7 的"链路闭合率 ≥ 99%"仍然**未达标**，解除条件是 §4.4 的第一行（智能体侧直连 + 平台接 trace 后端）。
+
+> **告警管理切片已落地（2026-12-20）**：规则 CRUD + 实例列表 + ack 三个能力按四层实现完毕。
+> 真库联调 `TC-ALERT-LIVE-1~14` **14/14 PASS**（自起 PostgreSQL 16、应用角色、真实 SQL）；
+> 实栈自检 `AL-1~AL-23` **23/23 PASS**（真 PostgreSQL、真 Keycloak、真鉴权链）。
+> 两条关键契约在真栈上被钉死：**ack 的幂等是"不写第二条审计"**（CT-76）——
+> 重复确认保留第一个接手人，审计行数恒为 1；**表达式由平台预置**（CT-75）——
+> 请求体带 `expr` 直接 `10001`，库里不残留 `[WINDOW]` 占位符。
+
+> **口径提醒（M3-6 尚未闭合）**：本切片做的是"**给定一条告警实例，端点行为是否正确**"，
+> **不是**"**引擎会不会产生这条告警**"——告警引擎（评估循环）与 `metric_series` 数据源
+> **都还没实现**，已登记为 **OI-06**（M3 退出前裁决）。因此实栈自检里的告警实例是
+> `psql` 直插的**夹具**：平台当前**不会自己产生**任何告警实例，规则的创建**不会**触发告警。
+
+> **指标读侧切片已落地（2026-12-20）**：`getAgentMetrics` 按四层实现完毕，
+> 分层用例 `TC-METRIC-*` **41 条**全通过，实栈自检 `MR-1~MR-21` **21/21 PASS**。
+> 关键在于夹具走的是**和真实智能体一样的写入路径**
+> （OTLP/HTTP JSON → Collector → `prometheusremotewrite` → Prometheus），
+> 因此"**collector 的名字映射与标签映射没跑偏**"这件事被真正证过——
+> 实测确认 OTLP 指标名落库后**恰好**是 `agent_call_total`，
+> 且 collector 额外加的 `job` 标签**不在**契约闭集里，已在出参前剔除。
+> 租户隔离是**两段式**且**两段式断言**：先证明他租户 / 他智能体的序列
+> **确实在** Prometheus 里，再证明平台**没返回**它（只断言后半段的话，
+> 夹具推送静默失败也会绿）。
+> 另新增机检门禁 **MC-1~MC-7**（`check_metric_catalog.py`）：
+> 代码目录 / `openapi.yaml` / `observability.md` §4·§4.1 三方双向比对。
+>
+> **口径提醒（M3-7 仍未闭合、M3-4 口径已定）**：本切片给的是**时序后端里的**指标，
+> 不是**分布式链路**——M3-7 的"链路闭合率 ≥ 99%"依赖 trace 后端接入，仍未达标；
+> M3-4 的 `p99_latency_ms` 对外取 **`histogram_quantile(0.99, …)`**（CT-82），
+> 与平台能力名 `p99_latency_ms` 的语义一致（C-29）。
+
+> **日志读侧切片已落地（2026-12-20）**：`getAgentLogs` 按四层实现完毕，
+> 分层用例 `TC-LOG-*` / `TC-CAP-REPO-*` **86 条**全通过（5 个套件）。
+> 落点与用例编号见[契约测试 §11.18](../engineering/testing/contract-testing.md)；
+> 规则 **CT-84 ~ CT-88** 同章登记。
+>
+> 这条链路比指标读侧多两个**不报错**的坑，都已在契约里钉死：
+> ① **过滤条件只能走 LogQL 管道**（CT-84）——把结构化元数据写进 `{…}` 选择器
+> 会**匹配不到任何 stream**，是**静默的空结果**；
+> ② **级别只认 `agentvisor.level`**（CT-86）——Loki 的 `detected_level` 是它
+> **自己从正文里猜**的，实测会把 `"handled error response"` 这类正常日志判成 `error`。
+>
+> 另有两处**形状上的已知边界**写进了文档而不是藏起来：
+> offset 分页是在内存里**模拟**的（Loki 只有 `limit`，CT-87），
+> 翻页深度受 `LOKI_QUERY_MAX_LIMIT` 约束，超出返回**空页**而不是报错；
+> 未声明 `agentvisor.level` 的日志**不显示级别徽标**，也不进入按级别过滤的视图。
+>
+> **口径提醒（M3-9 的验收口径）**：M3-9 要求"抽样 1000 条返回日志，
+> **0 条**命中 `LOG_REDACT_FIELDS` 中的敏感字段值"。本切片把脱敏做在**出参前**
+> （CT-88），即**平台返回什么就已经是脱敏后的**——这条硬指标在平台侧成立；
+> 但抽样 1000 条的规模仍依赖真实接入方的日志量，属阶段 4 的运营验收。
+
+---
+
+## 5. M4 —— 编排与治理
+
+### 5.1 目标
+
+多个智能体可以被编排成一条 DAG 并真正跑起来；平台的操作全部可审计。
+
+### 5.2 硬指标
+
+| 编号 | 硬指标                                                                                                                 | 度量口径                             |
+| ---- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| M4-1 | 编排 DSL 校验：提交前发现全部非法图（环、悬空边、无 end 节点、引用不存在的智能体），**漏检率 0**                       | O-01 ~ O-06 规则逐条用例             |
+| M4-2 | `run` 语义收窄为提交 workflow，返回 `{workflow_id, run_id}`，平台**不执行**编排（ADR-0004 / C-41）                     | 契约测试断言返回体字段集合           |
+| M4-3 | 执行态镜像延迟 **p95 < 3s**（`orchestration_executions.node_states` 相对 Temporal 真实状态）                           | 镜像新鲜度打点                       |
+| M4-4 | Temporal 不可用时 `run` 返回 `50008`，编排定义接口**不受影响**（只读定义仍可用）                                       | 故障注入测试                         |
+| M4-5 | 审计覆盖率 **100%**：所有写操作在 `audit_events` 留痕（含 `actor_id` / `action` / `resource_type` / `trace_id`）       | 对账脚本                             |
+| M4-6 | 配置继承正确：6 层（platform→tenant→project→environment→deployment→instance）**逐层 deep-merge，数组整体替换**（C-26） | 配置合并用例集                       |
+| M4-7 | 事件总线 **at-least-once** 投递 + 消费端幂等：重复投递 0 次造成重复副作用                                              | outbox 去重键测试 + 消费端幂等测试   |
+| M4-8 | 依赖拓扑正确：`runtime_dep` 由调用链自动反填，`business_dep` 由 Manifest 声明，两者不混淆                              | TC-TOPO-1 ~ TC-TOPO-3                |
+| M4-9 | 危险能力（`capabilities[].dangerous=true`）在编排中**必须显式 `allow_dangerous`** 才可执行                             | 用例：未声明时节点失败并给出明确错误 |
+
+### 5.3 验收方式
+
+- 编排 DSL 校验用例集全绿。
+- 故障注入：停掉 Temporal，验证 `50008` 与只读定义可用。
+- 审计对账：抓取一天的 API 写操作列表与 `audit_events` 比对。
+
+### 5.4 阻塞项
+
+| 阻塞项                                        | 影响                      | 解除条件                                                       |
+| --------------------------------------------- | ------------------------- | -------------------------------------------------------------- |
+| Temporal namespace 未按环境隔离               | M4-4 故障注入可能污染预发 | 每环境独立 namespace                                           |
+| `event_outbox` 的 `dedupe_key` 生成规则未固化 | M4-7 幂等判定不稳         | 按 `aggregate_type + aggregate_id + event_type + version` 生成 |
+
+---
+
+## 6. M5 —— 多租户与规模化
+
+### 6.1 目标
+
+平台在真实多租户与真实流量下保持隔离、限流、可运维、可灰度发布。
+
+### 6.2 硬指标
+
+| 编号  | 硬指标                                                                                                            | 度量口径                                                         |
+| ----- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| M5-1  | 租户隔离：**0** 跨租户数据可见（RLS + 应用层双保险）                                                              | 冒烟脚本 RLS-1 ~ RLS-9 全 PASS + 越权用例集                      |
+| M5-2  | 隔离实现正确性：应用层所有仓储方法首参强制 `ctx: RequestContext`（C-10）                                          | 代码审计 + 静态检查规则                                          |
+| M5-3  | 容量：支撑 **100 个租户 / 5000 个智能体 / 2000 QPS** 的稳态负载，p99 不劣化超过 20%                               | k6 稳态场景（见 [容量测试](../engineering/capacity-testing.md)） |
+| M5-4  | 限流生效：短窗口超限返回 `10006` 且带 `X-RateLimit-*` 与 `Retry-After`；长窗口超限返回 `40007`                    | 限流用例集                                                       |
+| M5-5  | 幂等键生效：写接口同 key 同 body 只执行一次；同 key 不同 body → `10010`                                           | 幂等用例集                                                       |
+| M5-6  | 灰度发布可回滚：任一版本回滚 **≤ 5 分钟** 完成（改权重 + 停旧部署）                                               | 演练计时                                                         |
+| M5-7  | 数据库变更零停机：所有迁移遵守"先加列后改代码、先双写后切读、删列跨两个版本"，发布期间**无**因迁移导致的 5xx 峰值 | 迁移审计 + 发布监控                                              |
+| M5-8  | 密钥轮换零中断：轮换窗口 = 2 × `heartbeat_interval_sec`，窗口内新旧凭证**双活**                                   | TC-SEC-ROTATE-1                                                  |
+| M5-9  | 应急吊销生效时间 **≤ 5 分钟**（从 `revokeCredential` 调用到旧密钥完全不可用）                                     | 演练计时                                                         |
+| M5-10 | 可观测性完备率 **100%**：所有 SLI 的查询语句可执行、告警规则与能力名一一对应                                      | 见 [SLO 与观测](../engineering/observability-slo.md)             |
+
+### 6.3 验收方式
+
+- k6 容量场景在预发跑通并留档报告。
+- 回滚演练、密钥轮换演练、吊销演练各执行一次并计时。
+- 迁移审计：逐条对照 [发布与灰度](../engineering/release-rollout.md) 的兼容规则。
+
+### 6.4 阻塞项
+
+| 阻塞项                   | 影响                      | 解除条件                            |
+| ------------------------ | ------------------------- | ----------------------------------- |
+| 压测环境与生产规格不一致 | M5-3 数据不可信           | 预发规格 ≥ 生产的 70%               |
+| 保留期清理任务未实现     | M5-3 长期跑数导致指标失真 | 按 `retention.default` 实现定期清理 |
+
+---
+
+## 7. 里程碑与文档的对应关系
+
+| 里程碑 | 主要验收文档                                            | 支撑文档                                                                                                                                    |
+| ------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| M0     | [契约测试](../engineering/testing/contract-testing.md)  | [CI/CD](../engineering/ci-cd.md)、[工程规范](../engineering/engineering-standards.md)                                                       |
+| M1     | [接入手册](../engineering/runbooks/onboarding-agent.md) | [契约测试](../engineering/testing/contract-testing.md)、[密钥管理](../engineering/secrets-management.md)                                    |
+| M2     | [契约测试](../engineering/testing/contract-testing.md)  | [SDK 规范](../engineering/sdk-spec.md)                                                                                                      |
+| M3     | [SLO 与观测](../engineering/observability-slo.md)       | [故障排查](../engineering/runbooks/troubleshooting.md)、[事故响应](../engineering/runbooks/incident-response.md)                            |
+| M4     | [测试策略](../engineering/testing/test-strategy.md)     | [SDK 规范](../engineering/sdk-spec.md)、[工程规范](../engineering/engineering-standards.md)                                                 |
+| M5     | [容量测试](../engineering/capacity-testing.md)          | [部署拓扑](../engineering/deployment-topology.md)、[发布与灰度](../engineering/release-rollout.md)、[配置清单](../operations/config-env.md) |

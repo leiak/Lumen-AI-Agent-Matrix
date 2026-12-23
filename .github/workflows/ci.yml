@@ -1,0 +1,164 @@
+# AgentVisor CI 流水线
+#
+# 阶段划分、门禁清单与阻塞级别以 docs/engineering/ci-cd.md 为唯一真源；
+# 本文件是该文档的**可执行落地**，不得自行增删门禁。
+#
+# 规则 CI-27：**CI 与本地门禁同源** —— 契约与质量门禁一律调用
+#   tools/contract-check/run_all_gates.sh
+# 而不是在这里另写一套命令。改门禁 = 改那个脚本 = 本地与 CI 同时生效。
+#
+# 规则 CI-01：契约门禁（Stage 4）**不可跳过、不可 continue-on-error**。
+# 规则 CI-23：来自 fork 的 PR 不注入任何密钥，只跑无副作用的子集。
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+# 默认最小权限；任何 Job 需要更多权限时单独声明（不全局放开）
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22.13.1"
+  PNPM_VERSION: "10.23.0"
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  # ------------------------------------------------------------------
+  # Stage 1~4：静态门禁 + 契约门禁（**阻塞合并**）
+  # ------------------------------------------------------------------
+  contract-gates:
+    name: Stage 1~4 · 静态 + 契约门禁
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 安装 pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+
+      - name: 安装契约校验依赖
+        run: pip install -r tools/contract-check/requirements.txt
+
+      - name: 安装依赖（锁文件必须一致）
+        run: pnpm install --frozen-lockfile
+
+      # CI-27：调用本地同源脚本。脚本内部按 Stage 4 → Stage 1 → Stage 2 → Stage 3
+      # 顺序执行全部门禁；任何一项失败即整体失败。
+      - name: 门禁全量执行（与本地同源）
+        run: bash tools/contract-check/run_all_gates.sh
+
+      - name: 上传覆盖率报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.run_id }}
+          path: coverage/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ------------------------------------------------------------------
+  # Stage 2：依赖与安全扫描（**阻塞合并**）
+  # ------------------------------------------------------------------
+  security-scan:
+    name: Stage 2 · 依赖与安全扫描
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          # CI-05：密钥扫描必须覆盖 git 历史，而不只是工作区
+          fetch-depth: 0
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 安装 pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+
+      - name: 依赖审计（0 个 high/critical）
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --audit-level=high
+
+      - name: 密钥泄漏扫描（含 git 历史）
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ------------------------------------------------------------------
+  # Stage 3 + 6：构建与镜像可构建性（**阻塞合并**）
+  # ------------------------------------------------------------------
+  build:
+    name: Stage 3/6 · 构建与镜像
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: contract-gates
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 安装 pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@${{ env.PNPM_VERSION }} --activate
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 编译全部工作区
+        run: pnpm build
+
+      - name: 生成物零漂移（ES-03 / CI-06）
+        run: |
+          pnpm codegen
+          git diff --exit-code -- packages/protocol/src/generated packages/sdk-python packages/sdk-java apps/console/src/generated
+
+      - name: 校验本地编排（docker compose config）
+        run: |
+          cp deploy/compose/.env.example deploy/compose/.env
+          docker compose -f deploy/compose/docker-compose.yml config >/dev/null
+
+      # 每个 apps/<app> 目录是一个部署单元（ES-01），镜像必须**可构建**。
+      # 这里只验"能构建"，不推送——推送属于 Stage 6 的发布流水线。
+      - name: 构建平台进程镜像
+        run: |
+          set -e
+          for app in api agent-demo adapter-runtime orchestrator-service \
+                      worker-alert worker-cleanup worker-health worker-outbox worker-task; do
+            echo ">>> building apps/${app}/Dockerfile"
+            docker build -f "apps/${app}/Dockerfile" -t "agentvisor-${app}:ci" .
+          done
+
+      - name: 构建控制台镜像
+        run: docker build -f apps/console/Dockerfile -t agentvisor-console:ci .

@@ -1,0 +1,581 @@
+# API 索引
+
+> **本文档是平台 HTTP 接口清单与横切语义（认证主体 / 幂等 / 分页 / 限流）的唯一真源。**
+>
+> **真源边界**（三方分工，不得互相复制）：
+>
+> | 事实                                               | 唯一真源                                                 | 本文档的角色            |
+> | -------------------------------------------------- | -------------------------------------------------------- | ----------------------- |
+> | 端点形状（路径 / 方法 / 请求体 / 响应体 / 状态码） | [openapi.yaml](./openapi.yaml)                           | **引用**，不复制 schema |
+> | 权限点定义、角色映射、允许角色                     | [roles-permissions.md](../security/roles-permissions.md) | **引用**，只给权限点名  |
+> | 错误码与 HTTP 映射                                 | [error-codes.yaml](./error-codes.yaml)                   | **引用**，只给码号      |
+> | 认证主体与凭据                                     | [auth-security.md](../security/auth-security.md)         | **引用**，只给主体名    |
+> | 限流与配额算法                                     | [rate-quota.md](../security/rate-quota.md)               | **引用**，只给维度编号  |
+> | 端点清单 + 横切语义                                | **本文档**                                               | —                       |
+
+## 相关
+
+- [OpenAPI 契约](./openapi.yaml) —— 端点形状真源（49 路径 / 52 schema / 65 operation）
+- [统一响应包络](./response-envelope.md) —— 所有端点的响应结构
+- [错误码](./error-codes.md) —— 码号与 HTTP 映射
+- [认证与安全](../security/auth-security.md) —— 5 类认证主体
+- [角色与权限](../security/roles-permissions.md) —— 权限点与角色矩阵
+- [限流与配额](../security/rate-quota.md) —— D1~D6 六个限流维度
+- [术语表](../glossary.md) —— ID 前缀与命名约定
+- [冲突台账](../conflict-ledger.md) —— C-32 ~ C-37 路径统一裁决
+
+---
+
+## 1. 三个数量
+
+| 数量         | 值     | 说明                      |
+| ------------ | ------ | ------------------------- |
+| 路径（path） | **49** | OpenAPI `paths` 键数      |
+| operation    | **65** | 路径 × 方法的展开数       |
+| schema       | **52** | `components.schemas` 键数 |
+
+> **规则 AI-01**：本文档 §4 的清单必须**恰好 65 行**，与 OpenAPI operation 数、
+> [roles-permissions.md §3](../security/roles-permissions.md#3-全量权限矩阵每个-action-一行) 的矩阵行数三者相等。
+> 任何一方增删端点，三处必须同时更新，CI 校验（§12）不通过即阻断合并。
+
+---
+
+## 2. URL 形态总则
+
+### 2.1 三类路径
+
+平台接口只有三种形态，没有第四种：
+
+| 形态              | 模板                            | 用于                                          | 例                                                   |
+| ----------------- | ------------------------------- | --------------------------------------------- | ---------------------------------------------------- |
+| **A. 项目域**     | `/v1/projects/{project_id}/...` | 受项目边界约束的治理与目录资源                | `/v1/projects/{project_id}/agents/{agent_id}/invoke` |
+| **B. 智能体自持** | `/v1/agents/{agent_id}/...`     | 智能体自己发起的请求（心跳 / 上报 / 拉配置）  | `/v1/agents/{agent_id}/heartbeat`                    |
+| **C. 全局资源**   | `/v1/<资源>/{id}[/...]`         | ID 本身全局唯一、服务端可反查归属的短路径资源 | `/v1/tasks/{task_id}`                                |
+
+**B 类路径清单**（共 5 个 operation）：
+
+| 路径                                   | 主体         | 归属反查方式                                |
+| -------------------------------------- | ------------ | ------------------------------------------- |
+| `POST /v1/agents/{agent_id}/heartbeat` | Agent        | key 反查 `agent_id`                         |
+| `POST /v1/agents/{agent_id}/status`    | Agent        | key 反查 `agent_id`                         |
+| `GET /v1/agents/{agent_id}/config`     | Agent + User | key 反查 / `ctx`                            |
+| `PUT /v1/agents/{agent_id}/config`     | User         | `agent_id` → `agent_deployments.project_id` |
+| `POST /v1/agents/{agent_id}/events`    | Agent        | key 反查 `agent_id`                         |
+
+**C 类路径清单**（共 4 个 operation）：
+
+| 路径                              | 归属反查方式              |
+| --------------------------------- | ------------------------- |
+| `GET /v1/tasks/{task_id}`         | `tasks.project_id`        |
+| `POST /v1/tasks/{task_id}/cancel` | `tasks.project_id`        |
+| `GET /v1/calls/{trace_id}`        | `call_records.project_id` |
+| `POST /v1/alerts/{alert_id}/ack`  | `alerts.project_id`       |
+
+> **A 类 = 56 个 operation**，B 类 5 个，C 类 4 个，合计 **65**。
+
+> **规则 AI-02**（C-32）：C 类路径服务端**必须反查 `project_id` 并做归属校验**，
+> 校验失败返回 `403`（`40001 PROJECT_FORBIDDEN`），**不得**因为"找不到"就返回 `404`——
+> 归属校验发生在查询之前（见 [租户隔离 §4.3](../domain/tenancy-isolation.md#43-update--delete静默过滤不报错)）。
+
+> **规则 AI-24**（C-85 / AS-33）：**B 类路径没有项目边界**，因此这些端点上的
+> `ctx.project_id` **恒为空串 `""`**——不是 `undefined`、不是 `null`、不是占位符。
+> 空串是 **fail-closed** 的：合法 `project_id` 形如 `prj_<ULID26>`，空串永远不是其中之一，
+> 所以任何 `WHERE project_id = $n` 必然命中 **0 行**。
+> **禁止**把空串解释为「不过滤」或「任意项目」；需要项目维度的仓储必须**显式拒绝**空串并返回 `10001`。
+> 另见 [多租户隔离 R-06.1](../domain/tenancy-isolation.md) 与
+> [认证与安全 §2.2](../security/auth-security.md)。
+
+### 2.2 路径参数
+
+| 参数            | ID 前缀 | 取自                                         |
+| --------------- | ------- | -------------------------------------------- |
+| `project_id`    | `prj_`  | URL                                          |
+| `agent_id`      | `agt_`  | URL                                          |
+| `env_id`        | `env_`  | URL                                          |
+| `version_id`    | `agv_`  | URL（**用 id，不用 version 字符串**，C-33）  |
+| `cred_id`       | `cred_` | URL                                          |
+| `rule_id`       | `alr_`  | URL                                          |
+| `alert_id`      | `alt_`  | URL                                          |
+| `orc_id`        | `orc_`  | URL                                          |
+| `user_id`       | —       | URL（**OIDC `sub`**，不是平台自建 ID，C-46） |
+| `task_id`       | `tsk_`  | URL                                          |
+| `deployment_id` | `dep_`  | URL                                          |
+| `trace_id`      | `tr_`   | URL                                          |
+
+> **规则 AI-03**：路径参数的正则由 OpenAPI 的 `pattern` 锁定，格式统一为
+> `<前缀>_<26 位 ULID>`（Crockford Base32，字符集 `0-9 A-Z` 去掉 `I L O U`）。
+> `trace_id` 例外（`tr_` + 26 位 ULID，运行时生成）。
+
+### 2.3 写法约定
+
+| 项         | 规则                                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 版本前缀   | 一律 `/v1`。破坏性变更只能进 `/v2`（[version-compat §4](./version-compat.md)）                                                              |
+| 尾部斜杠   | **不接受**。`/v1/projects/` 与 `/v1/projects` 是两个不同请求                                                                                |
+| 大小写     | 路径**大小写敏感**；资源名（项目名 / 智能体名）大小写不敏感唯一                                                                             |
+| 动作型路径 | 只用于**状态迁移**语义：`/enable` `/disable` `/offline` `/online` `/deprecate` `/rotate` `/cancel` `/ack` `/run` `/validate` `/register`    |
+| 集合型路径 | 复数名词：`/agents` `/versions` `/credentials` `/calls` `/alerts` `/alert-rules` `/orchestrations` `/executions` `/members` `/environments` |
+| 资源名     | 单数名词：`/agent` `/version` `/credential` `/call` `/alert` `/rule` `/orchestration` `/task` `/event`                                      |
+
+---
+
+## 3. 认证主体
+
+平台有 **5 类认证主体**（C-04）。主体类型决定授权路径：
+**用户主体走 RBAC，机器主体不走 RBAC**（[roles-permissions.md RP-03](../security/roles-permissions.md)）。
+
+| 主体               | 凭据                                | 承载头                           | 出现在哪些端点                             |
+| ------------------ | ----------------------------------- | -------------------------------- | ------------------------------------------ |
+| **User**           | OIDC JWT                            | `Authorization: Bearer <jwt>`    | 全部 65 个 operation 的**默认**主体        |
+| **Agent**          | 入向凭证                            | `X-Agent-Key: ak_<前缀>_<随机>`  | 3 个（28, 29, 57）+ 55 双通道              |
+| **Bootstrap**      | 租户级 bootstrap key                | `X-Agent-Key: ak_<前缀>_<随机>`  | 2 个（13, 14）                             |
+| **Internal**       | 服务间令牌                          | `Authorization: Bearer <opaque>` | **不对外暴露**，仅内部 RPC                 |
+| **Platform→Agent** | 出向凭证（api_key / oauth2 / mtls） | 由平台在调用智能体时附加         | **不是平台入站端点**，是平台调智能体的方向 |
+
+### 3.1 主体 × 端点分组
+
+| 主体                 | 端点 operationId                                | 授权依据                                                                           |
+| -------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **User**             | 其余 **59** 个                                  | RBAC：角色 → 权限点（[roles-permissions.md §3](../security/roles-permissions.md)） |
+| **Agent**            | `heartbeat`、`reportStatus`、`reportAgentEvent` | 凭据绑定的 agent_id（**以 key 反查为准**）                                         |
+| **Agent + User**     | `getAgentConfig`                                | 双通道：智能体拉配置 / 用户查配置                                                  |
+| **Bootstrap + User** | `registerAgent`、`validateManifest`             | 双通道：首次注册可用 bootstrap key，也可用用户 JWT                                 |
+| **Internal**         | 无对外端点                                      | 平台内部服务互调，不经公网网关                                                     |
+| **Platform→Agent**   | 无                                              | 平台调智能体，使用出向凭证                                                         |
+
+> **规则 AI-04**（Agent Key 定位）：服务端**一律以 key 反查出的 `agent_id` 为准**，
+> 绝不信任 URL 路径里的 `agent_id`。二者不一致返回 `40009 AGENT_KEY_MISMATCH`。
+> 详见 [auth-security.md](../security/auth-security.md)。
+
+> **规则 AI-05**（Bootstrap key 作用域）：bootstrap key 绑定**租户**，不是智能体。
+> 它只对 `registerAgent` / `validateManifest` 有效，不能用于心跳、状态上报或拉配置。
+
+### 3.2 认证失败语义
+
+| 情形                               | 码                         | HTTP |
+| ---------------------------------- | -------------------------- | ---- |
+| 未携带凭据 / 凭据格式错            | `40002 UNAUTHENTICATED`    | 401  |
+| JWT 过期                           | `40006 TOKEN_EXPIRED`      | 401  |
+| Agent Key 不存在 / 已吊销          | `40008 AGENT_KEY_INVALID`  | 401  |
+| Agent Key 与路径 `agent_id` 不匹配 | `40009 AGENT_KEY_MISMATCH` | 403  |
+| 签名无效 / 过期                    | `40010` / `40011`          | 401  |
+
+---
+
+## 4. 接口总表（65 个 operation）
+
+列含义：
+
+- **主体**：可用该端点的主体类型（详见 §3）。
+- **权限点**：RBAC 所需权限点；`—` 表示该端点**不经过 RBAC**（凭据定权）。
+- **幂等**：是否**接受** `Idempotency-Key` 请求头。注意：**天然幂等**（重复调用返回成功、不重复产生副作用）的端点另见 §5.2——`cancelTask` / `ackAlert` 天然幂等但**不接受**该头。
+- **分页**：是否接受 `page` / `page_size` 查询参数。
+- **限流**：命中的限流维度编号（定义见 [rate-quota.md §2](../security/rate-quota.md)）。
+
+| #   | operationId                   | METHOD + 路径                                                                          | 认证主体         | 权限点                         | 幂等 | 分页 | 限流维度          |
+| --- | ----------------------------- | -------------------------------------------------------------------------------------- | ---------------- | ------------------------------ | ---- | ---- | ----------------- |
+| 1   | `createProject`               | `POST /v1/projects`                                                                    | User             | `project:create`               | —    | —    | D1 · D6           |
+| 2   | `listProjects`                | `GET /v1/projects`                                                                     | User             | `project:read`                 | —    | 是   | D1                |
+| 3   | `getProject`                  | `GET /v1/projects/{project_id}`                                                        | User             | `project:read`                 | —    | —    | D1                |
+| 4   | `updateProject`               | `PATCH /v1/projects/{project_id}`                                                      | User             | `project:update`               | —    | —    | D1 · D6           |
+| 5   | `deleteProject`               | `DELETE /v1/projects/{project_id}`                                                     | User             | `project:delete`               | —    | —    | D1                |
+| 6   | `listEnvironments`            | `GET /v1/projects/{project_id}/environments`                                           | User             | `env:read`                     | —    | —    | D1                |
+| 7   | `createEnvironment`           | `POST /v1/projects/{project_id}/environments`                                          | User             | `env:create`                   | —    | —    | D1 · D6           |
+| 8   | `updateEnvironment`           | `PATCH /v1/projects/{project_id}/environments/{env_id}`                                | User             | `env:update`                   | —    | —    | D1 · D6           |
+| 9   | `deleteEnvironment`           | `DELETE /v1/projects/{project_id}/environments/{env_id}`                               | User             | `env:delete`                   | —    | —    | D1                |
+| 10  | `listMembers`                 | `GET /v1/projects/{project_id}/members`                                                | User             | `member:read`                  | —    | 是   | D1                |
+| 11  | `upsertMember`                | `PUT /v1/projects/{project_id}/members/{user_id}`                                      | User             | `member:write`                 | —    | —    | D1 · D6           |
+| 12  | `removeMember`                | `DELETE /v1/projects/{project_id}/members/{user_id}`                                   | User             | `member:delete`                | —    | —    | D1                |
+| 13  | `registerAgent`               | `POST /v1/projects/{project_id}/agents/register`                                       | Bootstrap + User | `agent:register`               | 是   | —    | D1 · D5 · D6      |
+| 14  | `validateManifest`            | `POST /v1/projects/{project_id}/agents/validate`                                       | Bootstrap + User | `agent:validate`               | —    | —    | D1 · D6           |
+| 15  | `listProjectAgents`           | `GET /v1/projects/{project_id}/agents`                                                 | User             | `agent:read`                   | —    | 是   | D1                |
+| 16  | `getAgent`                    | `GET /v1/projects/{project_id}/agents/{agent_id}`                                      | User             | `agent:read`                   | —    | —    | D1                |
+| 17  | `updateAgent`                 | `PATCH /v1/projects/{project_id}/agents/{agent_id}`                                    | User             | `agent:update`                 | —    | —    | D1 · D6           |
+| 18  | `deleteAgent`                 | `DELETE /v1/projects/{project_id}/agents/{agent_id}`                                   | User             | `agent:delete`                 | —    | —    | D1                |
+| 19  | `listAgentVersions`           | `GET /v1/projects/{project_id}/agents/{agent_id}/versions`                             | User             | `agent:version_read`           | —    | 是   | D1                |
+| 20  | `createAgentVersion`          | `POST /v1/projects/{project_id}/agents/{agent_id}/versions`                            | User             | `agent:version_create`         | —    | —    | D1 · D5 · D6      |
+| 21  | `getAgentVersion`             | `GET /v1/projects/{project_id}/agents/{agent_id}/versions/{version_id}`                | User             | `agent:version_read`           | —    | —    | D1                |
+| 22  | `deprecateAgentVersion`       | `POST /v1/projects/{project_id}/agents/{agent_id}/versions/{version_id}/deprecate`     | User             | `agent:version_deprecate`      | —    | —    | D1                |
+| 23  | `enableDeployment`            | `POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/enable`  | User             | `agent:enable`                 | —    | —    | D1                |
+| 24  | `disableDeployment`           | `POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/disable` | User             | `agent:disable`                | —    | —    | D1                |
+| 25  | `offlineAgent`                | `POST /v1/projects/{project_id}/agents/{agent_id}/offline`                             | User             | `agent:offline`                | —    | —    | D1                |
+| 26  | `onlineAgent`                 | `POST /v1/projects/{project_id}/agents/{agent_id}/online`                              | User             | `agent:online`                 | —    | —    | D1                |
+| 27  | `updateDeployment`            | `PATCH /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}`        | User             | `deployment:update`            | —    | —    | D1 · D6           |
+| 28  | `heartbeat`                   | `POST /v1/agents/{agent_id}/heartbeat`                                                 | Agent            | `—`                            | —    | —    | D1 · D6           |
+| 29  | `reportStatus`                | `POST /v1/agents/{agent_id}/status`                                                    | Agent            | `—`                            | —    | —    | D1 · D6           |
+| 30  | `listCredentials`             | `GET /v1/projects/{project_id}/agents/{agent_id}/credentials`                          | User             | `credential:read`              | —    | 是   | D1                |
+| 31  | `createCredential`            | `POST /v1/projects/{project_id}/agents/{agent_id}/credentials`                         | User             | `credential:create`            | —    | —    | D1 · D6           |
+| 32  | `rotateCredential`            | `POST /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}/rotate`        | User             | `credential:rotate`            | —    | —    | D1                |
+| 33  | `revokeCredential`            | `DELETE /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}`             | User             | `credential:revoke`            | —    | —    | D1                |
+| 34  | `createBootstrapCredential`   | `POST /v1/projects/{project_id}/bootstrap-credentials`                                 | User             | `bootstrap_credential:create`  | —    | —    | D1 · D6           |
+| 35  | `listBootstrapCredentials`    | `GET /v1/projects/{project_id}/bootstrap-credentials`                                  | User             | `bootstrap_credential:read`    | —    | 是   | D1                |
+| 36  | `revokeBootstrapCredential`   | `DELETE /v1/projects/{project_id}/bootstrap-credentials/{cred_id}`                     | User             | `bootstrap_credential:revoke`  | —    | —    | D1                |
+| 37  | `invokeAgent`                 | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`                              | User             | `agent:invoke`                 | 是   | —    | D1 · D2 · D4 · D6 |
+| 38  | `invokeAgentStream`           | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke/stream`                       | User             | `agent:invoke_stream`          | —    | —    | D1 · D2 · D3 · D6 |
+| 39  | `debugAgent`                  | `POST /v1/projects/{project_id}/agents/{agent_id}/debug`                               | User             | `agent:debug`                  | —    | —    | D1 · D2 · D6      |
+| 40  | `getTask`                     | `GET /v1/tasks/{task_id}`                                                              | User             | `task:read`                    | —    | —    | D1                |
+| 41  | `cancelTask`                  | `POST /v1/tasks/{task_id}/cancel`                                                      | User             | `task:cancel`                  | —    | —    | D1                |
+| 42  | `getAgentMetrics`             | `GET /v1/projects/{project_id}/agents/{agent_id}/metrics`                              | User             | `agent:metric_read`            | —    | —    | D1                |
+| 43  | `getAgentLogs`                | `GET /v1/projects/{project_id}/agents/{agent_id}/logs`                                 | User             | `agent:log_read`               | —    | 是   | D1                |
+| 44  | `listCalls`                   | `GET /v1/projects/{project_id}/calls`                                                  | User             | `call:read`                    | —    | 是   | D1                |
+| 45  | `getCallTrace`                | `GET /v1/calls/{trace_id}`                                                             | User             | `call:trace_read`              | —    | —    | D1                |
+| 46  | `getTopology`                 | `GET /v1/projects/{project_id}/topology`                                               | User             | `topology:read`                | —    | —    | D1                |
+| 47  | `getProjectOverview`          | `GET /v1/projects/{project_id}/overview`                                               | User             | `project:overview_read`        | —    | —    | D1                |
+| 48  | `listAlertRules`              | `GET /v1/projects/{project_id}/alert-rules`                                            | User             | `alert_rule:read`              | —    | 是   | D1                |
+| 49  | `createAlertRule`             | `POST /v1/projects/{project_id}/alert-rules`                                           | User             | `alert_rule:write`             | —    | —    | D1 · D6           |
+| 50  | `updateAlertRule`             | `PATCH /v1/projects/{project_id}/alert-rules/{rule_id}`                                | User             | `alert_rule:write`             | —    | —    | D1 · D6           |
+| 51  | `deleteAlertRule`             | `DELETE /v1/projects/{project_id}/alert-rules/{rule_id}`                               | User             | `alert_rule:delete`            | —    | —    | D1                |
+| 52  | `listAlerts`                  | `GET /v1/projects/{project_id}/alerts`                                                 | User             | `alert:read`                   | —    | 是   | D1                |
+| 53  | `ackAlert`                    | `POST /v1/alerts/{alert_id}/ack`                                                       | User             | `alert:ack`                    | —    | —    | D1                |
+| 54  | `listAuditEvents`             | `GET /v1/projects/{project_id}/audit-events`                                           | User             | `audit:read`                   | —    | 是   | D1                |
+| 55  | `getAgentConfig`              | `GET /v1/agents/{agent_id}/config`                                                     | Agent + User     | `config:read`                  | —    | —    | D1                |
+| 56  | `putAgentConfig`              | `PUT /v1/agents/{agent_id}/config`                                                     | User             | `config:write`                 | —    | —    | D1 · D6           |
+| 57  | `reportAgentEvent`            | `POST /v1/agents/{agent_id}/events`                                                    | Agent            | `—`                            | —    | —    | D1 · D6           |
+| 58  | `streamEvents`                | `GET /v1/projects/{project_id}/events/stream`                                          | User             | `event:stream`                 | —    | —    | D1 · D3           |
+| 59  | `listOrchestrations`          | `GET /v1/projects/{project_id}/orchestrations`                                         | User             | `orchestration:read`           | —    | 是   | D1                |
+| 60  | `createOrchestration`         | `POST /v1/projects/{project_id}/orchestrations`                                        | User             | `orchestration:write`          | —    | —    | D1 · D6           |
+| 61  | `getOrchestration`            | `GET /v1/projects/{project_id}/orchestrations/{orc_id}`                                | User             | `orchestration:read`           | —    | —    | D1                |
+| 62  | `updateOrchestration`         | `PATCH /v1/projects/{project_id}/orchestrations/{orc_id}`                              | User             | `orchestration:write`          | —    | —    | D1 · D6           |
+| 63  | `validateOrchestration`       | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/validate`                      | User             | `orchestration:validate`       | —    | —    | D1                |
+| 64  | `runOrchestration`            | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/run`                           | User             | `orchestration:run`            | —    | —    | D1 · D6           |
+| 65  | `listOrchestrationExecutions` | `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`                     | User             | `orchestration:execution_read` | —    | 是   | D1                |
+
+### 4.1 凭证四个端点的**方向**语义（`#30` ~ `#33`）
+
+这四个端点的路径**不带 `direction`**，但凭证分存两张表
+（`agent_credentials_inbound` / `agent_credentials_outbound`）。方向由端点自己判定：
+
+| operationId        | 方向判定依据                   | 方向对结果的影响                                                                 |
+| ------------------ | ------------------------------ | -------------------------------------------------------------------------------- |
+| `listCredentials`  | —（**跨方向合并**）            | 每条凭证带自己的 `direction`；排序与分页是**全局**的                             |
+| `createCredential` | **请求体的 `direction`**       | 入向签发 Agent Key；出向按自持 / 托管两种形态处理                                |
+| `rotateCredential` | **凭证目录查到的 `direction`** | 入向**有**双活窗口（响应带 `grace_until`）；出向**没有**（`grace_until` 恒为空） |
+| `revokeCredential` | **凭证目录查到的 `direction`** | 两方向都是**立即**吊销（不等双活窗口），幂等                                     |
+
+`direction` 取值不在 `{inbound, outbound}` 内 → `10001 INVALID_PARAM`，
+`details.field = "direction"`。
+
+详见 [认证与凭据 §5.3 / §6.5 / §8](../security/auth-security.md)。
+
+---
+
+## 5. 幂等
+
+### 5.1 规则
+
+| 规则      | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AI-06** | 只有 `registerAgent` 与 `invokeAgent` 接受 `Idempotency-Key`。其余端点**忽略**该头（不报错）                                                                                                                                                                                                                                                                                                                                                            |
+| **AI-07** | 幂等键长度 ≤ **128** 字符。超出 → `10001 INVALID_PARAM`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **AI-08** | 同 key + **同 body** → 返回**首次**结果（含首次的状态码），不重复执行副作用                                                                                                                                                                                                                                                                                                                                                                             |
+| **AI-09** | 同 key + **不同 body** → `10010 IDEMPOTENCY_KEY_CONFLICT`（HTTP **409**），**不执行**第二次请求                                                                                                                                                                                                                                                                                                                                                         |
+| **AI-10** | 幂等窗口：**24 小时**。窗口后 key 失效，可被复用                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **AI-23** | `createBootstrapCredential`（自举凭证签发）**不提供幂等语义**，也**不接受** `Idempotency-Key`。原因：幂等要把"首次结果"存下来，而首次结果**含明文密钥**——存它等于平台持有了明文（与 AS-14 冲突）。因此签发是**一次性动作**：重复调用会得到**另一把**不同的 key，调用方必须把返回的明文**立即**持久化                                                                                                                                                    |
+| **AI-11** | `registerAgent` 与 `createAgentVersion` 的幂等**由 `manifest_hash` 裁决**，与 `Idempotency-Key` **正交**：<br>同 agent + 同 version + **同 hash** → 幂等成功（响应含 `idempotent: true`）<br>同 agent + 同 version + **不同 hash** → `20002 AGENT_VERSION_EXISTS`（HTTP 409）<br>`createAgentVersion` 的**成功状态码是动态的**：真创建 **201**、幂等命中 **200**——调用方要靠它判断"要不要刷新版本列表"<br>（[version-compat §10](./version-compat.md)） |
+
+### 5.2 适用范围
+
+| 端点                 | 幂等语义                | 冲突码                                   |
+| -------------------- | ----------------------- | ---------------------------------------- |
+| `registerAgent`      | Manifest 内容哈希       | `20002`（内容冲突）/ `10010`（key 冲突） |
+| `createAgentVersion` | Manifest 内容哈希       | `20002`（内容冲突）                      |
+| `invokeAgent`        | 请求体哈希 + 调用方身份 | `10010`                                  |
+
+> **不幂等的写操作**（重复调用会产生第二次副作用，调用方需自行去重）：
+> `createProject`、`createEnvironment`、`upsertMember`、`createCredential`、
+> `rotateCredential`、`createAlertRule`、`createOrchestration`、
+> `runOrchestration`、`createBootstrapCredential`（AI-23）、
+> 其余状态迁移端点（`offline` / `online` /
+> `deprecate` / `cancel` / `ack`）。
+>
+> **`createAgentVersion` 不在此列**——它按 `manifest_hash` 幂等（AI-11）：
+> 同版本号 + 同内容 → 幂等命中，**不创建新版本**、旧版本也不会被重复废弃。
+>
+> 其中 `cancelTask` / `ackAlert` **是**幂等的——重复调用返回成功，不报错
+> （[state-machines.md I-15](../domain/state-machines.md)）。
+>
+> `enableDeployment` / `disableDeployment` **也是**幂等的（**目标态幂等**，不是 key 幂等）：
+> 目标期望态已经达成时返回 HTTP 200、`data.changed = false`，**不写库、不写审计**；
+> 目标态未达成时才真正迁移并写一条审计。详见
+> [state-machines.md §2](../domain/state-machines.md)。
+
+---
+
+## 6. 分页
+
+### 6.1 规则
+
+| 规则      | 内容                                                                                 |
+| --------- | ------------------------------------------------------------------------------------ |
+| **AI-12** | **只用 offset 分页**。`page` 从 **1** 起，`page_size` 默认 **20**、上限 **200**      |
+| **AI-13** | 越界参数 → `10001 INVALID_PARAM`（`page < 1`、`page_size < 1`、`page_size > 200`）   |
+| **AI-14** | 响应 `data` 恒为 `{ items, page, page_size, total, has_next }`                       |
+| **AI-15** | **不使用游标分页**。旧码 `10008 RETIRED_INVALID_CURSOR` **作废留空，不复用**（C-17） |
+| **AI-16** | 排序固定，未显式指定时按 `created_at DESC, id DESC`（保证分页稳定）                  |
+
+### 6.2 12 个分页端点
+
+`listProjects`、`listMembers`、`listProjectAgents`、`listAgentVersions`、
+`listCredentials`、`getAgentLogs`、`listCalls`、`listAlertRules`、`listAlerts`、
+`listAuditEvents`、`listOrchestrations`、`listOrchestrationExecutions`
+
+> **不分页的集合端点**：`listEnvironments`。
+> 项目内环境数由项目配置决定（内置 4 个 + 自定义），**天然有界**，分页无意义。
+>
+> **带过滤的列表端点**：`listProjectAgents` 支持 `environment` / `type` / `runtime_status` /
+> `tag` / `keyword` / `status` 过滤；过滤与分页**同时生效**（先过滤后分页）。
+> 过滤参数的**名字以 OpenAPI 为准**（`keyword` / `environment`），
+> 未知参数一律 `10001`——静默忽略会让调用方拿到**未过滤**的全量结果（C-99）。
+
+> **分页语义唯一的例外是 `getAgentLogs`**：它**必须**带 `range_start` 与 `range_end`
+> （ISO 8601，缺一 → `10001`），且跨度受 `LOKI_QUERY_MAX_RANGE_SEC` 限幅。
+> 原因是日志后端是 Loki——它的区间查询**只有 `limit` 没有 `offset`**，
+> 平台的 offset 分页是在内存里按时间全局排序后切窗模拟出来的（见
+> [观测性规范 §8.1](../platform/observability.md#81-日志查询getagentlogs)）。
+> 可选过滤：`level`（闭集 `debug`/`info`/`warn`/`error`）与 `trace_id`。
+> **不接受** `tenant_id` / `project_id` 之外的任何作用域参数——租户边界只由服务端注入（O-35）。
+
+---
+
+## 7. 限流与配额
+
+限流算法、配额算法、错误码区分（`10006` vs `40007`）见
+[rate-quota.md](../security/rate-quota.md)。本文档只声明**端点 → 维度**的映射。
+
+| 维度   | 含义                  | 默认值 | 命中端点                                                                                                           |
+| ------ | --------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| **D1** | 项目级 QPS            | 100    | **全部 65 个**（A 类用 URL 里的 `project_id`；B 类经 `agent_id` 反查；C 类经资源反查——三者都算在**所属项目**名下） |
+| **D2** | 智能体级 QPS          | 10     | `invokeAgent`、`invokeAgentStream`、`debugAgent`                                                                   |
+| **D3** | 项目级并发 SSE 连接数 | 50     | `invokeAgentStream`、`streamEvents`                                                                                |
+| **D4** | 项目级在途异步任务数  | 1000   | `invokeAgent`（创建异步任务时计数）                                                                                |
+| **D5** | 项目级每分钟注册次数  | 10     | `registerAgent`、`createAgentVersion`                                                                              |
+| **D6** | 请求体大小            | 1 MB   | 全部带 `requestBody` 的端点                                                                                        |
+
+> **规则 AI-17**：超**速率** → `10006 RATE_LIMITED`（HTTP **429**，`retryable: true`），
+> 响应头必带 `X-RateLimit-Limit` / `-Remaining` / `-Reset` 与 `Retry-After`。
+> 超**配额** → `40007 QUOTA_EXCEEDED`（HTTP **429**，`retryable: false`），**不要重试**。
+> 超**智能体并发** → `30006 AGENT_OVERLOADED`（HTTP **503**），**不是 429**。
+> 这三个语义**互不混用**（C-01）。
+
+---
+
+## 8. 通用请求头与响应头
+
+### 8.1 请求头
+
+| 头                | 必需性                     | 说明                                                                    |
+| ----------------- | -------------------------- | ----------------------------------------------------------------------- |
+| `Authorization`   | User 主体必需              | `Bearer <JWT>`                                                          |
+| `X-Agent-Key`     | Agent / Bootstrap 主体必需 | 与 `Authorization` **互斥**（同时出现 → `40002`，见 C-75）              |
+| `Idempotency-Key` | 可选                       | 仅 `registerAgent` / `invokeAgent` 生效，≤128 字符                      |
+| `traceparent`     | 可选                       | **W3C Trace Context，链路传播的唯一权威**（C-19）                       |
+| `If-None-Match`   | 可选                       | 仅 `getAgentConfig`；命中返回 **304**                                   |
+| `Last-Event-ID`   | 可选                       | 仅 `streamEvents`；断线续传                                             |
+| `Content-Type`    | 有请求体时必需             | `application/json`；不符 → `10003 UNSUPPORTED_CONTENT_TYPE`（HTTP 415） |
+
+### 8.2 响应头
+
+| 头                              | 出现条件                   | 说明                                                      |
+| ------------------------------- | -------------------------- | --------------------------------------------------------- |
+| `X-Platform-Trace-Id`           | 全部                       | **镜像头**，值为 `tr_<ULID>`；权威仍是响应体的 `trace_id` |
+| `X-Request-Id`                  | 全部                       | `req_<ULID>`，与响应体 `request_id` 一致                  |
+| `X-Agent-Version-Deprecated`    | 调用命中 `deprecated` 版本 | `true`。**调用仍成功**                                    |
+| `X-RateLimit-*` / `Retry-After` | 触发速率限流               | 见 §7                                                     |
+| `ETag`                          | `getAgentConfig`           | 配置版本哈希；配合 `If-None-Match` 用                     |
+
+### 8.3 链路传播
+
+- `traceparent` 是**唯一权威**；`X-Platform-Trace-Id` 仅为镜像，便于不支持 W3C 的客户端排障。
+- SSE（`invokeAgentStream` / `streamEvents`）的**每一个事件**都必须带 `trace_id` 与 `span_id`。
+- 编排内部以 `traceparent` 续接 workflow span（[orchestration.md](./orchestration.md)）。
+
+#### 8.3.1 "镜像"的确切含义（C-77）
+
+镜像 = **同比特**，不是同字符串。两者字面形态本就不同（`trace_id` 是 `tr_<ULID26>`，W3C trace-id 是 32 位十六进制），
+所以必须说清"镜像到哪一位"：
+
+```text
+ULID（26 字符 Crockford Base32）= 130 位
+  ├─ 48 位 时间戳（高位）
+  └─ 80 位 随机（低位）
+     └─ 取高 128 位 = 时间戳 48 + 随机 80  ←── 有效载荷
+```
+
+ULID 的 26 个字符编码 130 位，其中**高 128 位是有效载荷**（末尾 2 位为补零）。
+W3C trace-id 是 **16 字节 = 128 位**——与 ULID 有效载荷**等宽**。
+
+因此：
+
+| 场景                               | 关系                                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 平台**自己生成** `traceparent`     | trace-id 段 = 平台 `trace_id`（`tr_<ULID26>`）去掉 `tr_` 前缀后的那 16 字节的十六进制表示——**逐位相同**    |
+| 外部**传入** `traceparent`（合法） | **原样沿用不覆盖**；平台另生成自己的 `trace_id`，此时二者**不相等**，靠 trace context 关联而不是字符串相等 |
+| 外部传入 `traceparent`（**非法**） | **丢弃**并自行生成（不合规的 traceparent 会污染下游的链路图）                                              |
+
+> 实现落点：`apps/api/src/interface/http/request-meta.ts` 的 `ulidToBytes` / `buildTraceparent`。
+> 同一份 128 位既是平台的 `trace_id`，也是平台生成的 `traceparent` 的 trace-id 段——
+> 这是"两者可比"的**前提**：宽度必须相等，否则"镜像"无从谈起。
+
+---
+
+## 9. 状态码约定
+
+| 规则      | 内容                                                                                                  |
+| --------- | ----------------------------------------------------------------------------------------------------- |
+| **AI-18** | **平台侧失败必有非 2xx**。`code → HTTP` 是函数，每个码唯一确定一个 HTTP 状态（C-12）                  |
+| **AI-19** | 智能体侧允许 `HTTP 200 + 非 0 code`，由 **Adapter** 归一化为平台语义（C-53）                          |
+| **AI-20** | 失败时响应包络的 `data` **恒为 `null`**；`details` 可选                                               |
+| **AI-21** | `GET /v1/tasks/{task_id}` **即使任务失败也返回 HTTP 200**，失败信息体现在 `status` 与 `error_code` 中 |
+
+| HTTP | 语义                      | 典型码                                                                          |
+| ---- | ------------------------- | ------------------------------------------------------------------------------- |
+| 200  | 成功                      | `0`                                                                             |
+| 201  | 创建成功                  | `0`                                                                             |
+| 202  | 已受理                    | `0`                                                                             |
+| 304  | 配置未变更                | —                                                                               |
+| 400  | 参数 / 契约非法           | `10001` `10002` `20001` `20007` `20015` `20016` `20017` `30003` `30007` `30008` |
+| 401  | 未认证 / 凭据无效         | `40002` `40006` `40008` `40010` `40011` `20003`                                 |
+| 403  | 无权限 / 越界             | `40001` `40003` `40004` `40005` `40009` `20014`                                 |
+| 404  | 资源不存在                | `10004` `20011` `20013` `30012` `30014`                                         |
+| 409  | 状态冲突                  | `10005` `10008` `10010` `20002` `20005` `20009` `20010` `20012` `20018` `30011` |
+| 410  | 资源已下线                | `20004`                                                                         |
+| 413  | 请求体过大                | `10007`                                                                         |
+| 415  | 媒体类型不支持            | `10003`                                                                         |
+| 429  | 速率 / 配额超限           | `10006` `40007`                                                                 |
+| 500  | 平台内部错误              | `50001` `50004` `50006` `30010` `50009`                                         |
+| 502  | 上游智能体异常            | `30004` `30005` `30013` `30015`                                                 |
+| 503  | 依赖不可用 / 智能体不可用 | `20008` `30001` `30006` `50002` `50005` `50007` `50008`                         |
+| 504  | 上游超时                  | `30002` `30009` `50003`                                                         |
+
+---
+
+## 10. 旧 → 新路径迁移表（C-32 ~ C-37）
+
+旧文档（[`docs/_archive/`](../_archive/README.md) 5 篇快照）中的路径与本契约的对应关系。
+**旧路径一律不存在于本契约**——这是有意的：平台尚未发布，不存在兼容负担。
+
+| #   | 旧路径                                                    | 新路径                                                                                 | 裁决        | 迁移动作                                                               |
+| --- | --------------------------------------------------------- | -------------------------------------------------------------------------------------- | ----------- | ---------------------------------------------------------------------- |
+| 1   | `GET /v1/agents/{agent_id}`                               | `GET /v1/projects/{project_id}/agents/{agent_id}`                                      | C-32        | 路径加 `project_id` 段                                                 |
+| 2   | `GET /v1/agents/{agent_id}/versions`                      | `GET /v1/projects/{project_id}/agents/{agent_id}/versions`                             | C-32        | 同上                                                                   |
+| 3   | `POST /v1/agents/{agent_id}/versions`                     | `POST /v1/projects/{project_id}/agents/{agent_id}/versions`                            | C-32        | 同上                                                                   |
+| 4   | `GET /v1/agents/{agent_id}/versions/{version}`            | `GET /v1/projects/{project_id}/agents/{agent_id}/versions/{version_id}`                | C-32 + C-33 | 加 `project_id`；`{version}` → **`{version_id}`**                      |
+| 5   | `POST /v1/agents/{agent_id}/versions/{version}/deprecate` | `POST /v1/projects/{project_id}/agents/{agent_id}/versions/{version_id}/deprecate`     | C-32 + C-33 | 同上                                                                   |
+| 6   | `GET /v1/agents/{agent_id}/credentials`                   | `GET /v1/projects/{project_id}/agents/{agent_id}/credentials`                          | C-32        | 路径加 `project_id`                                                    |
+| 7   | `POST /v1/agents/{agent_id}/credentials`                  | `POST /v1/projects/{project_id}/agents/{agent_id}/credentials`                         | C-32        | 同上                                                                   |
+| 8   | `DELETE /v1/agents/{agent_id}/credentials/{cred_id}`      | `DELETE /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}`             | C-32        | 同上                                                                   |
+| 9   | `POST /v1/agents/{agent_id}/credentials/rotate`           | `POST /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}/rotate`        | C-32 + C-37 | 加 `project_id`；补 **`cred_id`** 路径段                               |
+| 10  | `POST /v1/agents/{agent_id}/enable`                       | `POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/enable`  | C-32 + C-80 | 路径加 `project_id`；**再加 `deployment_id` 段（期望态落在部署粒度）** |
+| 11  | `POST /v1/agents/{agent_id}/disable`                      | `POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/disable` | C-32 + C-80 | 同上                                                                   |
+| 12  | `POST /v1/agents/{agent_id}/offline`                      | `POST /v1/projects/{project_id}/agents/{agent_id}/offline`                             | C-32        | 同上                                                                   |
+| 13  | `POST /v1/agents/{agent_id}/online`                       | `POST /v1/projects/{project_id}/agents/{agent_id}/online`                              | C-32        | 同上                                                                   |
+| 14  | `POST /v1/agents/{agent_id}/invoke`                       | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`                              | C-32        | 同上                                                                   |
+| 15  | `POST /v1/agents/{agent_id}/invoke/stream`                | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke/stream`                       | C-32        | 同上                                                                   |
+| 16  | `POST /v1/agents/{agent_id}/debug`                        | `POST /v1/projects/{project_id}/agents/{agent_id}/debug`                               | C-32        | 同上                                                                   |
+| 17  | `GET /v1/agents/{agent_id}/metrics`                       | `GET /v1/projects/{project_id}/agents/{agent_id}/metrics`                              | C-32        | 同上                                                                   |
+| 18  | `GET /v1/agents/{agent_id}/logs`                          | `GET /v1/projects/{project_id}/agents/{agent_id}/logs`                                 | C-32        | 同上                                                                   |
+| 19  | `GET /v1/alert-rules`                                     | `GET /v1/projects/{project_id}/alert-rules`                                            | C-34        | 加 `project_id` 段                                                     |
+| 20  | `PATCH /v1/alert-rules/{rule_id}`                         | `PATCH /v1/projects/{project_id}/alert-rules/{rule_id}`                                | C-34        | 同上                                                                   |
+| 21  | `DELETE /v1/alert-rules/{rule_id}`                        | `DELETE /v1/projects/{project_id}/alert-rules/{rule_id}`                               | C-34        | 同上                                                                   |
+| 22  | `GET /v1/calls`                                           | `GET /v1/projects/{project_id}/calls`                                                  | C-35        | 加 `project_id` 段                                                     |
+| 23  | `GET /v1/events/stream`                                   | `GET /v1/projects/{project_id}/events/stream`                                          | C-36        | 加 `project_id` 段                                                     |
+| 24  | `GET /v1/orchestrations/{orc_id}`                         | `GET /v1/projects/{project_id}/orchestrations/{orc_id}`                                | C-37        | 加 `project_id` 段                                                     |
+| 25  | `POST /v1/orchestrations/{orc_id}/validate`               | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/validate`                      | C-37        | 同上                                                                   |
+| 26  | `POST /v1/orchestrations/{orc_id}/run`                    | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/run`                           | C-37        | 同上                                                                   |
+
+### 10.1 **保持不变**的路径（B 类 / C 类）
+
+这些路径在旧文档中就已经正确，本轮**不动**：
+
+| 路径                                   | 为什么不变                       |
+| -------------------------------------- | -------------------------------- |
+| `POST /v1/agents/{agent_id}/heartbeat` | 智能体自持路径，不依赖项目上下文 |
+| `POST /v1/agents/{agent_id}/status`    | 同上                             |
+| `GET /v1/agents/{agent_id}/config`     | 同上                             |
+| `PUT /v1/agents/{agent_id}/config`     | 同上                             |
+| `POST /v1/agents/{agent_id}/events`    | 同上                             |
+| `GET /v1/tasks/{task_id}`              | 全局资源，`tsk_` 全局唯一        |
+| `POST /v1/tasks/{task_id}/cancel`      | 同上                             |
+| `GET /v1/calls/{trace_id}`             | 全局资源，`tr_` 全局唯一         |
+| `POST /v1/alerts/{alert_id}/ack`       | 全局资源，`alt_` 全局唯一        |
+
+### 10.2 旧文档中**被废弃**的路径（不迁移）
+
+| 旧路径                                         | 处置         | 理由                                                                                                                                        |
+| ---------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/health`                               | **删除**     | 平台自身存活探针不对外；用 K8s readiness/liveness 或 `GET /v1/projects` 的 401 区分                                                         |
+| `POST /v1/invoke`                              | **删除**     | 无 `agent_id` 的"匿名调用"无法定位路由目标（灰度路由需要 `agent_id`）                                                                       |
+| `GET /v1/ws/events`                            | **删除**     | WebSocket 通道**不属于本契约**。实时事件统一走 SSE `GET /v1/projects/{project_id}/events/stream`（见 [stream-async.md](./stream-async.md)） |
+| `GET /v1/projects/{id}/topology`               | **重命名**   | `{id}` → `{project_id}`（C-37 统一参数名）                                                                                                  |
+| `GET /v1/projects/prj_01H/agents/register`     | **示例改写** | 只是文档里的示例 URL，改为 `{project_id}` 占位符                                                                                            |
+| `GET /v1/tasks/task_001` / `/v1/tasks/tsk_01H` | **示例改写** | 只是文档里的示例值，改为 `{task_id}` 占位符                                                                                                 |
+
+### 10.3 迁移期策略
+
+| 项                   | 结论                                                                   |
+| -------------------- | ---------------------------------------------------------------------- |
+| 是否提供旧路径兼容层 | **不提供**。平台尚未发布 v1，不存在需要保护的存量客户端                |
+| 旧路径的响应         | 旧路径**不存在**于 OpenAPI，网关直接返回 `404`（`10004`）              |
+| 迁移检查             | CI 检索 `docs/`（不含 `_archive/`）中的旧路径字面量，出现即失败（§12） |
+
+---
+
+## 11. 端点分组速查
+
+| 分组           | operationId                                                                                                                                                                                                                                                                                        | 端点数 |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 项目           | `createProject` `listProjects` `getProject` `updateProject` `deleteProject`                                                                                                                                                                                                                        | 5      |
+| 环境           | `listEnvironments` `createEnvironment` `updateEnvironment` `deleteEnvironment`                                                                                                                                                                                                                     | 4      |
+| 成员           | `listMembers` `upsertMember` `removeMember`                                                                                                                                                                                                                                                        | 3      |
+| 注册与生命周期 | `registerAgent` `validateManifest` `listProjectAgents` `getAgent` `updateAgent` `deleteAgent` `listAgentVersions` `createAgentVersion` `getAgentVersion` `deprecateAgentVersion` `enableDeployment` `disableDeployment` `offlineAgent` `onlineAgent` `updateDeployment` `heartbeat` `reportStatus` | 17     |
+| 凭证           | `listCredentials` `createCredential` `rotateCredential` `revokeCredential`                                                                                                                                                                                                                         | 4      |
+| 调用与任务     | `invokeAgent` `invokeAgentStream` `debugAgent` `getTask` `cancelTask`                                                                                                                                                                                                                              | 5      |
+| 观测           | `getAgentMetrics` `getAgentLogs` `listCalls` `getCallTrace` `getTopology` `getProjectOverview`                                                                                                                                                                                                     | 6      |
+| 告警 / 审计    | `listAlertRules` `createAlertRule` `updateAlertRule` `deleteAlertRule` `listAlerts` `ackAlert` `listAuditEvents`                                                                                                                                                                                   | 7      |
+| 配置 / 事件    | `getAgentConfig` `putAgentConfig` `reportAgentEvent` `streamEvents`                                                                                                                                                                                                                                | 4      |
+| 编排           | `listOrchestrations` `createOrchestration` `getOrchestration` `updateOrchestration` `validateOrchestration` `runOrchestration` `listOrchestrationExecutions`                                                                                                                                       | 7      |
+| **合计**       |                                                                                                                                                                                                                                                                                                    | **62** |
+
+> 分组边界与 [roles-permissions.md §3](../security/roles-permissions.md) 的小节一一对应，
+> 两处的分组编号可直接对照。
+
+---
+
+## 12. CI 机检项
+
+以下检查必须全部通过才能合并（脚本：`docs/contracts/verify-contracts.py`）。
+
+| 编号       | 检查             | 判据                                                                                                                                     |
+| ---------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **AI-C1**  | 端点清单三方一致 | OpenAPI operation 集合 == 本文档 §4 清单 == roles-permissions §3 矩阵，**三者差集为空**                                                  |
+| **AI-C2**  | 清单行数         | 本文档 §4 恰好 **65** 行，且 `operationId` 无重复                                                                                        |
+| **AI-C3**  | 无孤儿端点       | OpenAPI 中每个 operation 都在本文档 §4 出现，**反之亦然**                                                                                |
+| **AI-C4**  | 分页归属         | 带 `page` / `page_size` 的 operation **只能是 GET**；分页端点数 == **13**                                                                |
+| **AI-C5**  | 幂等归属         | 带 `Idempotency-Key` 的 operation 集合 == `{registerAgent, invokeAgent}`                                                                 |
+| **AI-C6**  | 主体归属         | 非 User-only 主体的 operation 集合 == `{13,14}`（Bootstrap+User）、`{28,29,57}`（Agent-only）、`{55}`（Agent+User）；User-only == **59** |
+| **AI-C7**  | 旧路径清零       | `docs/`（不含 `_archive/`）中检索 §10 的 26 条旧路径字面量，命中数 == **0**                                                              |
+| **AI-C8**  | 权限点合法       | §4 权限点列的每个值都存在于 roles-permissions §2 的权限点表中                                                                            |
+| **AI-C9**  | 限流维度合法     | §4 限流列的每个维度编号都 ∈ {D1…D6}                                                                                                      |
+| **AI-C10** | 错误码闭环       | 引用到的错误码都存在于 `error-codes.yaml`（由 `verify-contracts.py` V3a 覆盖）                                                           |
+
+> **规则 AI-22**：新增端点时，**先改 `openapi.yaml`**，再改本文档 §4 清单，
+> 再改 `roles-permissions.md` §3 矩阵——三处缺一，AI-C1 即失败。
+> 顺序反过来做会产生孤儿端点，必须回滚重来。
+
+---
+
+## 13. 自检清单
+
+新增或修改端点时逐条确认：
+
+- [ ] `openapi.yaml` 已更新并通过 `openapi-spec-validator`
+- [ ] 本文档 §4 清单已加行，且分页/幂等/主体/限流四列填写正确
+- [ ] `roles-permissions.md` §3 矩阵已加行、§5.3 映射表已更新
+- [ ] 权限点已在 `roles-permissions.md` §2 定义（不允许在 §3 现场造点）
+- [ ] 错误码已进 `error-codes.yaml`，且 `code → HTTP` 唯一
+- [ ] 该 operationId 已出现在 `verify-contracts.py` 的 AI-C1 集合检查中
+- [ ] 写操作是否需要 `Idempotency-Key`？需要则已加入 §5 的适用范围
+- [ ] 集合端点是否分页？分页端点数同步更新
+- [ ] 非 User 主体的端点是否写明了凭据作用域与失败码？
+- [ ] 是否触发了新的限流维度？已更新 §7
+- [ ] 响应是否遵守统一包络 6 字段？失败时 `data` 是否为 `null`？
