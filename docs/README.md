@@ -223,10 +223,10 @@ docs/
 | -------------------- | ---------------------------------------------- | --------- |
 | 错误码真源           | `docs/contracts/error-codes.yaml`              | 27,315 B  |
 | OpenAPI 3.1 全量端点 | `docs/contracts/openapi.yaml`                  | 178,802 B |
-| Manifest Schema      | `docs/contracts/agent-manifest.schema.json`    | 21,407 B  |
+| Manifest Schema      | `docs/contracts/agent-manifest.schema.json`    | 20,788 B  |
 | 编排 DSL Schema      | `docs/contracts/orchestration.schema.json`     | 9,419 B   |
 | 响应包络 Schema      | `docs/contracts/response-envelope.schema.json` | 7,133 B   |
-| 数据库基线 DDL       | `docs/data/database-ddl.sql`                   | 43,469 B  |
+| 数据库基线 DDL       | `docs/data/database-ddl.sql`                   | 42,704 B  |
 | DDL 冒烟测试         | `docs/data/ddl-smoke-test.sql`                 | 18,400 B  |
 | 本地演示种子         | `docs/data/local-dev-seed.sql`                 | 3,316 B   |
 

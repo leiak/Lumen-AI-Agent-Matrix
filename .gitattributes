@@ -1,0 +1,35 @@
+# 仓库换行符约定：所有文本文件以 LF 存储与检出。
+#
+# 为什么必须有这个文件：
+#   没有它，检出后的字节取决于每个开发者的 core.autocrlf 设置，于是**同一份提交
+#   在不同机器上是不同的字节**。本仓库有多道门禁直接比对字节（归档 MD5 基线、
+#   契约产物的字节数统计），换行符一换这些基线就全对不上——CI（Linux/LF）必然红，
+#   而本地（Windows/CRLF）却是绿的，门禁等于形同虚设。
+#
+# 与 .editorconfig 的关系：.editorconfig 管的是编辑器写入，.gitattributes 管的是
+# git 检出。两者必须一致，这里以 LF 为准（.editorconfig 已声明 end_of_line = lf，
+# Prettier 也配置了 endOfLine: lf）。
+#
+# 规则：
+#   text=auto —— 由 git 自动识别文本文件；二进制文件不做任何转换。
+#   eol=lf    —— 文本文件在**工作区**也用 LF 检出，覆盖 core.autocrlf 的设置。
+* text=auto eol=lf
+
+# 二进制文件显式声明（text=auto 已能覆盖，此处列出以防将来新增文件被误判）。
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.jar binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.so binary
+*.dll binary
+*.exe binary
