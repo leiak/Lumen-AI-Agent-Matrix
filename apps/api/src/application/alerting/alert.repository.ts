@@ -17,11 +17,7 @@
 
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import type {
-  AlertSeverity,
-  AlertStatus,
-  AlertTargetType,
-} from "../../domain/alerting/alert-metric";
+import type { AlertSeverity, AlertStatus, AlertTargetType } from "@agentvisor/alert/domain";
 
 /** 一条告警实例。 */
 export interface AlertEntry {

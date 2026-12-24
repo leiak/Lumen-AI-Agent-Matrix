@@ -20,14 +20,14 @@
 
 ### 0.1 命名与分组
 
-| 规则 | 说明                                                                                                                                                      |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 命名 | 全大写 + 下划线，前缀表示子系统                                                                                                                           |
-| 分组 | `PLATFORM_` / `DATABASE_` / `REDIS_` / `TEMPORAL_` / `OTEL_` / `PROMETHEUS_` / `LOKI_` / `S3_` / `KMS_` / `AUTH_` / `RATE_LIMIT_` / `LOG_` / `EVENT_BUS_` |
-| 布尔 | 取值仅 `true` / `false`（小写），解析失败按 `false` 处理并打 WARN 日志                                                                                    |
-| 数值 | 整数不加单位；时长统一 `_MS` / `_SEC` / `_DAYS` / `_HOURS` 后缀                                                                                           |
-| 敏感 | 标 ⛔ 的变量**禁止**写入仓库、镜像、Helm values 明文、K8s ConfigMap                                                                                       |
-| 长度 | 字符串超过 512 字符一律拒绝加载（防止误粘大段内容）                                                                                                       |
+| 规则 | 说明                                                                                                                                                                 |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 命名 | 全大写 + 下划线，前缀表示子系统                                                                                                                                      |
+| 分组 | `PLATFORM_` / `DATABASE_` / `REDIS_` / `TEMPORAL_` / `OTEL_` / `PROMETHEUS_` / `LOKI_` / `S3_` / `KMS_` / `AUTH_` / `RATE_LIMIT_` / `LOG_` / `EVENT_BUS_` / `ALERT_` |
+| 布尔 | 取值仅 `true` / `false`（小写），解析失败按 `false` 处理并打 WARN 日志                                                                                               |
+| 数值 | 整数不加单位；时长统一 `_MS` / `_SEC` / `_DAYS` / `_HOURS` 后缀                                                                                                      |
+| 敏感 | 标 ⛔ 的变量**禁止**写入仓库、镜像、Helm values 明文、K8s ConfigMap                                                                                                  |
+| 长度 | 字符串超过 512 字符一律拒绝加载（防止误粘大段内容）                                                                                                                  |
 
 ### 0.2 来源标注
 
@@ -60,6 +60,7 @@
 | `任务服务`   | 异步任务轮询与回收                                                     |
 | `可观测组件` | OTel Collector / Prometheus / Loki 侧代理                              |
 | `事件发布`   | Outbox 投递器（`worker-outbox`）：读 `event_outbox` 表并转发到事件总线 |
+| `告警引擎`   | 告警评估 worker（`worker-alert`）：规则求值、去抖、状态流转与通知      |
 
 ---
 
@@ -328,7 +329,35 @@
 
 ---
 
-## 12. `EVENT_BUS_` —— 事件总线（Outbox 投递）
+## 12. `ALERT_` —— 告警引擎（ADR-0018）
+
+> 本组由 [ADR-0018](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md) 产生。
+> 告警引擎跑在**独立进程** `apps/worker-alert` 里（告警规则 R-43）——
+> **不是** API 进程内的定时器，因此这些变量只被 worker 读取。
+
+| 变量名                          | 类型   | 默认值       | 必填 | 作用                                                                                                             | 生效范围 |
+| ------------------------------- | ------ | ------------ | ---- | ---------------------------------------------------------------------------------------------------------------- | -------- |
+| `ALERT_EVALUATION_INTERVAL_SEC` | int    | `60`         | 否   | 告警评估周期（秒）。默认 60 秒与告警规则 §6 的评估周期一致                                                       | 告警引擎 |
+| `ALERT_QUERY_MAX_CONCURRENCY`   | int    | `8`          | 否   | 单条规则内**并发**指标查询的上限。一条规则被分成若干批（见下），批内并发不得超过此值                             | 告警引擎 |
+| `ALERT_QUERY_TIMEOUT_MS`        | int    | `5000`       | 否   | 单次指标查询超时（毫秒）。超时按**查询失败**处理（整轮跳过），**不得**降级成"条件不满足"                         | 告警引擎 |
+| `ALERT_ALTERNATION_MAX_ENTRIES` | int    | `50`         | 否   | 单个 `$agent_id` alternation 的**条目上限**。超限时**分批查询**，**不得**截断（规则 CF-20）                      | 告警引擎 |
+| `ALERT_WEBHOOK_URL`             | string | 无（未设置） | 否   | `webhook` 通知渠道的投递地址。未设置时该渠道**恒投递失败**（`notify_state.last_error` 如实记录），不影响状态流转 | 告警引擎 |
+
+> **规则 CF-19**：触发去抖 **N=2**、恢复去抖 **M=3**、通知重试 **3 次**是**平台级常量**，
+> **不提供**环境变量。理由与 [告警规则 R-20](../platform/alert-rules.md) 相同：
+> 把它们变成可调项只会多出一个没人调、但**调错了就静默丢告警**的旋钮。
+> 本组只暴露**不影响告警语义**的运行时参数（周期、并发、超时、分批大小、投递地址）。
+>
+> **规则 CF-20**：`ALERT_ALTERNATION_MAX_ENTRIES` 超限时**分批查询**，**不得**截断
+> （告警规则 R-47）。截断会让部分目标**静默失去告警覆盖**——
+> 规则看起来还在跑，实际上有一批智能体永远不会被监控。
+>
+> **规则 CF-21**：`ALERT_WEBHOOK_URL` **含凭据时按敏感变量处理**——
+> 与 `EVENT_BUS_URL` 同口径（规则 CF-16），登记进 [§15 敏感变量清单](#15-敏感变量清单速查)。
+
+---
+
+## 13. `EVENT_BUS_` —— 事件总线（Outbox 投递）
 
 > 本组由 [OI-03](../open-issues.md) 的裁决产生。变量名**不绑定具体 broker 实现**——[ADR-0010](../adr/0010-event-bus-and-outbox.md) 刻意不选型 MQ（Kafka / NATS / Redis Stream 的事务与去重语义差异大，跨 MQ 可移植性优先），因此地址用**协议无关**的通用名 `EVENT_BUS_URL`，协议由取值的 scheme 决定。
 
@@ -345,11 +374,11 @@
 >
 > **规则 CF-15**：**总线不可用不阻断主链路**。投递失败按 ADR-0010 决策 4 退避重试，超过 `EVENT_BUS_PUBLISH_MAX_ATTEMPTS` 置 `dead_lettered`；业务写**始终成功**，积压量以 `event_outbox` 待投递行数暴露为指标（告警口径见 [告警规则](../platform/alert-rules.md)）。
 >
-> **规则 CF-16**：`EVENT_BUS_URL` **含账号口令时按敏感变量处理**——禁止写入 ConfigMap、镜像层与 Helm values 明文，须由密钥服务注入（CF-01 / DT-22），并登记进 [§14 敏感变量清单](#14-敏感变量清单速查)。
+> **规则 CF-16**：`EVENT_BUS_URL` **含账号口令时按敏感变量处理**——禁止写入 ConfigMap、镜像层与 Helm values 明文，须由密钥服务注入（CF-01 / DT-22），并登记进 [§15 敏感变量清单](#15-敏感变量清单速查)。
 
 ---
 
-## 13. 业务可配值（数据库承载）
+## 14. 业务可配值（数据库承载）
 
 以下**不是**环境变量，而是 `platform_settings` 表中的键值对，运行时由进程读入快照。列出以避免与进程级配置混淆。
 
@@ -363,27 +392,30 @@
 
 ---
 
-## 14. 敏感变量清单（速查）
+## 15. 敏感变量清单（速查）
 
-| 变量                              | 密钥服务路径                                     | 轮换周期 | 泄露影响                         |
-| --------------------------------- | ------------------------------------------------ | -------- | -------------------------------- |
-| `DATABASE_PASSWORD`               | `secret://platform/database/agentvisor#password` | 90 天    | 需重置应用角色口令               |
-| `REDIS_PASSWORD`                  | `secret://platform/redis/agentvisor#password`    | 90 天    | 限流状态可被篡改                 |
-| `AUTH_INTERNAL_TOKEN`             | `secret://platform/internal/service-token`       | 90 天    | 平台内部接口可被越权调用         |
-| `AUTH_AGENT_KEY_PEPPER`           | `secret://platform/agent-key/pepper`             | 180 天   | 已有 Agent Key 全部需重发        |
-| `KMS_VAULT_SECRET_ID`             | `secret://platform/vault/approle`                | 90 天    | KEK 可被解密                     |
-| `S3_SECRET_ACCESS_KEY`            | `secret://platform/s3/results`                   | 90 天    | 大结果可被读写                   |
-| `OTEL_EXPORTER_OTLP_HEADERS`      | `secret://platform/otel/auth-header`             | 90 天    | 遥测数据可被伪造/污染            |
-| `TEMPORAL_API_KEY`                | `secret://platform/temporal/api-key`             | 90 天    | 编排执行可被劫持                 |
-| `EVENT_BUS_URL`（**仅含凭据时**） | `secret://platform/event-bus/url`                | 90 天    | 事件可被伪造投递；跨租户事件泄露 |
+| 变量                                  | 密钥服务路径                                     | 轮换周期 | 泄露影响                         |
+| ------------------------------------- | ------------------------------------------------ | -------- | -------------------------------- |
+| `DATABASE_PASSWORD`                   | `secret://platform/database/agentvisor#password` | 90 天    | 需重置应用角色口令               |
+| `REDIS_PASSWORD`                      | `secret://platform/redis/agentvisor#password`    | 90 天    | 限流状态可被篡改                 |
+| `AUTH_INTERNAL_TOKEN`                 | `secret://platform/internal/service-token`       | 90 天    | 平台内部接口可被越权调用         |
+| `AUTH_AGENT_KEY_PEPPER`               | `secret://platform/agent-key/pepper`             | 180 天   | 已有 Agent Key 全部需重发        |
+| `KMS_VAULT_SECRET_ID`                 | `secret://platform/vault/approle`                | 90 天    | KEK 可被解密                     |
+| `S3_SECRET_ACCESS_KEY`                | `secret://platform/s3/results`                   | 90 天    | 大结果可被读写                   |
+| `OTEL_EXPORTER_OTLP_HEADERS`          | `secret://platform/otel/auth-header`             | 90 天    | 遥测数据可被伪造/污染            |
+| `TEMPORAL_API_KEY`                    | `secret://platform/temporal/api-key`             | 90 天    | 编排执行可被劫持                 |
+| `EVENT_BUS_URL`（**仅含凭据时**）     | `secret://platform/event-bus/url`                | 90 天    | 事件可被伪造投递；跨租户事件泄露 |
+| `ALERT_WEBHOOK_URL`（**仅含凭据时**） | `secret://platform/alert/webhook-url`            | 90 天    | 告警通知可被伪造或劫持           |
 
 > 完整轮换与吊销流程见 [密钥管理](../engineering/secrets-management.md)。
 >
 > `EVENT_BUS_URL` 是**条件性敏感变量**：不含凭据时（如本地 `nats://nats:4222`）按普通 ConfigMap 注入；含账号口令时必须整条走密钥服务，不得只把口令拼在 ConfigMap 里（规则 CF-16）。
+>
+> `ALERT_WEBHOOK_URL` 同理：不含凭据时按普通 ConfigMap 注入；含签名密钥时整条走密钥服务（规则 CF-21）。
 
 ---
 
-## 15. 变更流程
+## 16. 变更流程
 
 1. 提 PR 修改本文档（新增 / 改名 / 改默认值 / 改必填性）。
 2. 同步修改代码读取处与部署清单（`docker-compose.yml`、K8s Deployment、Helm values）。
@@ -393,10 +425,11 @@
 
 ### 变更记录
 
-| 日期       | 变更                                                                                                                                | 变更人       |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| 2026-12-12 | 首版：建立全量环境变量清单（11 个分组 + 业务可配值 + 敏感速查）                                                                     | 平台工程效能 |
-| 2026-12-13 | 新增 `EVENT_BUS_` 分组（§12，6 个变量），登记事件总线地址 `EVENT_BUS_URL` 并新增规则 CF-14 ~ CF-16；关闭 [OI-03](../open-issues.md) | 平台架构组   |
-| 2026-12-18 | 新增 `PLATFORM_TASK_POLLER_ENABLED`（§1）：本地由 api 进程轮询执行异步任务，生产改由 `worker-task` 承担（部署拓扑 §1）              | 平台架构组   |
-| 2026-12-18 | 新增 `PLATFORM_TASK_POLL_BATCH_SIZE`（§1）：任务轮询器每轮每租户的取任务批量                                                        | 平台架构组   |
-| 2026-12-20 | §11 补登记 `LOKI_QUERY_MAX_RANGE_SEC`；`LOKI_*` 单列分组（§0.1）；新增规则 CF-18（Loki 端点不对租户暴露）                           | 平台架构组   |
+| 日期       | 变更                                                                                                                                                               | 变更人       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ |
+| 2026-12-12 | 首版：建立全量环境变量清单（11 个分组 + 业务可配值 + 敏感速查）                                                                                                    | 平台工程效能 |
+| 2026-12-13 | 新增 `EVENT_BUS_` 分组（§12，6 个变量），登记事件总线地址 `EVENT_BUS_URL` 并新增规则 CF-14 ~ CF-16；关闭 [OI-03](../open-issues.md)                                | 平台架构组   |
+| 2026-12-18 | 新增 `PLATFORM_TASK_POLLER_ENABLED`（§1）：本地由 api 进程轮询执行异步任务，生产改由 `worker-task` 承担（部署拓扑 §1）                                             | 平台架构组   |
+| 2026-12-18 | 新增 `PLATFORM_TASK_POLL_BATCH_SIZE`（§1）：任务轮询器每轮每租户的取任务批量                                                                                       | 平台架构组   |
+| 2026-12-20 | §11 补登记 `LOKI_QUERY_MAX_RANGE_SEC`；`LOKI_*` 单列分组（§0.1）；新增规则 CF-18（Loki 端点不对租户暴露）                                                          | 平台架构组   |
+| 2026-12-24 | 新增 `ALERT_` 分组（§12，5 个变量）：告警评估周期、查询并发 / 超时、alternation 分批上限与 webhook 投递地址；新增规则 CF-19 ~ CF-21；原 §12 ~ §15 顺延为 §13 ~ §16 | 平台架构组   |

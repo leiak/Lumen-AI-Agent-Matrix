@@ -74,7 +74,7 @@ export const baseEnvSchema = z.object({
   DATABASE_MIGRATION_LOCK_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
   DATABASE_MIGRATION_ADVISORY_LOCK_KEY: z.coerce.number().int().default(771122),
 
-  // ---- 事件总线 / 可观测（config-env.md §12 / §5）----
+  // ---- 事件总线 / 可观测（config-env.md §13 / §5）----
   EVENT_BUS_URL: z.string().min(1).optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().min(1).optional(),
 
@@ -119,7 +119,50 @@ export const baseEnvSchema = z.object({
   /** 单次查询的最大时间跨度（秒）。超出的请求在**用例层**就被拒（10001）。 */
   LOKI_QUERY_MAX_RANGE_SEC: z.coerce.number().int().positive().default(86400),
 
-  // ---- 脱敏（config-env.md §13 / 脱敏字典 §3.2）----
+  // ---- 告警引擎（config-env.md §12 / ADR-0018）----
+  /**
+   * 告警评估周期（秒）。
+   *
+   * 默认 60 秒，与告警规则 §6 的评估周期一致。它决定去抖窗口的**墙钟长度**：
+   * N=2 意味着"连续两个周期满足条件"，周期翻倍则触发延迟也翻倍。
+   *
+   * 只被 `worker-alert` 读取——评估循环**不在** API 进程里（告警规则 R-43）。
+   */
+  ALERT_EVALUATION_INTERVAL_SEC: z.coerce.number().int().positive().default(60),
+  /**
+   * 单条规则内**并发**指标查询的上限。
+   *
+   * 一条规则的目标可能很多（项目级规则覆盖全项目智能体），
+   * 目标数超过 `ALERT_ALTERNATION_MAX_ENTRIES` 时会**分批**，
+   * 批与批之间也并发——这个值就是那个并发的天花板。
+   */
+  ALERT_QUERY_MAX_CONCURRENCY: z.coerce.number().int().positive().default(8),
+  /**
+   * 单次指标查询超时（毫秒）。
+   *
+   * 超时按**查询失败**处理（整轮该规则跳过，**不产生任何状态变更**），
+   * **绝不**降级成"条件不满足"——那会让 M=3 的恢复去抖在一次抖动后
+   * 把全平台的 `firing` 实例误判成 `resolved`（ADR-0018 决策 12）。
+   */
+  ALERT_QUERY_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+  /**
+   * 单个 `$agent_id` alternation 的**条目上限**。
+   *
+   * 超限时**分批查询**，**不得**截断——截断会让部分目标静默失去告警覆盖
+   * （告警规则 R-47）。与 `ALERT_ALTERNATION_MAX_ENTRIES_DEFAULT` 保持一致。
+   */
+  ALERT_ALTERNATION_MAX_ENTRIES: z.coerce.number().int().positive().default(50),
+  /**
+   * `webhook` 通知渠道的投递地址。
+   *
+   * 未设置时该渠道**恒投递失败**（失败原因如实写进 `alerts.notify_state`），
+   * 但**不影响**告警实例的状态流转（告警规则 R-34）。
+   *
+   * 含凭据时按**敏感变量**处理（config-env.md 规则 CF-21）。
+   */
+  ALERT_WEBHOOK_URL: z.string().min(1).optional(),
+
+  // ---- 脱敏（config-env.md §14 / 脱敏字典 §3.2）----
   /**
    * 平台级默认脱敏字段名单（逗号分隔）。
    *
@@ -136,7 +179,7 @@ export const baseEnvSchema = z.object({
   REDIS_URL: z.string().min(1).optional(),
   REDIS_HOST: z.string().min(1).default("redis"),
   REDIS_PORT: PORT.default(6379),
-  /** 口令。来源：密钥服务（config-env.md §13）。 */
+  /** 口令。来源：密钥服务（config-env.md §14）。 */
   REDIS_PASSWORD: z.string().min(1).optional(),
   REDIS_DB: z.coerce.number().int().nonnegative().default(0),
   /** 键前缀；与其他环境共用实例时用于隔离。 */
@@ -151,9 +194,9 @@ export const baseEnvSchema = z.object({
   S3_REGION: z.string().min(1).default("us-east-1"),
   /** 大结果桶。 */
   S3_BUCKET: z.string().min(1).default("agentvisor-results"),
-  /** 访问密钥 ID。来源：密钥服务（config-env.md §13）。 */
+  /** 访问密钥 ID。来源：密钥服务（config-env.md §14）。 */
   S3_ACCESS_KEY_ID: z.string().min(1).optional(),
-  /** 访问密钥。来源：密钥服务（config-env.md §13）。 */
+  /** 访问密钥。来源：密钥服务（config-env.md §14）。 */
   S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   /** 使用路径风格寻址（MinIO 兼容）。 */
   S3_FORCE_PATH_STYLE: BOOLEAN_ENV.default(true),
@@ -242,7 +285,7 @@ export const baseEnvSchema = z.object({
   TEMPORAL_TASK_QUEUE: z.string().min(1).default("agentvisor-orchestration"),
   /** 是否启用 TLS。 */
   TEMPORAL_TLS: BOOLEAN_ENV.default(false),
-  /** 认证令牌。来源：密钥服务（config-env.md §13）。 */
+  /** 认证令牌。来源：密钥服务（config-env.md §14）。 */
   TEMPORAL_API_KEY: z.string().min(1).optional(),
   /** gRPC 客户端超时（毫秒）。 */
   TEMPORAL_CLIENT_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
@@ -422,6 +465,12 @@ export function loadConfig(options: LoadOptions = {}): LoadResult {
     LOKI_QUERY_TIMEOUT_MS: source["LOKI_QUERY_TIMEOUT_MS"],
     LOKI_QUERY_MAX_LIMIT: source["LOKI_QUERY_MAX_LIMIT"],
     LOKI_QUERY_MAX_RANGE_SEC: source["LOKI_QUERY_MAX_RANGE_SEC"],
+
+    ALERT_EVALUATION_INTERVAL_SEC: source["ALERT_EVALUATION_INTERVAL_SEC"],
+    ALERT_QUERY_MAX_CONCURRENCY: source["ALERT_QUERY_MAX_CONCURRENCY"],
+    ALERT_QUERY_TIMEOUT_MS: source["ALERT_QUERY_TIMEOUT_MS"],
+    ALERT_ALTERNATION_MAX_ENTRIES: source["ALERT_ALTERNATION_MAX_ENTRIES"],
+    ALERT_WEBHOOK_URL: source["ALERT_WEBHOOK_URL"],
 
     LOG_REDACT_FIELDS: source["LOG_REDACT_FIELDS"],
 

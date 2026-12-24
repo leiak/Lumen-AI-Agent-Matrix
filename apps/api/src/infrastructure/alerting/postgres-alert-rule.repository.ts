@@ -10,7 +10,7 @@
  *
  * R-06 / R-07：表达式是**平台预置**的语义，用户不能自定义。
  * 所以本层不"生成"表达式——它只负责把应用层算好的那串文本原样存进去。
- * 这样"表达式模板"这件事只有一个真源（`domain/alerting/alert-metric.ts`），
+ * 这样"表达式模板"这件事只有一个真源（`@agentvisor/alert/domain`），
  * 而不是一个藏在 SQL 里的拼接逻辑。
  *
  * ## 为什么 `channels` 要显式 `::jsonb`
@@ -30,18 +30,14 @@ import type {
   AlertOperator,
   AlertSeverity,
   AlertTargetType,
-} from "../../domain/alerting/alert-metric";
+} from "@agentvisor/alert/domain";
+import { ALERT_RULE_COLUMNS } from "@agentvisor/alert/infrastructure";
 import type {
   AlertRuleEntry,
   AlertRulePage,
   AlertRuleRepository,
   AlertTargetResolver,
 } from "../../application/alerting/alert-rule.repository";
-
-/** `alert_rules` 的显式列清单（ES-54：禁止 `SELECT *`）。 */
-const ALERT_RULE_COLUMNS = `id, tenant_id, project_id, name, target_type, target_id, metric,
-                             operator, threshold, window_sec, severity, channels, expr, enabled,
-                             created_by, created_at, updated_at`;
 
 /** 一行 `alert_rules` 的数据库形状。 */
 interface AlertRuleRow {

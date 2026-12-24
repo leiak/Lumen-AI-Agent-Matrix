@@ -31,11 +31,7 @@ import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { AuditSink } from "../audit/audit-sink";
-import type {
-  AlertSeverity,
-  AlertStatus,
-  AlertTargetType,
-} from "../../domain/alerting/alert-metric";
+import type { AlertSeverity, AlertStatus, AlertTargetType } from "@agentvisor/alert/domain";
 import type { AlertRuleRepository } from "./alert-rule.repository";
 import type { AlertEntry, AlertFilters, AlertRepository } from "./alert.repository";
 

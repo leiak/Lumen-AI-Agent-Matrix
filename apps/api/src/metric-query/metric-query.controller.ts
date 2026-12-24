@@ -31,10 +31,9 @@ import { Controller, Get, Param, Query, UseGuards } from "@nestjs/common";
 import { successEnvelope, type Envelope } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import {
-  GetAgentMetricsUseCase,
-  type MetricSeries,
-} from "../application/observability/metric-query.usecase";
+import type { MetricSeries } from "@agentvisor/metrics";
+
+import { GetAgentMetricsUseCase } from "../application/observability/metric-query.usecase";
 import { PLATFORM_METRICS } from "../domain/observability/metric-catalog";
 import { AllowPrincipalTypes, AuthGuard } from "../interface/auth/auth.guard";
 import { Ctx } from "../interface/http/ctx.decorator";

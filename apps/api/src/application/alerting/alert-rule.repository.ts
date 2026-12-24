@@ -22,7 +22,7 @@ import type {
   AlertOperator,
   AlertSeverity,
   AlertTargetType,
-} from "../../domain/alerting/alert-metric";
+} from "@agentvisor/alert/domain";
 
 /** 一条告警规则。 */
 export interface AlertRuleEntry {

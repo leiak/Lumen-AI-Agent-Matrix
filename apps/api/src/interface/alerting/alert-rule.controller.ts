@@ -61,7 +61,7 @@ import {
   ALERT_OPERATORS,
   ALERT_SEVERITIES,
   ALERT_TARGET_TYPES,
-} from "../../domain/alerting/alert-metric";
+} from "@agentvisor/alert/domain";
 import { AllowPrincipalTypes, AuthGuard } from "../auth/auth.guard";
 import { Ctx } from "../http/ctx.decorator";
 import {

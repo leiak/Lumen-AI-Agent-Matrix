@@ -33,12 +33,12 @@ import type { AuditSink } from "../audit/audit-sink";
 import {
   ALERT_CHANNELS,
   buildAlertExpr,
+  validateAlertRuleSemantics,
   type AlertMetric,
   type AlertOperator,
   type AlertSeverity,
   type AlertTargetType,
-} from "../../domain/alerting/alert-metric";
-import { validateAlertRuleSemantics } from "../../domain/alerting/alert-rule-policy";
+} from "@agentvisor/alert/domain";
 import type {
   AlertRuleEntry,
   AlertRuleRepository,

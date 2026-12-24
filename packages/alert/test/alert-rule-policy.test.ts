@@ -22,7 +22,7 @@ import {
   ALERT_RULE_NAME_MAX_LENGTH,
   validateAlertRuleSemantics,
   type AlertRuleDraft,
-} from "../../src/domain/alerting/alert-rule-policy";
+} from "@agentvisor/alert/domain";
 
 const AGENT_ID = "agt_0123456789ABCDEFGHJKMNPQRS";
 const DEPLOYMENT_ID = "dep_0123456789ABCDEFGHJKMNPQRS";

@@ -88,7 +88,7 @@
 | `docs/data/migrations/` 版本化迁移链目录尚未创建           | 目前只有基线快照 `database-ddl.sql`，无法执行"从零建库 → 增量升级"两条路径   | 首个版本迁移承载基线全量内容，规则见 [迁移指南 §3](../data/migration.md)                                                                                                                                       |
 | 迁移 **runner** 未实现                                     | 迁移的版本记账、事务边界、`CREATE INDEX CONCURRENTLY` 无事务标记均无实现载体 | 选型已由 [ADR-0013](../adr/0013-orm-and-migration-tooling.md) 裁决；落地前用 `psql -v ON_ERROR_STOP=1 -f` 逐个执行                                                                                             |
 | ~~`agent_deployments.weight` **无写接口**（GAP-01）~~      | ~~M5-6 的"改权重"回滚动作无 API 可依~~                                       | **已补齐**：`updateDeployment` 端点（`DeploymentUpdate.weight`）已由 **C-65** 落地，权重调整立即生效且不改期望态（见 [发布与灰度 §7.2](../engineering/release-rollout.md)），[OI-01](../open-issues.md) 已关闭 |
-| ~~`docs/operations/config-env.md` 未登记事件总线地址变量~~ | ~~本地 compose 拉起了 broker，但进程侧拿不到总线地址~~                       | **已补齐**：`EVENT_BUS_URL` 等 6 个变量登记在 [配置清单 §12](../operations/config-env.md)（规则 CF-14 ~ CF-16），[OI-03](../open-issues.md) 已关闭                                                             |
+| ~~`docs/operations/config-env.md` 未登记事件总线地址变量~~ | ~~本地 compose 拉起了 broker，但进程侧拿不到总线地址~~                       | **已补齐**：`EVENT_BUS_URL` 等 6 个变量登记在 [配置清单 §13](../operations/config-env.md)（规则 CF-14 ~ CF-16），[OI-03](../open-issues.md) 已关闭                                                             |
 
 ---
 

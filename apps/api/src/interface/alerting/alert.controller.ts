@@ -32,7 +32,7 @@ import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { AlertView } from "../../application/alerting/alert.usecase";
 import { AckAlertUseCase, ListAlertsUseCase } from "../../application/alerting/alert.usecase";
-import { ALERT_SEVERITIES, ALERT_STATUSES } from "../../domain/alerting/alert-metric";
+import { ALERT_SEVERITIES, ALERT_STATUSES } from "@agentvisor/alert/domain";
 import { AllowPrincipalTypes, AuthGuard } from "../auth/auth.guard";
 import { Ctx } from "../http/ctx.decorator";
 import { ResolveProjectScope } from "../http/project-scope";

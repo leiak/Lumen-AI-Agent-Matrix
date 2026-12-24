@@ -27,12 +27,9 @@ import { ERROR_CODES } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type { AgentProjectScopeRepository } from "../../src/application/health/agent-project-scope.repository";
-import {
-  GetAgentMetricsUseCase,
-  type MetricQueryPort,
-  type MetricRangeQuery,
-  type MetricSeries,
-} from "../../src/application/observability/metric-query.usecase";
+import type { MetricQueryPort, MetricRangeQuery, MetricSeries } from "@agentvisor/metrics";
+
+import { GetAgentMetricsUseCase } from "../../src/application/observability/metric-query.usecase";
 import type { PlatformMetric } from "../../src/domain/observability/metric-catalog";
 import { FIXTURE } from "../support/fakes";
 
@@ -48,6 +45,11 @@ class StubMetricQuery implements MetricQueryPort {
   async queryRange(query: MetricRangeQuery): Promise<readonly MetricSeries[]> {
     this.queries.push(query);
     return this.series;
+  }
+
+  /** 区间查询用例不碰瞬时查询；这里只是满足端口契约。 */
+  async queryInstant(): Promise<number | null> {
+    return null;
   }
 }
 

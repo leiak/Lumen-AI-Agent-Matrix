@@ -11,10 +11,12 @@
   },
   "dependencies": {
     "@agentvisor/agent-runtime": "workspace:*",
+    "@agentvisor/alert": "workspace:*",
     "@agentvisor/config": "workspace:*",
     "@agentvisor/db": "workspace:*",
     "@agentvisor/health": "workspace:*",
     "@agentvisor/logger": "workspace:*",
+    "@agentvisor/metrics": "workspace:*",
     "@agentvisor/orchestration": "workspace:*",
     "@agentvisor/protocol": "workspace:*",
     "@agentvisor/telemetry": "workspace:*",

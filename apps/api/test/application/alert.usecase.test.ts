@@ -27,7 +27,7 @@ import type {
   AlertRuleRepository,
 } from "../../src/application/alerting/alert-rule.repository";
 import type { AuditEvent, AuditSink } from "../../src/application/audit/audit-sink";
-import type { AlertStatus } from "../../src/domain/alerting/alert-metric";
+import type { AlertStatus } from "@agentvisor/alert/domain";
 import { FIXTURE, requestContext } from "../support/fakes";
 
 const ALERT_ID = "alt_01HZY7K9Q2M4N6P8R0T2V4X6Y8";

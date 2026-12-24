@@ -1,11 +1,13 @@
 /**
- * Prometheus 区间查询客户端（基础设施层）。
+ * Prometheus 查询客户端（基础设施层）。
  *
- * 契约依据：
+ * **契约依据**：
  *   - `docs/platform/observability.md` §8（O-23：对外只通过平台 `metric_query` 服务，
  *     **不**把 Prometheus 的查询端点直接暴露给租户）；
  *   - `docs/operations/config-env.md` §6（`PROMETHEUS_QUERY_URL` /
- *     `PROMETHEUS_QUERY_TIMEOUT_MS`）。
+ *     `PROMETHEUS_QUERY_TIMEOUT_MS`）；
+ *   - [ADR-0018](../../docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md)
+ *     决策 2 / 3（同一份实现同时服务控制台与告警引擎）。
  *
  * ## 为什么这个客户端**必须**检查 `status`
  *
@@ -18,22 +20,28 @@
  * 所以这里：**HTTP 非 2xx → 50002**、**`status != "success"` → 50002**，
  * 两条路都归到"依赖不可用"，让调用方知道"是查不到"而不是"没有数据"。
  *
+ * 对告警引擎来说这条尤其要命：`null`（无结果）走的是"当 0 处理"的**业务**分支，
+ * 而"抛错"走的是"本轮评估失败"的**故障**分支（ADR-0018 决策 12）。
+ * 把语法错误读成 `null` 会让"条件不满足"被误判——
+ * 连续 3 轮之后，全平台的 `firing` 实例会被误判成 `resolved`。
+ *
  * ## 错误详情里为什么**不写**表达式原文
  *
  * 表达式里有 `tenant_id` / `project_id` / `agent_id`。它们不是密钥，但错误消息会
  * 进日志、进错误包络（ES-61：敏感值不得出现在错误详情里），
  * 而标签值属于**租户数据**。所以错误里只说"查询失败"，不带表达式。
  *
- * 本文件属于 `infrastructure` 层：允许碰外部系统。
+ * 本文件属于 `infrastructure` 层：允许碰外部系统（工程规范 ES-12）。
  */
 
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 
 import type {
+  MetricInstantQuery,
   MetricQueryPort,
   MetricRangeQuery,
   MetricSeries,
-} from "../../application/observability/metric-query.usecase";
+} from "./metric-query.port";
 
 /** 可注入的 fetch（测试用假实现替换它）。 */
 export type PrometheusFetchLike = (
@@ -74,11 +82,11 @@ const defaultFetch: PrometheusFetchLike = async (url, init) =>
   fetch(url, { method: "GET", ...(init?.signal ? { signal: init.signal } : {}) });
 
 /**
- * Prometheus `query_range` 客户端。
+ * Prometheus 查询客户端。
  *
- * 只做一件事：**把平台的区间查询请求翻译成 Prometheus 的 HTTP 调用**，
- * 并把响应翻译回 `MetricSeries[]`。任何**业务**判断（租户过滤、标签闭集）
- * 都在用例层——这里不做。
+ * 只做一件事：**把平台的查询请求翻译成 Prometheus 的 HTTP 调用**，
+ * 并把响应翻译回平台的类型。任何**业务**判断（租户过滤、标签闭集、
+ * 告警的聚合语义）都在用例层——这里不做。
  */
 export class PrometheusMetricQuery implements MetricQueryPort {
   private readonly baseUrl: string;
@@ -98,6 +106,47 @@ export class PrometheusMetricQuery implements MetricQueryPort {
     url.searchParams.set("end", query.range_end);
     url.searchParams.set("step", String(query.step_sec));
 
+    const payload = await this.request(url);
+    const result = payload.data?.result;
+    if (!Array.isArray(result)) {
+      return [];
+    }
+
+    return result.map((item) => toSeries(item as PrometheusSeries));
+  }
+
+  /**
+   * 瞬时查询：取**一个标量**。
+   *
+   * Prometheus 的 `/api/v1/query` 返回 `resultType` 有两种形态：
+   *   - `vector`：`result` 是 `[{metric, value:[ts,"v"]}, …]`——取第一条；
+   *   - `scalar`：`result` 是 `[ts,"v"]`——能力级聚合通常落在这里。
+   *
+   * 两者都取不到值时返回 `null`（无结果 / 分母为 0 / 值非有限）。
+   */
+  async queryInstant(query: MetricInstantQuery): Promise<number | null> {
+    const url = new URL(`${this.baseUrl}/api/v1/query`);
+    url.searchParams.set("query", query.expr);
+    if (query.at !== undefined) {
+      url.searchParams.set("time", query.at);
+    }
+
+    const payload = await this.request(url);
+    const resultType = payload.data?.resultType;
+    const result = payload.data?.result;
+
+    if (resultType === "scalar") {
+      return readScalar(result);
+    }
+    if (!Array.isArray(result) || result.length === 0) {
+      return null;
+    }
+    const first = result[0] as { readonly value?: unknown } | undefined;
+    return readScalar(first?.value);
+  }
+
+  /** 发起一次查询并返回解析后的响应体；任何异常路径都归到 `50002`。 */
+  private async request(url: URL): Promise<PrometheusMatrixPayload> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let response: Awaited<ReturnType<PrometheusFetchLike>>;
@@ -136,12 +185,7 @@ export class PrometheusMetricQuery implements MetricQueryPort {
       });
     }
 
-    const result = payload.data?.result;
-    if (!Array.isArray(result)) {
-      return [];
-    }
-
-    return result.map((item) => toSeries(item as PrometheusSeries));
+    return payload;
   }
 }
 
@@ -203,4 +247,31 @@ function normalizePoints(raw: unknown): readonly { ts: string; value: number }[]
     points.push({ ts: new Date(tsSeconds * 1000).toISOString(), value });
   }
   return points;
+}
+
+/**
+ * Prometheus 的一个采样值 → 平台标量；取不到有效值时返回 `null`。
+ *
+ * `null` 在告警语义里是"**无结果**"——按 R-40 当 `0` 处理、不触发。
+ * 它与"抛错"（后端不可用 / 表达式写错）是**两件事**（ADR-0018 决策 12）。
+ */
+function readScalar(raw: unknown): number | null {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  // `Array.isArray` 把 `unknown` 收窄成 `any[]`——元素类型必须是 `unknown`，
+  // 否则取出来的值会带着 `any` 溜进上层（`no-unsafe-assignment`）。
+  const entries = raw as readonly unknown[];
+  if (entries.length < 2) {
+    return null;
+  }
+  const value = entries[1];
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "string" || value.trim() === "") {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }

@@ -376,10 +376,49 @@ alternation 过长时**分批查询**，**不得**截断——截断会让规则
 
 ## 13. 落地检查清单
 
-- [ ] 规则 ID 用 `alr_`，实例 ID 用 `alt_`，两表两前缀不混用。
-- [ ] `expr` 由平台按 `metric` 预置并展开窗口占位；API 不接受用户传入 `expr`。
-- [ ] 表达式执行前强制注入 `tenant_id` 过滤。
-- [ ] `error_rate` / `p99_latency_ms` / `qps` 的聚合排除 `call_kind='debug'`。
-- [ ] 触发需连续 N 次，恢复需连续 M 次；`acked` 后再次满足回到 `firing`。
-- [ ] `resolved` 为终态，再次满足时新建实例。
-- [ ] `created_by` 非空。
+> 勾选项 = **已实现且有用例兜底**；每条后面标出落点。
+> 未勾选的条目是**明确未做**的，不允许含糊过去。
+
+### 13.1 规则与实例（API 侧）
+
+- [x] 规则 ID 用 `alr_`，实例 ID 用 `alt_`，两表两前缀不混用。
+      （`apps/api/src/application/alerting/alert-rule.usecase.ts`，R-01 / R-05）
+- [x] `expr` 由平台按 `metric` 预置并展开窗口占位；API 不接受用户传入 `expr`。
+      （`buildAlertExpr(input.metric, input.window_sec)`，R-07 / R-08）
+- [x] `created_by` 非空。（`docs/data/database-ddl.sql` `alert_rules.created_by TEXT NOT NULL`，R-03）
+
+### 13.2 表达式与注入（引擎侧）
+
+- [x] 表达式执行前强制注入 `tenant_id` 过滤。（`packages/alert/src/domain/alert-injection.ts`，R-10）
+- [x] `error_rate` / `p99_latency_ms` / `qps` 的聚合排除 `call_kind='debug'`。
+      （`ALERT_CAPABILITIES` 模板，`tools/contract-check/check_metric_catalog.py` 校验）
+- [x] 注入前校验**前缀**与**字符集**；不通过则**本轮失败**（不是静默跳过）。
+      （`TC-ALERT-INJ-2` ~ `TC-ALERT-INJ-7`）
+- [x] alternation 超长**分批**，**不截断**——一个 ID 都不丢。
+      （`TC-ALERT-INJ-14` / `TC-ALERT-INJ-15`）
+- [x] 空目标集合是**"跳过"**，不是"条件不满足"。（`TC-ALERT-INJ-8` / `TC-ALERT-INJ-9`）
+
+### 13.3 状态机（引擎侧）
+
+- [x] 触发需连续 N 次，恢复需连续 M 次；`acked` 后再次满足回到 `firing`。
+      （`packages/alert/src/domain/alert-evaluation.ts`，`TC-ALERT-EVAL-*`）
+- [x] `resolved` 为终态，再次满足时新建实例。（R-22，`TC-ALERT-EVAL-*` / `TC-ALERT-UC-*`）
+- [x] 去抖计数落在 `alert_rules.strike_count` / `alert_rules.recovery_count`，
+      与状态迁移**同事务**。（ADR-0018 决策 8）
+
+### 13.4 运行形态（引擎侧）
+
+- [x] 评估循环跑在**独立进程** `apps/worker-alert`，**不是** API 进程内的定时器（R-43）。
+- [x] 跨租户**只读**枚举 + **逐租户**独立事务；单租户失败被**隔离**（R-44 / R-45）。
+- [x] 查询**失败 ≠ 条件不满足**：抛错时本轮**零副作用**（R-46，`TC-ALERT-UC-4` / `TC-ALERT-UC-5`）。
+- [x] 引擎**绝不 ack**（R-48，ack 归 API）。
+- [x] 通知**只投递给规则点名的渠道**；投递失败**不**阻塞状态流转（R-32 / R-34）。
+- [x] 状态迁移写 `audit_events`；事件**只写** `event_outbox`（**不直发** broker，ES-74 / ADR-0018 决策 13）。
+
+### 13.5 尚未落地（明确不做 / 待做）
+
+- [ ] **实栈闭环**：写入真实指标 → 等待一个评估周期 → 在 `alerts` 表观察到实例。
+      单元与契约层已覆盖**每一格降级矩阵**，但**跨进程的端到端时延**尚未在实栈验证
+      （[ADR-0018](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md)「后续需要做的」第 11 项）。
+- [ ] `email` / `im` 渠道：平台**尚未接入**，投递**显式失败**并写明"未接入"
+      （`UnconfiguredAlertChannel`），不留"无人接住"的静默失败。

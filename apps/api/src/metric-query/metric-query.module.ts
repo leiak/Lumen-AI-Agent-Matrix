@@ -30,7 +30,7 @@ import { loadConfig } from "@agentvisor/config";
 import { GetAgentMetricsUseCase } from "../application/observability/metric-query.usecase";
 import { InfrastructureModule } from "../infrastructure/infrastructure.module";
 import { PostgresAgentProjectScopeRepository } from "../infrastructure/health/postgres-agent-project-scope.repository";
-import { PrometheusMetricQuery } from "../infrastructure/observability/prometheus-metric-query";
+import { PrometheusMetricQuery } from "@agentvisor/metrics";
 import { AgentsModule } from "../interface/agents/agents.module";
 import { ProjectScopeModule } from "../interface/http/project-scope.module";
 import { AgentMetricController } from "./metric-query.controller";

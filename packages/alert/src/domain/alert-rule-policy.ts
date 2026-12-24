@@ -1,7 +1,7 @@
 /**
  * 告警规则的**语义校验**（领域规则）。
  *
- * 契约依据：
+ * **契约依据**：
  *   - `docs/platform/alert-rules.md` R-04 / R-05（`target_type` 与 `target_id` 的耦合）、
  *     R-11（阈值量纲）、§2.1（`target_id` 的取值范围）；
  *   - `docs/contracts/openapi.yaml` 的 `AlertRuleUpsert`（`name` 最长 128 字符、
@@ -25,7 +25,13 @@
  * 两层都用 `10001 INVALID_PARAM` + `details.field`——从调用方的视角，
  * "这个字段的值不合法"本来就是一件事。
  *
- * 领域层保持纯 TypeScript：不引 NestJS、不引数据库驱动（工程规范 ES-10）。
+ * ## 领域层保持纯 TypeScript
+ *
+ * 不引 NestJS、不引数据库驱动（工程规范 ES-10）。
+ *
+ * 本文件原先住在 `apps/api/src/domain/alerting/`，按
+ * [ADR-0018](../../../docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md)
+ * 决策 14 上提到 `packages/alert/`——`apps/api` 与 `apps/worker-alert` 共用同一份规则。
  */
 
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
@@ -36,16 +42,11 @@ import {
   type AlertOperator,
   type AlertSeverity,
   type AlertTargetType,
-} from "./alert-metric";
+} from "./alert-capability";
+import { ALERT_AGENT_ID_PATTERN, ALERT_DEPLOYMENT_ID_PATTERN } from "./alert-ids";
 
 /** 规则名最大长度（`AlertRuleUpsert.name.maxLength`）。 */
 export const ALERT_RULE_NAME_MAX_LENGTH = 128;
-
-/** 智能体 ID 的格式（`agt_` + 26 位 ULID）。 */
-export const ALERT_AGENT_ID_PATTERN = /^agt_[0-9A-HJKMNP-TV-Z]{26}$/;
-
-/** 部署 ID 的格式（`dep_` + 26 位 ULID）。 */
-export const ALERT_DEPLOYMENT_ID_PATTERN = /^dep_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /** 待校验的规则草稿（接口层解析后的形状）。 */
 export interface AlertRuleDraft {

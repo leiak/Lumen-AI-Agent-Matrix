@@ -28,7 +28,7 @@ import {
   buildAlertExpr,
   toPromDuration,
   type AlertMetric,
-} from "../../src/domain/alerting/alert-metric";
+} from "@agentvisor/alert/domain";
 
 describe("告警指标字典（§4 能力名 → PromQL 语义）", () => {
   it("能力名闭集恰好是 7 个平台能力名（R-12）", () => {

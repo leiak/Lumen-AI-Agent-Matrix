@@ -66,7 +66,13 @@ bash tools/contract-check/run_all_gates.sh
 
 | V-28 | 控制台前端切片（V-06 异步任务页） | 本轮新增 **11 个文件 / 1,353 行**（8 源 + 3 测试）；`apps/console` 累计 **77 个 `.ts/.tsx` / 11,306 行**；**Vitest 120 条用例（13 个文件）全通过**（本轮 +31 条）；Node 侧 **135 套件 / 2,000 用例**全通过；门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**（最重的是**文档写了契约里不存在的枚举值 `queued`**，另有同类的 `acknowledged`——两者都被新增的 CE-1 机检当场抓住） | ✅ **PASS** |
 
-**总评：28 项全部 PASS，0 项 FAIL，0 项受限跳过。**
+| V-29 | OI-05 / OI-06 / OI-07 的裁决与契约对齐（**纯文档轮**） | 三条未决问题全部裁决并留痕：C-116（ADR-0017 编排 DSL 版本即 workflow 版本）、**C-117**（新增可重复参数 `exclude_call_kind`，缺省行为**不变**）、**C-118**（ADR-0018 **不建** `metric_series` 物理表，改走平台指标查询路径）；台账 **124** 条（**C-01 ~ C-130**）；新增 **CT-99 ~ CT-100** 等契约规则 | ✅ **PASS** |
+
+| V-30 | 共享数据访问层 `packages/db`（第 8 项落地） | **22** 份私有 `tenantQuery` 副本 → **0**（基类一处）；**12** 个本地行映射函数 → **0**；**4** 处手写分页占位符 → **0**；**27** 个仓储继承 `TenantRepository`；新增 **ES-89 ~ ES-92** + 两条 ESLint 规则；Jest **136** 套件 / **2034** 用例全通过；`packages/db` 覆盖率 **98.78 % / 90.24 % / 100 % / 98.75 %** | ✅ **PASS** |
+
+| V-31 | 告警评估引擎切片（第 9 项落地） | **独立进程 `apps/worker-alert`**（60s 循环）+ `packages/alert` + `packages/metrics`；**编号用例 194 条**（`TC-ALERT-*` **174** + `TC-METRIC-*` **20**，无重号）；**降级矩阵每一格都有断言**——查询**抛错** → 本轮**零副作用**、查询**成功无结果**按 0、**空目标集合是"跳过"**、alternation 超长**分批不截断**；覆盖率 `packages/alert` **97.79 %** / `apps/worker-alert` **88.61 %**；全仓 **177** 套件 / **2744** 用例全通过；门禁 **25** 项全 PASS；新增 **CT-100 ~ CT-104** | ✅ **PASS**（**实栈端到端闭环仍待办**） |
+
+**总评：31 项全部 PASS，0 项 FAIL，0 项受限跳过。**
 
 ---
 
@@ -659,7 +665,7 @@ python tools/contract-check/check_open_issues.py
 | --------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **OI-01** | **候选 B** —— 把 `weight` 纳入 deployment 更新端点的可更新字段集                                 | [冲突裁决台账 C-65](docs/conflict-ledger.md)                      | `openapi.yaml` 的 `updateDeployment` + `DeploymentUpdate`（含 `weight`，范围 0 ~ 10000）；[api-index.md](docs/contracts/api-index.md) §4 第 27 行；[权限矩阵](docs/security/roles-permissions.md) §2.2 / §3 第 27 行；[契约测试](docs/engineering/testing/contract-testing.md) 规则 CT-16；[发布与灰度 §7.2](docs/engineering/release-rollout.md) 回滚步骤改走该端点 |
 | **OI-02** | **候选 A** —— 自研极简 runner（版本升序 + 单版本单事务 + `schema_migrations` 记账 + 校验和比对） | [ADR-0016](docs/adr/0016-versioned-migration-chain-and-runner.md) | `docs/data/migrations/0001_baseline.sql`（N-09 抬头 + 记账表 + `BEGIN/END DDL-BASELINE` 标记段，DDL 段与基线**逐字节一致**）；`apps/migrate/entrypoint.sh` runner；`tools/contract-check/check_migration_baseline.py`（NM-1 ~ NM-6）+ `run_all_gates.sh` 的 NM-7（**真实建库**）                                                                                     |
-| **OI-03** | **候选 A** —— 登记 `EVENT_BUS_URL`（通用名，不绑定 broker 实现）                                 | [配置清单 §12](docs/operations/config-env.md)                     | 新增 `EVENT_BUS_` 分组 6 个变量 + 规则 CF-14 ~ CF-16 + 敏感变量清单条件性敏感行；[本地开发](docs/engineering/local-dev.md) 的 `.env.example` 与 compose `worker-outbox` 健康依赖；[部署拓扑](docs/engineering/deployment-topology.md) §1 `nats` 行与 §9.2 变量归类表；[路线图 §1.6](docs/roadmap/roadmap.md) 缺口行划除                                              |
+| **OI-03** | **候选 A** —— 登记 `EVENT_BUS_URL`（通用名，不绑定 broker 实现）                                 | [配置清单 §13](docs/operations/config-env.md)                     | 新增 `EVENT_BUS_` 分组 6 个变量 + 规则 CF-14 ~ CF-16 + 敏感变量清单条件性敏感行；[本地开发](docs/engineering/local-dev.md) 的 `.env.example` 与 compose `worker-outbox` 健康依赖；[部署拓扑](docs/engineering/deployment-topology.md) §1 `nats` 行与 §9.2 变量归类表；[路线图 §1.6](docs/roadmap/roadmap.md) 缺口行划除                                              |
 | **OI-04** | **候选 A** —— 删除仓库根 `doc/`                                                                  | [ADR-0015](docs/adr/0015-single-copy-archived-originals.md)       | 删除前 `diff -r doc docs/_archive --exclude=README.md` 无输出；[归档说明](docs/_archive/README.md)《归档清单》登记 MD5 + 行数基线；归档门禁改为对照登记基线（自包含）；4 处 markdown 链接与 ~73 处纯文本引用改指 `docs/_archive/`                                                                                                                                    |
 
 > **规则 VR-04**：未决问题台账**必须**有机器校验。"已裁决"不是一句结论，而是**一条可解析的链接**——没有落点的裁决等于没裁决（规则 OQ-07 / OQ-10）。
@@ -2081,7 +2087,7 @@ AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
 | -------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | **L-1**  | ~~`docker compose` 本地中间件栈**未整体拉起验证**~~ —— **已解除**（2026-12-18）                                       | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：**15** 个服务全部拉起（`docker compose ps` 全部 `running`），`check_stack_up.py`（`ST-1 ~ ST-9`）**26/26 PASS**、演示链路 `check_demo_flow.py`（`DF-1 ~ DF-7`）**7/7 PASS**；本轮据此抓出并修复 **7** 个真实缺陷（JWKS 地址 / issuer 漂移 / realm 未导入 / 演示种子缺失 / base_url 宿主地址等，见 §17.17.4）                                             | 已解除                                                                        |
 | **L-2**  | 除已落地切片外的**实现层**验证（其余契约测试用例、**线上** SLO 实测值、**演练计时**）**未执行**                       | M1 已落地**注册**、**版本生命周期 + 部署参数**、**部署期望态迁移**、**出向凭证**、**入向凭证**、**自举凭证**、**观测态（心跳 / 状态上报 / 裁决 / 探测）**、**智能体目录（CRUD + 建版本）**八条路径；调用 / 流式 / 异步 / 编排等属 M2 ~ M4。**M2 运行期切片（同步 / 异步 / 任务 / 取消 / 幂等 / 租户隔离）已落地**，并经真实依赖联调（§17.18）与真栈演示链路（§21）双重验证；**编排仍属 M3 ~ M4**。**容量基线**已实测（§17.16），**SLO 实测值**已回填本地档（§2.9.1），但两者都**不是线上观测值** | M2 之后的里程碑无法验收；**线上** SLO 与错误预算仍无真实数据                                                                                                                                                                                                                                                                                                       | 按 [路线图](docs/roadmap/roadmap.md) 逐阶段补齐                               |
-| **L-3**  | 编排 DSL → Temporal 的**翻译层**未实现                                                                                | 平台只做 DSL 定义/校验 + 执行态展示（ADR-0004）；翻译层属阶段 4                                                                                                                                                                                                                                                                                                                                                                                                                                  | [OI-05](docs/open-issues.md) 的 DSL 版本与 workflow 版本固定策略尚未裁决                                                                                                                                                                                                                                                                                           | M4 开工前裁决 OI-05                                                           |
+| **L-3**  | 编排 DSL → Temporal 的**翻译层**未实现                                                                                | 平台只做 DSL 定义/校验 + 执行态展示（ADR-0004）；翻译层属阶段 4                                                                                                                                                                                                                                                                                                                                                                                                                                  | DSL 版本与 workflow 版本固定策略**已裁决**（[C-116](docs/conflict-ledger.md) / [ADR-0017](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md)），但**翻译层本体**仍未实现                                                                                                                                                                             | M4 开工时按 ADR-0017 实现 DSL → Temporal 的翻译层                             |
 | **L-4**  | ~~`agent_deployments.weight` **无写接口**~~ —— **已解除**（2026-12-15）                                               | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：`updateDeployment` 端点已在 M1 落地，灰度权重经 API 可写且落 `deployment.update` 审计（`TC-DEP-*` 逐条断言）                                                                                                                                                                                                                                             | 已解除                                                                        |
 | **L-5**  | ~~版本化迁移链目录与迁移 **runner** 未实现~~ —— **已解除**（2026-12-14）                                              | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：迁移链、记账表与 runner 均已落盘，NM-1 ~ NM-7 双门禁守护（见 §16.3）                                                                                                                                                                                                                                                                                     | 已解除                                                                        |
 | **L-6**  | ~~Node 侧门禁（ESLint / Prettier / TypeScript / 单元测试 / 覆盖率）**跳过**~~ —— **已解除**（2026-12-14）             | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 已无影响：8 项 Node 侧门禁现**真实执行**并全 PASS（769 条用例、覆盖率四档全部达标，见 §16.1 / §16.2）                                                                                                                                                                                                                                                              | 已解除                                                                        |
@@ -2103,7 +2109,7 @@ AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
 | **L-20** | **托管式出向凭证**（`schema_version=1.1` 的精确 `secret_ref` 匹配）**尚未接入密钥服务** | 解析器对托管式凭证只存了 `secret_ref`、**没有密文**（密钥服务未接入），解析结果为空 ⇒ 调用返回 `20003 CREDENTIAL_INVALID`（HTTP 401）。承载式（1.0，取该智能体名下最新一条 active 出向凭证）**可用**，已由 `DF-8 ~ DF-11` 在真栈上验证 | 1.1 版本的 Manifest 目前**调不通**；演示与联调一律用 1.0 承载式 | 接入密钥服务后，由 `secret_ref` 解析出密文，再补托管式的真栈联调用例 |
 
 | **L-21** | ~~容量门禁（L-16）**因 M2 的 S3 必填配置而跑不起来**，且在默认门禁里**静默**~~ —— **已解除**（2026-12-19） | M2 把 `S3TaskResultStore` 挂进 DI 图，`resolveS3Config` 在构造期就要求 `S3_ACCESS_KEY_ID`；`capacity.live-check.ts` 起 API 子进程时没给 ⇒ 子进程启动即退出。L-16 由 `AGENTVISOR_RUN_CAPACITY=1` 单独打开，默认门禁**不含**它，所以失败是静默的 | 已无影响：容量脚本补上 S3 变量后 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**（见 §21.5）；新增的实测数据已回填 [里程碑 §2.5](./docs/roadmap/milestones.md) | 已解除 |
-| **L-22** | 告警**评估引擎**未实现——平台**不产生**任何告警实例 | [ADR-0018](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) 只裁决了"引擎怎么取数、怎么评估"（台账 [C-118](docs/conflict-ledger.md)），**引擎本体**（`apps/worker-alert`）仍是 M3 的实现工作项；本轮落的只是它的**契约**（`alert-rules.md` §12 与 R-43 ~ R-48、`alert_rules` 的两列去抖计数） | 控制台的告警列表在引擎落地前**必然为空**——`alerts` 表只可能来自人工写入或数据导入。**不得**为了让界面"好看"而伪造实例（OI-06 的保守默认继续生效） | `apps/worker-alert` 按 ADR-0018 落地，并跑通"写入指标 → 等待评估周期 → 断言 `alerts` 出现实例"的闭环 |
+| **L-22** | 告警**评估引擎**已实现，但**实栈端到端闭环**未验证——平台**尚不会自己产生**告警实例 | [ADR-0018](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) 的**引擎本体**（`apps/worker-alert` + `packages/alert` + `packages/metrics`）已于 2026-12-24 落地，**194** 条编号用例逐格覆盖了降级矩阵（见 §31）；但「**写入真实指标 → 等待 60s 评估周期 → 断言 `alerts` 出现实例**」这条**跨进程**闭环**仍未在实栈跑过**——它依赖真 PostgreSQL + 真 Prometheus + 真 60s 周期 | 控制台的告警列表在闭环验证通过前**仍可能为空**——`alerts` 表当前只可能来自人工写入或数据导入。**不得**为了让界面「好看」而伪造实例（OI-06 的保守默认继续生效）；M3-6 的「**p99 < 60s**」时延指标因此**还不能宣称达标** | 跑通「写入指标 → 等待评估周期 → 断言 `alerts` 出现实例」的实栈自检（[ADR-0018](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md)「后续需要做的」第 11 项 / [OI-06](docs/open-issues.md) 解除条件 ④） |
 
 > **规则 VR-01**：本文件**只记录实际执行过的验证**。任何未执行的项一律进入 §19 限制表，**不允许**出现在 §0 结论摘要的 PASS 列中。
 
@@ -3366,17 +3372,96 @@ bash tools/contract-check/run_all_gates.sh       # 32 项全 PASS
 
 ---
 
-## 31. 相关文档
+## 31. V-31 告警评估引擎切片（第 9 项落地）
+
+### 31.1 这一轮做完了什么
+
+告警引擎此前**只有规则、没有执行者**：规则 CRUD、实例列表、ack 端点都在（V-23），但**没有任何东西会去求值**——平台能管理一条告警，却不会自己产生告警。
+
+这一轮把**评估循环**（求值 → 去抖 → 状态流转 → 通知 → 事件）补齐，落成三个新单元：
+
+| 单元           | 位置                | 承担什么                                                                                                        |
+| -------------- | ------------------- | --------------------------------------------------------------------------------------------------------------- |
+| **独立进程**   | `apps/worker-alert` | 60s 评估循环、跨租户只读枚举、逐租户事务、通知渠道装配、生命周期                                                |
+| **共享领域包** | `packages/alert`    | 能力模板表、去抖状态机、变量注入与 ID 校验、评估用例、通知分发、并发控制、SQL 实现                              |
+| **指标取数包** | `packages/metrics`  | `MetricQueryPort` 端口（含新增的 `queryInstant`）与 Prometheus 实现——`apps/api` 与 `apps/worker-alert` **共用** |
+
+### 31.2 为什么引擎必须是**独立进程**
+
+API 副本数随扩缩容漂移。放在 API 进程里做定时器，同一条规则会被**多个副本同时评估**：去抖计数（`strike_count` / `recovery_count`）在并发写下会被写坏，`firing` 实例可能被建出两条。独立进程给出**单写者**语义（R-43）。
+
+### 31.3 这一轮真正想钉死的是**降级矩阵**
+
+告警引擎的失败方式**不是**报错，而是**安静地判错**。最要命的一条：
+
+> **查询失败 ≠ 条件不满足。**
+
+指标后端挂了，若被读成"没超标"，M=3 的恢复去抖会在三轮后把**全平台**的 `firing` 实例判成 `resolved`——一次后端抖动会触发一次**全平台误恢复**，然后是全平台的误通知。
+
+因此 `queryInstant` 把两种结果**在类型上分开**：**无结果**返回 `null`（业务分支，按 R-40 当 0），**语法错 / 后端不可用**直接**抛错**（故障分支）。用例逐格断言：
+
+| 查询结果               | 本轮处理              | 落库副作用                                                 | 用例                                                  |
+| ---------------------- | --------------------- | ---------------------------------------------------------- | ----------------------------------------------------- |
+| 有值且超阈值           | 推进去抖计数          | 未达 N 只加计数；达 N 建实例并写审计 / 事件                | `TC-ALERT-UC-1` / `TC-ALERT-UC-2`                     |
+| 成功但无结果（`null`） | 按 0 参与比较（R-40） | 照常推进                                                   | `TC-ALERT-UC-3`                                       |
+| 查询抛错               | **本轮失败**（R-46）  | **零提交**（不建实例 / 不加计数 / 不写审计 / 不写 outbox） | `TC-ALERT-UC-4` / `TC-ALERT-UC-5`                     |
+| 目标集合为空           | **跳过**              | 不写                                                       | `TC-ALERT-UC-6`                                       |
+| 目标 ID 校验失败       | **本轮失败**（R-47）  | 零提交                                                     | `TC-ALERT-UC-7` / `TC-ALERT-INJ-2` ~ `TC-ALERT-INJ-7` |
+
+另两条"不报错但错"的坑也各有断言：
+
+- **空目标集合是"跳过"而不是"条件不满足"**——否则一条暂时没有智能体的规则会被读成"一切正常"，规则静默失效。
+- **alternation 超长要分批，不能截断**——截断会让一部分目标**永远不被监控**，而规则看起来还在跑。`TC-ALERT-INJ-14` 断言 120 个目标分 3 批后**一个 ID 都不丢**。
+
+### 31.4 用例与统计
+
+| 单元                | 套件 | 用例    | 覆盖率（语句 / 分支 / 函数 / 行）         |
+| ------------------- | ---- | ------- | ----------------------------------------- |
+| `packages/alert`    | 9    | **146** | **97.79 % / 92.12 % / 89.15 % / 97.70 %** |
+| `apps/worker-alert` | 6    | **76**  | **88.61 % / 81.42 % / 93.75 % / 88.77 %** |
+| `packages/metrics`  | 1    | **20**  | **86.20 % / 61.90 % / 83.33 % / 86.90 %** |
+
+**编号用例 194 条**（`TC-ALERT-*` **174** 条 + `TC-METRIC-*` **20** 条，**无重号**），落在 13 个 `TC-ALERT-*` 场景系列上（`INJ` / `EVAL` / `UC` / `NOTIFY` / `CYCLE` / `CONC` / `PKG` / `TGT` / `DIR` / `CH` / `SCHED` / `STORE` / `MOD`）。
+
+全仓：**177 套件 / 2744 用例**全通过；ESLint **0** 违规；`tsc --noEmit` **0** 错误；门禁 **25 项全 PASS**。
+
+### 31.5 这一轮**没有**做的事
+
+- **没有**新增任何 HTTP 端点——引擎是独立进程，断言落在**状态迁移与副作用**上。
+- **没有**改任何公开契约的形状：告警规则 CRUD、实例列表、ack 三个端点一个字段没动。
+- **没有**跑实栈端到端闭环——"写入真实指标 → 等待 60s 周期 → 断言 `alerts` 出现实例"仍未验证（[ADR-0018](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md)「后续需要做的」第 11 项 / OI-06 解除条件 ④）。因此**保守默认继续生效**：控制台告警列表**不得**伪造实例。
+- **没有**接 `email` / `im` 渠道——平台尚未接入，这两个渠道**显式失败**并写明"未接入"，不留"无人接住"的静默失败。
+
+### 31.6 文档侧同步
+
+- [告警规则 §13](../docs/platform/alert-rules.md) —— 落地检查清单逐条勾选并拆为 13.1 ~ 13.5（13.5 是**明确未做**的条目）。
+- [ADR-0018「后续需要做的」](../docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— 第 1 ~ 7、9 条标注为已完成并写明落点；第 11 条改注"引擎已落地、只差实栈闭环"。
+- [契约测试 §11.19](../docs/engineering/testing/contract-testing.md) —— 新增引擎切片用例章节 + **CT-100 ~ CT-104**；[测试策略 §5.1](../docs/engineering/testing/test-strategy.md) 新增族前缀行。
+- [未决问题台账](../docs/open-issues.md) —— OI-06 的落地位置与当前状态改为"**引擎已落地**，实栈闭环待办"。
+- [里程碑 §4.5](../docs/roadmap/milestones.md) —— M3 阶段进度新增告警引擎行 + 降级矩阵 + 实栈闭环口径提醒。
+
+### 31.7 复现
+
+```bash
+node node_modules/jest/bin/jest.js packages/alert apps/worker-alert packages/metrics --coverage
+python tools/contract-check/check_metric_catalog.py    # MC-8 ~ MC-11：能力模板表 ↔ 代码 ↔ 文档 §4
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+---
+
+## 32. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-92**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 114 条冲突与唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 124 条冲突与唯一落点
 - [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）
+- [告警规则与告警实例](docs/platform/alert-rules.md) —— R-01 ~ R-48 与 §13 落地检查清单（V-31 的产品契约）
 - [版本化迁移链与 Runner（ADR-0016）](docs/adr/0016-versioned-migration-chain-and-runner.md) —— 迁移链、记账表与 runner 的决策
 - [Monorepo 与工具链（ADR-0012）](docs/adr/0012-monorepo-and-toolchain.md) —— 工作区结构与分层依赖
 - [ADR-0015 旧设计文档的单一副本与完整性基线](docs/adr/0015-single-copy-archived-originals.md) —— OI-04 的裁决落点

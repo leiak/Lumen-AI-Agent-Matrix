@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-AgentVisor 平台指标目录一致性校验（MC-1 ~ MC-7）
+AgentVisor 平台指标目录一致性校验（MC-1 ~ MC-11）
 
 **三方必须逐字一致**：
 
@@ -28,6 +28,29 @@ AgentVisor 平台指标目录一致性校验（MC-1 ~ MC-7）
   MC-5  代码量纲分类 == observability §4 的"类型"列
   MC-6  标签的**全局并集**两侧一致（防止新标签只加进某一个指标）
   MC-7  `step_sec` 的下界与缺省值：openapi == 控制器常量
+
+## 告警能力目录（MC-8 ~ MC-11）
+
+`MC-8 ~ MC-11` 是**另一套闭集**——告警能力名与它的 PromQL 语义
+（ADR-0018 决策 4）。它同样必须**三方逐字一致**：
+
+  1. `packages/alert/src/domain/alert-capability.ts` 的 `ALERT_CAPABILITIES`
+     —— **代码真源**（`apps/api` 与 `apps/worker-alert` 共用同一张表，
+     ADR-0018 决策 14；两份实现等于两个口径）；
+  2. `docs/platform/alert-rules.md` §4 —— **文档真源**；
+  3. `docs/data/database-ddl.sql` 的 `alert_rules.metric` CHECK 约束 ——
+     **数据库真源**（R-12：非法值在数据库层就被拒绝）。
+
+这三条比对**不能省**：能力名漂了，规则还能建（DDL 会拒，但错误信息对用户
+毫无意义）；模板漂了，告警**照样能建、照样能跑**，只是跑的是**另一套语义**——
+而"阈值没被触发"和"阈值被触发了但算错了"从告警记录上看**完全一样**。
+所以模板、单位、窗口都要**逐字**比，不是"看个大概"。
+
+检查项：
+  MC-8  告警能力名闭集三方一致（代码 / 文档 §4 / DDL CHECK 约束）
+  MC-9  每个能力的 PromQL 模板与文档 §4 **逐字**一致
+  MC-10 每个能力的默认窗口与文档 §4 **逐字**一致（`300s` == `300`）
+  MC-11 每个能力的单位与聚合方式与文档 §4 **逐字**一致
 
 退出码：0 = 全部通过；1 = 有失败项
 """
@@ -60,6 +83,11 @@ CONTROLLER_TS = os.path.join(
 )
 OPENAPI = os.path.join(ROOT, "docs", "contracts", "openapi.yaml")
 OBSERVABILITY = os.path.join(ROOT, "docs", "platform", "observability.md")
+ALERT_CAPABILITY_TS = os.path.join(
+    ROOT, "packages", "alert", "src", "domain", "alert-capability.ts"
+)
+ALERT_RULES_DOC = os.path.join(ROOT, "docs", "platform", "alert-rules.md")
+DDL = os.path.join(ROOT, "docs", "data", "database-ddl.sql")
 
 METRICS_PATH = "/v1/projects/{project_id}/agents/{agent_id}/metrics"
 
@@ -196,6 +224,173 @@ def controller_step_constants() -> tuple[int, int]:
     return int(minimum.group(1)), int(default.group(1))
 
 
+# ---------------------------------------------------------------------------
+# 告警能力目录（MC-8 ~ MC-11）
+#
+# 这一段解析的是 **TypeScript 源码**而不是 JSON——能力表是给人读的
+# 对象字面量，模板还是**字符串拼接**的（长 PromQL 拆成两行更好读）。
+# 解析器必须认得这两种写法，否则门禁会因为"格式变了"而误报。
+# ---------------------------------------------------------------------------
+
+_TS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "`": "`"}
+
+
+def _ts_literal(text: str, index: int) -> tuple[str, int]:
+    """从 `index` 处读一个 TS 字符串字面量，返回 (内容, 结束位置)。"""
+    quote = text[index]
+    out: list[str] = []
+    i = index + 1
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            nxt = text[i + 1] if i + 1 < len(text) else ""
+            out.append(_TS_ESCAPES.get(nxt, nxt))
+            i += 2
+            continue
+        if ch == quote:
+            return "".join(out), i + 1
+        out.append(ch)
+        i += 1
+    raise ValueError("字符串字面量没有闭合")
+
+
+def _ts_object_entries(block: str) -> list[tuple[str, str]]:
+    """扫描 `block`，返回顶层 `key: { ... }` 的 (key, 花括号内正文)。"""
+    entries: list[tuple[str, str]] = []
+    i = 0
+    n = len(block)
+    while i < n:
+        ch = block[i]
+        if ch in "\"'`":
+            _, i = _ts_literal(block, i)
+            continue
+        if ch == "{":
+            head = block[:i]
+            match = re.search(r"([A-Za-z_]\w*)\s*:\s*$", head)
+            if match is None:
+                raise ValueError("找不到对象字面量的键")
+            depth = 0
+            start = i
+            while i < n:
+                cur = block[i]
+                if cur in "\"'`":
+                    _, i = _ts_literal(block, i)
+                    continue
+                if cur == "{":
+                    depth += 1
+                elif cur == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                i += 1
+            entries.append((match.group(1), block[start + 1 : i]))
+            i += 1
+            continue
+        i += 1
+    return entries
+
+
+_STRING_RE = r"""(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
+
+
+def _unquote(literal: str) -> str:
+    return _ts_literal(literal, 0)[0]
+
+
+def code_alert_capabilities() -> dict[str, dict[str, object]]:
+    """解析 `ALERT_CAPABILITIES` 字面量。"""
+    text = read(ALERT_CAPABILITY_TS)
+    block = _block(text, "export const ALERT_CAPABILITIES")
+    out: dict[str, dict[str, object]] = {}
+    for name, body in _ts_object_entries(block):
+        metric = re.search(r"metric:\s*(%s)" % _STRING_RE, body)
+        template = re.search(
+            r"template:\s*((?:%s)(?:\s*\+\s*(?:%s))*)" % (_STRING_RE, _STRING_RE), body
+        )
+        window = re.search(r"defaultWindowSec:\s*(\d+)", body)
+        aggregation = re.search(r"aggregation:\s*(%s)" % _STRING_RE, body)
+        unit = re.search(r"unit:\s*(%s)" % _STRING_RE, body)
+        if None in (metric, template, window, aggregation, unit):
+            raise ValueError("告警能力 %s 的字段解析不完整" % name)
+        literals = re.findall(_STRING_RE, template.group(1))
+        out[name] = {
+            "metric": _unquote(metric.group(1)),
+            "template": "".join(_unquote(item) for item in literals),
+            "default_window_sec": int(window.group(1)),
+            "aggregation": _unquote(aggregation.group(1)),
+            "unit": _unquote(unit.group(1)),
+        }
+    return out
+
+
+def code_alert_metric_names() -> list[str]:
+    return _array(read(ALERT_CAPABILITY_TS), "export const ALERT_METRICS")
+
+
+def _split_md_row(line: str) -> list[str]:
+    """按**未转义**的 `|` 切分 markdown 表格行。"""
+    cells: list[str] = []
+    cur: list[str] = []
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if ch == "\\" and i + 1 < n and line[i + 1] == "|":
+            cur.append("|")
+            i += 2
+            continue
+        if ch == "|":
+            cells.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    cells.append("".join(cur))
+    return cells
+
+
+def doc_alert_capabilities() -> dict[str, dict[str, object]]:
+    """解析 `docs/platform/alert-rules.md` §4 的对照表。"""
+    text = read(ALERT_RULES_DOC)
+    start = text.index("## 4. 平台能力名")
+    stop = text.index("\n## ", start + 10)
+    section = text[start:stop]
+    out: dict[str, dict[str, object]] = {}
+    for line in section.split("\n"):
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [cell.strip() for cell in _split_md_row(line.strip())]
+        if len(cells) < 6:
+            continue
+        name = cells[1].strip("`").strip()
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            continue
+        promql = cells[2]
+        if promql.startswith("`") and promql.endswith("`"):
+            promql = promql[1:-1]
+        window = cells[3].strip()
+        window_match = re.fullmatch(r"(\d+)\s*s", window)
+        if window_match is None:
+            raise ValueError("告警能力 %s 的默认窗口写法不认得：%s" % (name, window))
+        out[name] = {
+            "template": promql,
+            "default_window_sec": int(window_match.group(1)),
+            "aggregation": cells[4],
+            "unit": cells[5],
+        }
+    return out
+
+
+def ddl_alert_metric_names() -> list[str]:
+    """解析 `alert_rules.metric` 的 CHECK 约束闭集。"""
+    text = read(DDL)
+    match = re.search(r"CHECK\s*\(\s*metric IN \((.*?)\)\)", text, re.S)
+    if match is None:
+        raise ValueError("DDL 里找不到 alert_rules.metric 的 CHECK 约束")
+    return re.findall(r"'([^']+)'", match.group(1))
+
+
 def _diff(left: list[str], right: list[str]) -> str:
     only_left = sorted(set(left) - set(right))
     only_right = sorted(set(right) - set(left))
@@ -300,6 +495,79 @@ def main() -> int:
         api_default == code_default,
         "step_sec 缺省值不一致：openapi=%s，控制器=%s" % (api_default, code_default),
     )
+
+    # ---------------------------------------------------------- MC-8 ~ MC-11
+    # 告警能力目录：代码 / 文档 §4 / DDL CHECK 约束三方逐字一致。
+    code_alerts = code_alert_capabilities()
+    code_alert_names = code_alert_metric_names()
+    doc_alerts = doc_alert_capabilities()
+    ddl_names = ddl_alert_metric_names()
+
+    print("-" * 72)
+    print("告警能力目录")
+    print("代码能力表：%d 个" % len(code_alerts))
+    print("告警规则 §4：%d 个" % len(doc_alerts))
+    print("DDL CHECK 约束：%d 个" % len(ddl_names))
+
+    check(
+        "MC-8",
+        set(code_alert_names) == set(doc_alerts.keys()),
+        "代码告警能力名与告警规则 §4 不一致：%s"
+        % _diff(code_alert_names, sorted(doc_alerts.keys())),
+    )
+    check(
+        "MC-8",
+        set(code_alert_names) == set(ddl_names),
+        "代码告警能力名与 DDL 的 alert_rules.metric CHECK 约束不一致：%s"
+        % _diff(code_alert_names, ddl_names),
+    )
+    check(
+        "MC-8",
+        set(doc_alerts.keys()) == set(ddl_names),
+        "告警规则 §4 与 DDL 的 alert_rules.metric CHECK 约束不一致：%s"
+        % _diff(sorted(doc_alerts.keys()), ddl_names),
+    )
+    check(
+        "MC-8",
+        len(code_alert_names) == len(set(code_alert_names)),
+        "代码告警能力名里有重复项：%s" % code_alert_names,
+    )
+    check(
+        "MC-8",
+        set(code_alerts.keys()) == set(code_alert_names),
+        "ALERT_METRICS 闭集与 ALERT_CAPABILITIES 的键不一致：%s"
+        % _diff(code_alert_names, sorted(code_alerts.keys())),
+    )
+
+    for name in sorted(set(code_alerts) | set(doc_alerts)):
+        code_cap = code_alerts.get(name)
+        doc_cap = doc_alerts.get(name)
+        if code_cap is None or doc_cap is None:
+            continue
+        check(
+            "MC-9",
+            code_cap["template"] == doc_cap["template"],
+            "告警能力 %s 的 PromQL 模板与告警规则 §4 不一致：\n      代码：%s\n      文档：%s"
+            % (name, code_cap["template"], doc_cap["template"]),
+        )
+        check(
+            "MC-10",
+            code_cap["default_window_sec"] == doc_cap["default_window_sec"],
+            "告警能力 %s 的默认窗口与告警规则 §4 不一致：代码=%s，文档=%s"
+            % (name, code_cap["default_window_sec"], doc_cap["default_window_sec"]),
+        )
+        check(
+            "MC-11",
+            code_cap["unit"] == doc_cap["unit"],
+            "告警能力 %s 的单位与告警规则 §4 不一致：代码=%s，文档=%s"
+            % (name, code_cap["unit"], doc_cap["unit"]),
+        )
+        check(
+            "MC-11",
+            code_cap["aggregation"] == doc_cap["aggregation"],
+            "告警能力 %s 的聚合方式与告警规则 §4 不一致：代码=%s，文档=%s"
+            % (name, code_cap["aggregation"], doc_cap["aggregation"]),
+        )
 
     print("-" * 72)
     print("检查项：%d" % CHECKS)

@@ -7,7 +7,7 @@
 ## 相关
 
 - [术语表与命名约定](../glossary.md) —— `aud_` / `evt_` 前缀与状态枚举
-- [冲突裁决台账](../conflict-ledger.md) —— C-46（不建 users 表）/ C-58（outbox 重试与去重）/ C-64（RLS 静默过滤）
+- [冲突裁决台账](../conflict-ledger.md) —— C-46（不建 users 表）/ C-58（outbox 重试与去重）/ C-64（RLS 静默过滤）/ C-130（`alert.trigger` 补入审计动作闭集）
 - [数据库 DDL](../data/database-ddl.sql) —— `audit_events` / `event_outbox` 表结构与索引
 - [平台 API 契约](../contracts/openapi.yaml) —— `listAuditEvents`、`AuditEvent`、`RealtimeEvent`
 - [多租户隔离](../domain/tenancy-isolation.md) —— 跨租户命中必须写审计
@@ -152,6 +152,7 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `alert_rule.create`         | user                  | alert_rule    | 是                 | 365 天 |
 | `alert_rule.update`         | user                  | alert_rule    | 是                 | 365 天 |
 | `alert_rule.delete`         | user                  | alert_rule    | 是                 | 365 天 |
+| `alert.trigger`             | system                | alert         | 是                 | 365 天 |
 | `alert.ack`                 | user                  | alert         | 是                 | 365 天 |
 | `alert.resolve`             | system                | alert         | 是                 | 365 天 |
 | `orchestration.create`      | user                  | orchestration | 是                 | 365 天 |
@@ -172,6 +173,23 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 `credential.rotate` 的 `detail.rotated_from` 是**被轮换掉的上一把凭证的 ID**——
 入向轮换它一定**有值**（新旧之间是链），出向轮换同样有值；血缘靠它追溯。
 两个方向的 `detail` 键集合**完全一致**（§6 的 `credential.*` 行），不因方向分叉。
+
+**告警类动作的分工**（C-130）：
+
+| action          | 触发者 | 谁写的            | 语义                                                                                        |
+| --------------- | ------ | ----------------- | ------------------------------------------------------------------------------------------- |
+| `alert.trigger` | system | 告警引擎          | 实例进入 `firing`——**首次触发**与**从 `acked` 回落到 `firing` 的重新触发**都记这一个 action |
+| `alert.ack`     | user   | API（`apps/api`） | 用户确认告警（**引擎绝不 ack**，ADR-0018 决策 10）                                          |
+| `alert.resolve` | system | 告警引擎          | 实例恢复为 `resolved`（条件连续 M 次不满足）                                                |
+
+`alert.trigger` 的 `detail` 键集合与 §6 的 `alert.*` 组**完全一致**
+（`rule_id` / `severity` / `metric` / `metric_value` / `threshold`）——**不新增**任何键。
+
+**为什么"重新触发"不再单开一个 action**：从 `acked` 回落成 `firing` 与首次触发在语义上
+都是"这个目标又越界了"。拆成两个动作只会让审计检索需要查两个名字；
+而"它之前被 ack 过没有"这件事，`alerts.ack_by` / `ack_at` 与实例的 `started_at`
+（保留首次触发时刻）已经答得出来。**规则 A-12** 要求新增 action 必须在本表新增一行——
+`alert.trigger` 就是这一行。
 
 **规则 A-15**：`agent.invoke` 与 `agent.debug_invoke` 的 `detail` 只写**元信息**（`call_kind` / `result` / `duration_ms` / `biz_code`），**不写**输入输出正文。
 

@@ -31,6 +31,7 @@
 
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
+import type { MetricQueryPort, MetricSeries } from "@agentvisor/metrics";
 
 import type { AgentProjectScopeRepository } from "../health/agent-project-scope.repository";
 import {
@@ -39,38 +40,6 @@ import {
   scrubMetricLabels,
   type PlatformMetric,
 } from "../../domain/observability/metric-catalog";
-
-/** 时间序列上的一个采样点。 */
-export interface MetricPoint {
-  readonly ts: string;
-  readonly value: number;
-}
-
-/** 一条时间序列（openapi `MetricsResponse.series[]`）。 */
-export interface MetricSeries {
-  readonly metric: string;
-  readonly labels: Record<string, string>;
-  readonly points: readonly MetricPoint[];
-}
-
-/** 发给指标后端的区间查询请求。 */
-export interface MetricRangeQuery {
-  /** 由平台生成的 PromQL 表达式（调用方**不可**自定义）。 */
-  readonly expr: string;
-  readonly range_start: string;
-  readonly range_end: string;
-  readonly step_sec: number;
-}
-
-/**
- * 指标后端端口（Prometheus 的 `query_range`）。
- *
- * 应用层只认这个接口，不认 Prometheus——换后端（M3 之后可能换成
- * 平台自建的 `metric_series`）只换基础设施层的实现。
- */
-export interface MetricQueryPort {
-  queryRange(query: MetricRangeQuery): Promise<readonly MetricSeries[]>;
-}
 
 /** 指标查询命令（不含租户与项目——它们来自 `ctx`）。 */
 export interface MetricQueryCommand {

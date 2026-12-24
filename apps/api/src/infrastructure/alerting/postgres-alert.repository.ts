@@ -35,11 +35,8 @@ import type { Pool } from "pg";
 import { TenantRepository, appendPageParams, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import type {
-  AlertSeverity,
-  AlertStatus,
-  AlertTargetType,
-} from "../../domain/alerting/alert-metric";
+import type { AlertSeverity, AlertStatus, AlertTargetType } from "@agentvisor/alert/domain";
+import { ALERT_COLUMNS } from "@agentvisor/alert/infrastructure";
 import type {
   AlertEntry,
   AlertFilters,
@@ -47,11 +44,6 @@ import type {
   AlertRepository,
   AlertScopeResolver,
 } from "../../application/alerting/alert.repository";
-
-/** `alerts` 的显式列清单（ES-54：禁止 `SELECT *`）。 */
-const ALERT_COLUMNS = `id, tenant_id, project_id, rule_id, target_type, target_id, severity,
-                        status, message, metric_value, started_at, resolved_at, ack_by, ack_at,
-                        created_at`;
 
 /** 一行 `alerts` 的数据库形状。 */
 interface AlertRow {
