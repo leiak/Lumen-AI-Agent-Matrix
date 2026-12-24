@@ -39,6 +39,11 @@ const config: Config = {
     "^@agentvisor/alert/domain$": "<rootDir>/packages/alert/src/domain/index.ts",
     "^@agentvisor/alert/application$": "<rootDir>/packages/alert/src/application/index.ts",
     "^@agentvisor/alert/infrastructure$": "<rootDir>/packages/alert/src/infrastructure/index.ts",
+    "^@agentvisor/retention$": "<rootDir>/packages/retention/src/index.ts",
+    "^@agentvisor/retention/domain$": "<rootDir>/packages/retention/src/domain/index.ts",
+    "^@agentvisor/retention/application$": "<rootDir>/packages/retention/src/application/index.ts",
+    "^@agentvisor/retention/infrastructure$":
+      "<rootDir>/packages/retention/src/infrastructure/index.ts",
     "^@agentvisor/tenancy$": "<rootDir>/packages/tenancy/src/index.ts",
     "^@agentvisor/adapter-sdk$": "<rootDir>/packages/adapter-sdk/src/index.ts",
     "^@agentvisor/test-utils$": "<rootDir>/packages/test-utils/src/index.ts",

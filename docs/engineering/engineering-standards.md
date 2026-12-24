@@ -71,6 +71,7 @@ agentvisor/
 │   ├── logger/                            # 结构化日志与脱敏
 │   ├── telemetry/                         # OTel span / 指标 / traceparent 注入
 │   ├── health/                            # 观测态垂直切片：健康裁决内核 + 端口 + PostgreSQL 实现（ES-81）
+│   ├── retention/                         # 保留期清理垂直切片：保留期策略 + 清理目标 + 逐租户分批清理与清理审计（ES-94）
 │   ├── db/                                # 共享数据访问层：连接池、事务/租户边界、Repository 基类、分页与行映射
 │   ├── tenancy/                           # RequestContext、角色与权限点判定
 │   └── test-utils/                        # 工厂函数、租户夹具、契约断言助手
@@ -172,6 +173,7 @@ interface  ──依赖──▶  application  ──依赖──▶  domain
 | `tenancy`           | `protocol`、`db`               | `adapter-sdk`、SDK 包                           |
 | `adapter-sdk`       | `protocol`                     | `db`、`tenancy`                                 |
 | `health`            | `protocol`、`db`、`tenancy`    | 任何 `apps/*`                                   |
+| `retention`         | `protocol`、`db`、`tenancy`    | `health`、任何 `apps/*`                         |
 | `orchestration`     | `protocol`                     | `db`、`tenancy`、`agent-runtime`、任何 `apps/*` |
 | `agent-runtime`     | `protocol`、`db`、`tenancy`    | `orchestration`、`health`、任何 `apps/*`        |
 | `sdk-*`             | `protocol`                     | `db`、`tenancy`、`adapter-sdk`、任何 `apps/*`   |
@@ -187,6 +189,9 @@ interface  ──依赖──▶  application  ──依赖──▶  domain
 > **为什么修订**：原文写"`packages/protocol` 是唯一允许被 `apps/` 与 `packages/` 共同依赖的包"——这与仓库现状不符：`db`、`tenancy`、`config`、`logger` 都被 `apps/` 与 `packages/` 共同依赖。原文真正想约束的是**包之间的横向依赖**（一份裁决器只能有一份，两份等于没有），而不是"哪些包可以被 app 用"——按字面执行会让 `health`（ES-81 要求的观测态唯一实现处）无处安放。修订后这句话**既符合现状又保留约束力**。
 >
 > **规则 ES-81**：`packages/health` 是**观测态垂直切片**的唯一实现处（裁决内核 + 端口 + PostgreSQL 实现）。`apps/api` 与 `apps/worker-health` **共享**它——两份裁决器等于没有裁决器（C-08）。任何新的观测态逻辑必须落在本包，不得落在任一 `app` 里。
+>
+> **规则 ES-94**：`packages/retention` 是**保留期清理垂直切片**的唯一实现处（保留期策略 + 清理目标 + 清理审计的规则）。`apps/worker-cleanup` 只负责**装配与触发**——两份清理规则等于没有规则。
+> 本包**不依赖** `packages/health`：垂直切片之间禁止互相依赖（ES-14）。跨租户枚举租户的端口由本包**自己声明**（`RetentionTenantDirectory`），实现由应用提供（`PostgresTenantDirectoryRepository`，`packages/health` 的跨租户只读实现）。
 
 ### 2.2b 子路径导出与 `typesVersions`（node10 解析的硬约束）
 

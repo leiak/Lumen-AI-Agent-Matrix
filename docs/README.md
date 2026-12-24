@@ -2,7 +2,7 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：75 篇 Markdown（33,597 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,714 行）+ 26 个校验脚本 + 5 个生成器。
+**规模**：75 篇 Markdown（33,788 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,714 行）+ 27 个校验脚本 + 5 个生成器。
 
 ## 相关
 
@@ -98,18 +98,18 @@ docs/
 | [rate-quota.md](./security/rate-quota.md)                                 | 限流维度 D1~D6 与算法、存储位置、响应头、429 与 40007 区分 | 378  |
 | [secrets-config.md](./security/secrets-config.md)                         | 配置合并算法、`secret_ref` 语法、信封加密、轮换双活窗口    | 521  |
 | [threat-model.md](./security/threat-model.md)                             | STRIDE、数据流图、信任边界、攻击面、缓解与残余风险         | 320  |
-| [data-retention-and-masking.md](./security/data-retention-and-masking.md) | 保留期矩阵、脱敏字典、清理作业                             | 311  |
+| [data-retention-and-masking.md](./security/data-retention-and-masking.md) | 保留期矩阵、脱敏字典、清理作业                             | 392  |
 
 ### 2.4 平台层 `docs/platform/` / 工程层 `docs/engineering/`
 
 | 文档                                                                           | 定位                                                                 | 行数 |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ---- |
 | [observability.md](./platform/observability.md)                                | 指标目录、平台能力名语义、属性字典、采样、基数治理                   | 396  |
-| [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 386  |
+| [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 397  |
 | [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 424  |
 | [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1230 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 588  |
-| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 654  |
+| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 659  |
 | [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 630  |
 | [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 531  |
 | [deployment-topology.md](./engineering/deployment-topology.md)                 | 部署形态、组件副本、HPA、迁移 Job、可用区与 RPO/RTO                  | 542  |
@@ -118,13 +118,13 @@ docs/
 | [release-rollout.md](./engineering/release-rollout.md)                         | 发布流程、版本号与制品、灰度开关、影子流量、回滚手册                 | 468  |
 | [secrets-management.md](./engineering/secrets-management.md)                   | KMS/Vault、KEK/DEK 轮换、证书签发、应急吊销                          | 443  |
 | [sdk-spec.md](./engineering/sdk-spec.md)                                       | SDK 功能矩阵、幂等/重试/超时/熔断、trace 注入、异常层级              | 389  |
-| [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 463  |
-| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 2810 |
+| [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 474  |
+| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 2865 |
 | [testing/acceptance-criteria.md](./engineering/testing/acceptance-criteria.md) | M0~M5 逐条验收：度量口径、执行方式、判据、证据形式                   | 273  |
 | [runbooks/onboarding-agent.md](./engineering/runbooks/onboarding-agent.md)     | 智能体接入的操作步骤与自检清单                                       | 690  |
 | [runbooks/troubleshooting.md](./engineering/runbooks/troubleshooting.md)       | 症状 → 排查路径索引                                                  | 494  |
 | [runbooks/incident-response.md](./engineering/runbooks/incident-response.md)   | 事故分级、止损手段、升级沟通、恢复验证、复盘与演练                   | 521  |
-| [operations/config-env.md](./operations/config-env.md)                         | 平台环境变量名、类型、默认值、必填性、来源与生效范围                 | 435  |
+| [operations/config-env.md](./operations/config-env.md)                         | 平台环境变量名、类型、默认值、必填性、来源与生效范围                 | 437  |
 
 ### 2.5 决策与路线 `docs/adr/` `docs/roadmap/`
 
@@ -138,7 +138,7 @@ docs/
 | ------------------------------------------ | ---------------------------------------------------------- | --------------------------- |
 | [README.md](./README.md)                   | 本文件：索引、真源矩阵、变更流程、门禁不变量               | —（本文件，行数随编辑变动） |
 | [glossary.md](./glossary.md)               | 术语、枚举、ID 前缀、命名约定                              | 204                         |
-| [conflict-ledger.md](./conflict-ledger.md) | 124 条冲突 → 唯一裁决落点（机检）                          | 191                         |
+| [conflict-ledger.md](./conflict-ledger.md) | 124 条冲突 → 唯一裁决落点（机检）                          | 192                         |
 | [open-issues.md](./open-issues.md)         | 7 条未决问题（阻塞对象 + 负责人 + 截止 + 保守默认）        | 242                         |
 | [_archive/README.md](./_archive/README.md) | 归档说明与《迁移映射表》（旧文一级章节 → 现行文档）        | 155                         |
 | [_archive/ 5 篇原文](./_archive/)          | 原始设计的**逐字节**快照（只读、豁免区；不再作为裁决依据） | 2,625                       |
@@ -251,6 +251,7 @@ docs/
 | `tools/contract-check/check_id_prefixes.py`         | ID 前缀一致性（ID-1~ID-5）：DDL 的前缀 CHECK ↔ 术语表 §7 ↔ `packages/protocol/src/ids.ts` 三方逐条比对                                                                                                                                                                                                                                                                                              | 0 = 通过         |
 | `tools/contract-check/check_permission_matrix.py`   | 权限矩阵一致性（PM-1~PM-4）：角色权限文档 §2 / §6 ↔ `packages/tenancy` 的 `PermissionPoint` / `ROLE_PERMISSIONS` ↔ 术语表 §5 ↔ DDL `role` CHECK 四方逐条比对                                                                                                                                                                                                                                        | 0 = 通过         |
 | `tools/contract-check/check_metric_catalog.py`      | 指标目录闭集一致性（MC-1~MC-7）：代码 `metric-catalog.ts` ↔ openapi `getAgentMetrics` 枚举 ↔ `observability.md` §4 / §4.1 **三方双向**逐字比对（指标名 / 量纲 / 标签集），并守住**高基数标签 0 命中**与 `step_sec` 的下界与缺省值                                                                                                                                                                   | 0 = 通过         |
+| `tools/contract-check/check_retention.py`           | 保留期清理一致性（RET-1~RET-9）：代码 `CLEANUP_TARGETS` ↔ 保留期与脱敏 §4.2 的表名集合 / 保留期键 / 过期方式 / 宽限期**双向**比对，六个保留期键 ↔ §1 ↔ DDL 种子 `retention.default` 三方一致，每条清理 SQL **显式带 `tenant_id`**、带显式时间谓词、按子查询 `LIMIT` 分批（不用 PostgreSQL 不支持的 `DELETE ... LIMIT`），清理审计动作在 §3.4 白名单表里                                             | 0 = 通过         |
 | `tools/contract-check/sync_doc_stats.py`            | 文档规模统计同步：§2 行数 / §4.1 字节数 / 规模行 / 脚本登记必须与磁盘一致（SS-1~SS-6）                                                                                                                                                                                                                                                                                                              | 0 = 一致         |
 | `tools/contract-check/run_all_gates.sh`             | 一键跑全部门禁（含 Docker 项）                                                                                                                                                                                                                                                                                                                                                                      | 0 = 全通过       |
 | `tools/contract-check/check_stack_up.py`            | 本地栈**存活**自检（ST-1~ST-9）：15 个容器的状态与健康、服务集合齐全、**从宿主**打 10 个端点探针（容器 running ≠ 宿主可达）                                                                                                                                                                                                                                                                         | 0 = 全通过       |

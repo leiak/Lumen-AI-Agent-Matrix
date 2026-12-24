@@ -58,6 +58,7 @@ run "ID-1~5  ID 前缀一致性"     python tools/contract-check/check_id_prefix
 run "PM-1~4  权限矩阵一致性"    python tools/contract-check/check_permission_matrix.py
 run "MC-1~7  指标目录闭集一致"  python tools/contract-check/check_metric_catalog.py
 run "SS-1~6  文档规模统计一致"   python tools/contract-check/sync_doc_stats.py --check
+run "RET-1~9 保留期清理一致性"   python tools/contract-check/check_retention.py
 
 # ---------------------------------------------------------------- Stage 4（需 Docker）
 if [ "$SKIP_DOCKER" -eq 0 ]; then

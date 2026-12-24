@@ -145,6 +145,7 @@ password,secret,token,authorization,x-agent-key,cookie
 | `task.*`                               | `task_status` / `error_code`                                                                      |
 | `alert.*`                              | `rule_id` / `severity` / `metric` / `metric_value` / `threshold`                                  |
 | `orchestration.*`                      | `orchestration_name` / `version` / `execution_id` / `temporal_run_id`                             |
+| `system.retention.cleanup`             | `table` / `deleted`                                                                               |
 | `authorization.denied`                 | `required_permission` / `role` / `target_resource_type` / `target_resource_id` / `error_code`     |
 | `tenant_boundary.violation`            | `expected_tenant_id` / `actual_tenant_id` / `resource_type` / `resource_id`                       |
 
@@ -156,62 +157,134 @@ password,secret,token,authorization,x-agent-key,cookie
 
 ## 4. 清理作业
 
+### 4.0 实现落点
+
+清理作业的实现分布如下——**规则在包里，触发在进程里**：
+
+| 关注点                   | 落点                                      | 说明                                   |
+| ------------------------ | ----------------------------------------- | -------------------------------------- |
+| 保留期怎么取、清理哪些表 | `packages/retention/src/domain`           | 纯 TypeScript，无框架无 IO，可单独断言 |
+| 一轮清理怎么编排         | `packages/retention/src/application`      | 端口 + 用例；逐租户隔离、零行也写审计  |
+| 清理 SQL                 | `packages/retention/src/infrastructure`   | 唯一出现 SQL 的地方（ES-12）           |
+| 触发一轮 / 退出码        | `apps/worker-cleanup`                     | 生产上是 CronJob，跑完一轮就退出       |
+| 文档 ↔ 代码漂移检查      | `tools/contract-check/check_retention.py` | 比对 §4.2 的表清单、§1 的六个键与代码  |
+
+> **规则 DM-17**：清理规则**只允许有一份**。`packages/retention` 是它的唯一落点；
+> `apps/worker-cleanup` 只负责装配与触发（`apps/` 之间禁止互相依赖，ES-04）。
+> 门禁 `check_retention.py` 在 CI 里逐条比对代码与本文 §4.2，漂移即失败。
+
 ### 4.1 通用规则
 
-| 项         | 规则                                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| 执行身份   | `system`（`actor_type='system'`），资源 `system`（M-20）                                          |
-| 审计       | 每次清理写一条 `audit_events`，`action=system.retention.cleanup`，`detail` 记录**表名与删除行数** |
-| 保留期来源 | 启动时读 `platform_settings.retention.default`，**周期刷新**；不硬编码（M-01 / DM-01）            |
-| 租户边界   | 清理作业按 `tenant_id` 分批执行；`tenant_id` 条件必须显式写出                                     |
-| 事务       | 批量删除分批提交，避免长事务撑爆 WAL                                                              |
+| 项         | 规则                                                                                                                        |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 执行身份   | `system`（`actor_type='system'`），资源 `system`（M-20）                                                                    |
+| 审计       | 每个 **(租户, 表)** 组合清理完成后写一条 `audit_events`，`action=system.retention.cleanup`，`detail` 记录**表名与删除行数** |
+| 保留期来源 | 启动时读 `platform_settings.retention.default`，**周期刷新**；不硬编码（M-01 / DM-01）                                      |
+| 租户边界   | 清理作业按 `tenant_id` 分批执行；`tenant_id` 条件必须显式写出                                                               |
+| 事务       | 批量删除分批提交，避免长事务撑爆 WAL                                                                                        |
+| 清理目标   | 八张表：§4.2 的表格逐条对应；清单由 `packages/retention` 的 `CLEANUP_TARGETS` 承载，门禁逐条比对                            |
+| 批量大小   | 每批 `PLATFORM_RETENTION_BATCH_SIZE` 行（默认 10000）；一批一个事务                                                         |
+| 幂等       | 重复执行安全：删除条件是"已过期"，第二次执行删除 0 行（DM-12 / DM-15）                                                      |
+| 失败隔离   | 一个租户的一张表失败**不影响**其它租户与其它表；失败项记入运行汇总，进程以退出码 1 结束                                     |
 
 > **规则 DM-13**：清理作业**不得**用超级用户连接执行（超级用户绕过 RLS，会误删跨租户数据）。应用角色 `visor_app` 或等价的 `NOSUPERUSER NOBYPASSRLS` 即可，RLS 会把删除限制在当前租户内。
 >
-> **规则 DM-14**：清理作业删除的行必须落在保留期之内。删除条件必须显式带上时间谓词，**不得**出现无条件 `DELETE FROM <业务表>`。
+> **规则 DM-14**：清理作业删除的行必须落在保留期之内。删除条件必须显式带上时间谓词，**不得**出现无条件 `DELETE FROM <业务表>`。唯一的例外是 `agent_config_items`——它的保留条件是**存在性谓词**（作用域主体已不存在），不是时间谓词，见 §4.2。
+>
+> **规则 DM-18**：清理审计的粒度是**逐（租户, 表）**，不是"每表一条全局审计"。
+> 原因是 `audit_events.tenant_id` 为 `NOT NULL REFERENCES tenants(id)` 且该表在 RLS 列表内——
+> 一条审计只能属于**一个**租户，无法承载跨租户的全局计数。
+> 因此"某张表删了多少行"的口径是**逐租户**的，汇总由运行日志给出（记在 [C-131](../conflict-ledger.md)）。
 
 ### 4.2 各表的清理语句形态
 
-| 表                                        | 清理条件                                                                               | 批量粒度                    |
-| ----------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------- |
-| `call_records`                            | `started_at < now() - interval '30 days'`                                              | 按 `tenant_id` + 时间片分批 |
-| `audit_events`                            | `created_at < now() - interval '365 days'`                                             | 按 `tenant_id` + 月份分批   |
-| `tasks`                                   | `created_at < now() - interval '7 days'` 且 `status` 为终态                            | 按 `tenant_id` 分批         |
-| `event_outbox`                            | `status IN ('published','dead_lettered')` 且 `created_at < now() - interval '30 days'` | 全局批量                    |
-| `agent_health_evidence`                   | 实例已下线且 `observed_at < now() - interval '30 days'`                                | 按 `tenant_id` 分批         |
-| `agent_config_items`                      | `scope_type='deployment'` 且 `scope_id` 已无对应部署                                   | 按 `tenant_id` 分批         |
-| `agent_credentials_inbound` / `_outbound` | `status='revoked'` 且 `revoked_at < now() - interval '30 days'`                        | 按 `tenant_id` 分批         |
+"截止线" = `基准时刻 - 保留期天数`。有独立保留期键的表，保留期来自
+`platform_settings.retention.default`（§1）；无独立键的三张表用**文档写明的宽限期**。
+
+| 表                                        | 保留期键                   | 清理条件                                                                                    | 批量粒度                    |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------- | --------------------------- |
+| `call_records`                            | `call_records_days`        | `started_at < 截止线`                                                                       | 按 `tenant_id` + 时间片分批 |
+| `audit_events`                            | `audit_events_days`        | `created_at < 截止线`                                                                       | 按 `tenant_id` + 月份分批   |
+| `tasks`                                   | `tasks_days`               | `created_at < 截止线` 且 `status` 为终态（`succeeded` / `failed` / `canceled` / `timeout`） | 按 `tenant_id` 分批         |
+| `event_outbox`                            | `events_days`              | `status IN ('published','dead_lettered')` 且 `created_at < 截止线`                          | 按 `tenant_id` 分批         |
+| `agent_health_evidence`                   | 无独立键（宽限期 30 天）   | 实例已下线（`manually_offlined` 或 `health_status='unreachable'`）且 `observed_at < 截止线` | 按 `tenant_id` 分批         |
+| `agent_config_items`                      | 无独立键（**存在性谓词**） | `scope_type='deployment'` 且作用域部署已不存在（无该行，或该行已软删除 `status='deleted'`） | 按 `tenant_id` 分批         |
+| `agent_credentials_inbound` / `_outbound` | 无独立键（宽限期 30 天）   | `status='revoked'` 且 `revoked_at < 截止线`                                                 | 按 `tenant_id` 分批         |
+
+> **规则 DM-19**：§4.2 的表清单与实现**必须逐条一致**——表名集合、保留期键、
+> 是否带时间谓词三项，由门禁 `tools/contract-check/check_retention.py` 比对
+> `packages/retention` 的 `CLEANUP_TARGETS` 与清理语句，漂移即门禁失败。
+>
+> **规则 DM-20**：`event_outbox` 的清理**也按 `tenant_id` 分批**。
+> 本文档早期版本写的是"全局批量"，与 DM-13（按 `tenant_id` 分批、显式写 `tenant_id` 条件）
+> 冲突，且全局批量会让 RLS 下的删除落到错误的租户范围——已修正（记在 [C-131](../conflict-ledger.md)）。
+>
+> **规则 DM-21**：`agent_config_items` 的"作用域主体已不存在"包含**软删除**的部署。
+> `agent_deployments` 是软删除的（`status='deleted'` + `deleted_at`），
+> 只判"没有这一行"的话，软删除部署留下的配置项会永远留着。
+>
+> **规则 DM-22**：D5 / D6 / D10（日志 / 链路 / 指标）**不在**清理目标里——
+> 它们在平台库之外，由各自后端的保留策略执行（DM-06）。
 
 ### 4.3 清理作业骨架
 
 ```typescript
-// 保留期从配置表读，不硬编码
+// 保留期从配置表读，不硬编码（DM-01）。
 const retention = await loadPlatformSetting("retention.default");
 
-async function cleanupCallRecords(ctx: SystemContext) {
-  const cutoff = daysAgo(retention.call_records_days);
-  let deleted = 0;
-  for (const tenant of await listTenants()) {
-    await withTenant({ tenantId: tenant.id }, async (q) => {
-      deleted += await q.query(
-        `DELETE FROM call_records
-          WHERE tenant_id = $1 AND started_at < $2
-          LIMIT 10000`,
-        [tenant.id, cutoff],
+// 一轮清理：逐租户、逐目标表。
+for (const tenant of await listTenants()) {
+  for (const target of CLEANUP_TARGETS) {
+    const cutoff = target.expiry === "orphan" ? undefined : cutoffOf(target, retention);
+
+    // 分批删除：不足一批即没有更多数据了（DM-13 / DM-14）。
+    let deleted = 0;
+    for (;;) {
+      const count = await withTenant({ tenantId: tenant.id }, (q) =>
+        q.query(cleanupStatementOf(target), paramsOf(target, tenant.id, cutoff, batchSize)),
       );
+      deleted += count;
+      if (count < batchSize) break;
+    }
+
+    // 逐（租户, 表）写一条审计；零行也写（DM-15 / DM-18）。
+    await writeAudit({
+      tenant_id: tenant.id,
+      actor_type: "system",
+      actor_id: "retention-job",
+      action: "system.retention.cleanup",
+      resource_type: "system",
+      detail: { table: target.id, deleted },
     });
   }
-  await writeAudit({
-    actor_type: "system",
-    actor_id: "retention-job",
-    action: "system.retention.cleanup",
-    resource_type: "system",
-    detail: { table: "call_records", deleted },
-  });
 }
 ```
 
+单表删除语句的形态（`call_records` 为例；其余七张表见 §4.2）：
+
+```sql
+DELETE FROM call_records
+ WHERE id IN (
+   SELECT id
+     FROM call_records
+    WHERE tenant_id = $1
+      AND started_at < $2
+    ORDER BY started_at ASC
+    LIMIT $3
+ )
+```
+
+> **规则 DM-23**：PostgreSQL **不支持** `DELETE ... LIMIT`。
+> 批量删除必须写成 `DELETE ... WHERE id IN (SELECT ... LIMIT n)`——
+> 子查询里先取一批主键，外层再删。直接写 `DELETE ... LIMIT 10000` 会语法报错。
+> 本文档早期版本的骨架写的是无效语法，已修正（记在 [C-131](../conflict-ledger.md)）。
+>
 > **规则 DM-15**：清理作业写审计时 `detail` 至少包含 `table` 与 `deleted`。若某个表清理了 0 行，也要写审计（用于区分"作业没跑"与"确实没数据"）。
+> `detail` 只有这两个键——多写一个键就违反 §3.4 的键白名单（DM-11）。
+>
+> **规则 DM-24**：审计在**该表清理全部成功之后**才写。
+> 中途失败时写"删了 N 行"不准确，写"删了 0 行"又会把"失败"伪装成"没数据"——
+> 失败的项由运行汇总的 `failures` 记录，并让进程以退出码 1 结束。
 
 ### 4.4 大结果外置的联动清理
 
@@ -297,15 +370,23 @@ echo "$LOG_REDACT_FIELDS" | tr ',' '\n' \
 
 ## 6. 自检清单
 
-- [ ] 保留期取自 `platform_settings.retention.default`，未硬编码（DM-01）
+- [x] 保留期取自 `platform_settings.retention.default`，未硬编码（DM-01）
 - [ ] 日志 / 链路保留期 ≤ 调用记录保留期（DM-02）
 - [ ] 项目级只能下调保留期（DM-03）
-- [ ] D5 / D6 / D10 由后端保留策略执行，平台无写接口（DM-06）
+- [x] D5 / D6 / D10 由后端保留策略执行，平台无写接口（DM-06）
 - [ ] 脱敏管线同时作用于日志查询、审计快照与事件载荷（DM-07）
 - [ ] 完全替换不留任何明文残片（DM-08）
 - [ ] `secret_ref` 的 `name` 段打码（DM-09）
-- [ ] 审计 `detail` 遵守键白名单 + 8 KB 上限（DM-11）
-- [ ] 清理作业用非超级用户身份、按租户分批、显式带时间谓词（DM-13 / DM-14）
-- [ ] 清理作业每次写 `system.retention.cleanup` 审计（DM-15）
+- [x] 审计 `detail` 遵守键白名单 + 8 KB 上限（DM-11）
+- [x] 清理作业用非超级用户身份、按租户分批、显式带时间谓词（DM-13 / DM-14）
+- [x] 清理作业每次写 `system.retention.cleanup` 审计（DM-15）
 - [ ] S3 对象由桶生命周期策略清理，不依赖平台作业（DM-16）
 - [ ] `LOG_REDACT_FIELDS` 覆盖 `x-agent-key` / `authorization` / `token` / `secret` / `password` / `cookie`
+- [x] 清理规则只有一份实现，落在 `packages/retention`（DM-17）
+- [x] 清理审计按 (租户, 表) 粒度写入（DM-18）
+- [x] §4.2 的表清单、保留期键与时间谓词由门禁逐条比对（DM-19）
+- [x] 清理 SQL 不使用 `DELETE ... LIMIT`（DM-23）
+- [x] 清理审计的 `detail` 只有 `table` 与 `deleted` 两个键（DM-15 / DM-11）
+
+> **勾选含义**：勾选项表示"已由代码或门禁保证，不靠人记"。
+> 未勾选项是**依赖其它切片或外部配置**的约束，需在对应切片落地后勾选。

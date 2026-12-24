@@ -5,7 +5,7 @@
 
 **执行环境**：Windows 11 · Python 3.11.15 · `jsonschema` / `PyYAML` / `openapi-spec-validator` 0.9.0 · Docker（`postgres:16-alpine`，PostgreSQL 16.15）· Node 20 + pnpm workspace
 
-**执行时间**：2026-12-12（首轮）· 2026-12-13（增量：关闭 OI-03 / OI-04，新增 ADR-0015 与 V-15）· 2026-12-14（工程基座：Monorepo / CI / 迁移链 / 代码生成流水线，新增 ADR-0016 与 V-16）· 2026-12-14（M1 注册切片落地：注册领域内核 / 用例 / HTTP 端点 / 契约测试，新增 V-17）· 2026-12-15（M1 部署期望态切片落地：部署级 enable / disable 端点 + C-80 裁决）· 2026-12-15（M1 出向凭证切片落地：自持 / 托管两形态 + 四个凭证端点 + 两个信封加密提供方 + C-81 裁决，49 条 `TC-CRED-OUT-*` 用例）· 2026-12-17（L-15 解除：凭证仓储的**真实数据库联调**落地，`TC-CRED-LIVE-1 ~ LIVE-14` **14/14 PASS**，并入 `run_all_gates.sh` 的 **L-15** 门禁项）· 2026-12-17（M1 容量基线**首次实测**：新增 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**，M1-2 p99 = 0.031 ms 达标、M1-1 p99 = 576 ms 本地档超标且**归因到 argon2id + libuv 线程池**，目录读首次拿到基线并回填 §7，§17.16 / V-18 · 2026-12-18（**本地栈实拉**：15 个服务全部拉起并被宿主访问，`ST-1 ~ ST-9` **26/26** + 演示链路 `DF-1 ~ DF-7` **7/7** 全通过，**L-1 解除**；新增 `TC-IDLE-WORKER-*` / `TC-DEMO-PATH-*` 两族用例与规则 **CT-62 / CT-63**）· 2026-12-18（**D10 修复**：单元测试在满载环境下因 argon2 生产成本随机变红，已把**测试成本与生产成本分离**（生产参数一个字节未改），新增 `TC-KEY-MAT-*` **6** 条用例与规则 **CT-64** / **ES-84**，变异检查 **M3 / M4**）· 2026-12-18（**D11 修复**：真实库联调脚本的就绪判据不再把 initdb 的**临时服务器**当成最终服务器——改为「**PID 1 是 postgres**」+ 真查询 `select 1`；`credentials.live-check.ts` **连续 3 次** 14/14 PASS）· 2026-12-21（**V-26 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-02 列表页 / V-03 详情页**，**60 条 Vitest 用例**全通过，Node 侧 **135 套件 / 1,999 用例**全通过，一键门禁 **32 项全 PASS**；新增 **ES-85 / ES-86 / ES-87 / CI-31** 与生成器 `tools/codegen/console-limits.ts`；抓到并修复 **7 处缺陷**，最重的是 **CV-11 违规**——前端硬编码权重上下界，改为从 OpenAPI schema 生成 + 零漂移守卫）· 2026-12-22（**V-27 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-05 调用记录页 / V-05b 调用链路页**，**Vitest 89 条用例（10 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**；新增 **CV-09a / CV-19a / CV-20a / CV-21a / CV-21b / ES-88** 与未决问题 **OI-07**；抓到并修复 **8 处缺陷**，最重的是**生成物被 Prettier 重排致 `codegen:check` 报漂移**——根因是 Prettier 的 ignore 文件按 **cwd** 解析，已改为"生成物与 Prettier 幂等"））· 2026-12-23（**V-28 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-06 异步任务页**，**Vitest 120 条用例（13 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**，最重的是**文档写了契约里根本不存在的枚举值 `queued`**（同类还有 `acknowledged`）——两者都被新增的 CE-1 机检当场抓住）
+**执行时间**：2026-12-12（首轮）· 2026-12-13（增量：关闭 OI-03 / OI-04，新增 ADR-0015 与 V-15）· 2026-12-14（工程基座：Monorepo / CI / 迁移链 / 代码生成流水线，新增 ADR-0016 与 V-16）· 2026-12-14（M1 注册切片落地：注册领域内核 / 用例 / HTTP 端点 / 契约测试，新增 V-17）· 2026-12-15（M1 部署期望态切片落地：部署级 enable / disable 端点 + C-80 裁决）· 2026-12-15（M1 出向凭证切片落地：自持 / 托管两形态 + 四个凭证端点 + 两个信封加密提供方 + C-81 裁决，49 条 `TC-CRED-OUT-*` 用例）· 2026-12-17（L-15 解除：凭证仓储的**真实数据库联调**落地，`TC-CRED-LIVE-1 ~ LIVE-14` **14/14 PASS**，并入 `run_all_gates.sh` 的 **L-15** 门禁项）· 2026-12-17（M1 容量基线**首次实测**：新增 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**，M1-2 p99 = 0.031 ms 达标、M1-1 p99 = 576 ms 本地档超标且**归因到 argon2id + libuv 线程池**，目录读首次拿到基线并回填 §7，§17.16 / V-18 · 2026-12-18（**本地栈实拉**：15 个服务全部拉起并被宿主访问，`ST-1 ~ ST-9` **26/26** + 演示链路 `DF-1 ~ DF-7` **7/7** 全通过，**L-1 解除**；新增 `TC-IDLE-WORKER-*` / `TC-DEMO-PATH-*` 两族用例与规则 **CT-62 / CT-63**）· 2026-12-18（**D10 修复**：单元测试在满载环境下因 argon2 生产成本随机变红，已把**测试成本与生产成本分离**（生产参数一个字节未改），新增 `TC-KEY-MAT-*` **6** 条用例与规则 **CT-64** / **ES-84**，变异检查 **M3 / M4**）· 2026-12-18（**D11 修复**：真实库联调脚本的就绪判据不再把 initdb 的**临时服务器**当成最终服务器——改为「**PID 1 是 postgres**」+ 真查询 `select 1`；`credentials.live-check.ts` **连续 3 次** 14/14 PASS）· 2026-12-21（**V-26 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-02 列表页 / V-03 详情页**，**60 条 Vitest 用例**全通过，Node 侧 **135 套件 / 1,999 用例**全通过，一键门禁 **32 项全 PASS**；新增 **ES-85 / ES-86 / ES-87 / CI-31** 与生成器 `tools/codegen/console-limits.ts`；抓到并修复 **7 处缺陷**，最重的是 **CV-11 违规**——前端硬编码权重上下界，改为从 OpenAPI schema 生成 + 零漂移守卫）· 2026-12-22（**V-27 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-05 调用记录页 / V-05b 调用链路页**，**Vitest 89 条用例（10 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**；新增 **CV-09a / CV-19a / CV-20a / CV-21a / CV-21b / ES-88** 与未决问题 **OI-07**；抓到并修复 **8 处缺陷**，最重的是**生成物被 Prettier 重排致 `codegen:check` 报漂移**——根因是 Prettier 的 ignore 文件按 **cwd** 解析，已改为"生成物与 Prettier 幂等"））· 2026-12-23（**V-28 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-06 异步任务页**，**Vitest 120 条用例（13 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**，最重的是**文档写了契约里根本不存在的枚举值 `queued`**（同类还有 `acknowledged`）——两者都被新增的 CE-1 机检当场抓住）· 2026-12-24（**V-32 保留期清理切片**：`packages/retention` + `apps/worker-cleanup` 落地逐（租户, 表）分批清理与清理审计，**编号用例 75 条**（`TC-RET-*`）全通过，一键门禁 **26** 项全 PASS；新增 **CT-105 ~ CT-109**、机检门禁 **RET-1 ~ RET-9** 与规则 **ES-94**；抓到 **4 处缺陷**，最重的是**文档里的 `DELETE ... LIMIT` 根本不是合法 PostgreSQL 语法**）
 
 **一键复现**：
 
@@ -19,7 +19,7 @@ bash tools/contract-check/run_all_gates.sh
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收清单
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号与断言判据
-- [冲突裁决台账](docs/conflict-ledger.md) —— 109 条冲突的唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 125 条冲突的唯一落点
 
 ---
 
@@ -39,7 +39,7 @@ bash tools/contract-check/run_all_gates.sh
 | V-10 | DDL 结构不变量                                                                                                        | 22 表带 `tenant_id`、22 表 RLS enabled+forced、0 个 PG ENUM、应用角色 `NOSUPERUSER NOBYPASSRLS`                                                                                                                                                                                                                                                                          | ✅ **PASS**                    |
 | V-11 | 归档完整性基线（MD5 + 行数）+ 迁移覆盖                                                                                | 5 篇 MD5 与行数与登记基线一致；62 个一级章节全覆盖                                                                                                                                                                                                                                                                                                                       | ✅ **PASS**                    |
 | V-12 | Mermaid 结构合法性                                                                                                    | 49 个图块结构合法                                                                                                                                                                                                                                                                                                                                                        | ✅ **PASS**（含在 V-07 的 L6） |
-| V-13 | 门禁一键执行                                                                                                          | **32** 项全 PASS（16 契约 + **7** Docker + 9 Node 侧）；另 6 项**栈级自检**由 `AGENTVISOR_RUN_STACK=1` 打开（默认不跑），打开后共 **38** 项                                                                                                                                                                                                                              | ✅ **PASS**                    |
+| V-13 | 门禁一键执行                                                                                                          | **33** 项全 PASS（17 契约 + **7** Docker + 9 Node 侧）；另 6 项**栈级自检**由 `AGENTVISOR_RUN_STACK=1` 打开（默认不跑），打开后共 **39** 项                                                                                                                                                                                                                              | ✅ **PASS**                    |
 | V-14 | 资源模型一致性（配额 / 节点数 / 满配包络重算）                                                                        | 44 个校验项全通过                                                                                                                                                                                                                                                                                                                                                        | ✅ **PASS**                    |
 | V-15 | 未决问题台账状态（OI-01 ~ OI-04 关闭）                                                                                | 6 条中 4 条已裁决且落点可解析、2 条未裁决字段齐全                                                                                                                                                                                                                                                                                                                        | ✅ **PASS**                    |
 | V-16 | 工程基座（Monorepo / CI / 迁移链 / 代码生成）                                                                         | 11 apps + 11 packages + 3 tools；CI 28 项门禁；迁移链实跑建库；生成器 54 条单测 + 产物零漂移                                                                                                                                                                                                                                                                             | ✅ **PASS**                    |
@@ -66,11 +66,12 @@ bash tools/contract-check/run_all_gates.sh
 
 | V-28 | 控制台前端切片（V-06 异步任务页） | 本轮新增 **11 个文件 / 1,353 行**（8 源 + 3 测试）；`apps/console` 累计 **77 个 `.ts/.tsx` / 11,306 行**；**Vitest 120 条用例（13 个文件）全通过**（本轮 +31 条）；Node 侧 **135 套件 / 2,000 用例**全通过；门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**（最重的是**文档写了契约里不存在的枚举值 `queued`**，另有同类的 `acknowledged`——两者都被新增的 CE-1 机检当场抓住） | ✅ **PASS** |
 
-| V-29 | OI-05 / OI-06 / OI-07 的裁决与契约对齐（**纯文档轮**） | 三条未决问题全部裁决并留痕：C-116（ADR-0017 编排 DSL 版本即 workflow 版本）、**C-117**（新增可重复参数 `exclude_call_kind`，缺省行为**不变**）、**C-118**（ADR-0018 **不建** `metric_series` 物理表，改走平台指标查询路径）；台账 **124** 条（**C-01 ~ C-130**）；新增 **CT-99 ~ CT-100** 等契约规则 | ✅ **PASS** |
+| V-29 | OI-05 / OI-06 / OI-07 的裁决与契约对齐（**纯文档轮**） | 三条未决问题全部裁决并留痕：C-116（ADR-0017 编排 DSL 版本即 workflow 版本）、**C-117**（新增可重复参数 `exclude_call_kind`，缺省行为**不变**）、**C-118**（ADR-0018 **不建** `metric_series` 物理表，改走平台指标查询路径）；台账 **125** 条（**C-01 ~ C-131**）；新增 **CT-99 ~ CT-100** 等契约规则 | ✅ **PASS** |
 
 | V-30 | 共享数据访问层 `packages/db`（第 8 项落地） | **22** 份私有 `tenantQuery` 副本 → **0**（基类一处）；**12** 个本地行映射函数 → **0**；**4** 处手写分页占位符 → **0**；**27** 个仓储继承 `TenantRepository`；新增 **ES-89 ~ ES-92** + 两条 ESLint 规则；Jest **136** 套件 / **2034** 用例全通过；`packages/db` 覆盖率 **98.78 % / 90.24 % / 100 % / 98.75 %** | ✅ **PASS** |
 
 | V-31 | 告警评估引擎切片（第 9 项落地） | **独立进程 `apps/worker-alert`**（60s 循环）+ `packages/alert` + `packages/metrics`；**编号用例 194 条**（`TC-ALERT-*` **174** + `TC-METRIC-*` **20**，无重号）；**降级矩阵每一格都有断言**——查询**抛错** → 本轮**零副作用**、查询**成功无结果**按 0、**空目标集合是"跳过"**、alternation 超长**分批不截断**；覆盖率 `packages/alert` **97.79 %** / `apps/worker-alert` **88.61 %**；全仓 **177** 套件 / **2744** 用例全通过；门禁 **25** 项全 PASS；新增 **CT-100 ~ CT-104** | ✅ **PASS**（**实栈端到端闭环仍待办**） |
+| V-32 | M5 保留期清理切片（第 10 项落地） | **独立进程 `apps/worker-cleanup`** + `packages/retention`；**编号用例 75 条**（`TC-RET-*` **8** 个系列，无重号）；**八张表**逐（租户, 表）分批删除并写审计；**保留期不硬编码**（读 `platform_settings.retention.default`）；覆盖率 `packages/retention`（domain **92.85 %** / application **97.77 %** / infrastructure **97.43 %**）、`apps/worker-cleanup` **97.43 %**；新增 **CT-105 ~ CT-109** 与机检门禁 **RET-1 ~ RET-9**；全仓 **185** 套件 / **2,817** 用例全通过；一键门禁 **33** 项全 PASS（含 Docker 项） | ✅ **PASS**（**实栈端到端闭环仍待办**） |
 
 **总评：31 项全部 PASS，0 项 FAIL，0 项受限跳过。**
 
@@ -3448,16 +3449,89 @@ python tools/contract-check/check_metric_catalog.py    # MC-8 ~ MC-11：能力�
 bash tools/contract-check/run_all_gates.sh --skip-docker
 ```
 
+## 32. V-32 保留期清理切片（第 10 项落地）
+
+### 32.1 这一轮做完了什么
+
+保留期此前**只有文档、没有执行者**：文档 §4 写清了"按 `retention.default` 定期删数据、逐（租户, 表）写审计"，
+但仓库里**没有任何代码会去删**——数据只增不减，"长期跑数导致指标失真"（M5-3 的阻塞项）一直挂在那里。
+这一轮把清理作业补齐，落成两个新单元：
+
+| 单元           | 位置                  | 承担什么                                                        |
+| -------------- | --------------------- | --------------------------------------------------------------- |
+| **独立进程**   | `apps/worker-cleanup` | 装配、触发一轮、逐失败项记告警、退出码（成功 `0` / 有失败 `1`） |
+| **共享领域包** | `packages/retention`  | 保留期策略、清理目标清单、清理用例、八条清理 SQL、清理审计      |
+
+### 32.2 为什么清理必须是**独立进程**
+
+清理是**写操作**，而且是**跨租户批量的写操作**。放在 API 副本里做定时器，多副本会同时开跑，
+两轮清理互相踩事务；而 API 的扩缩容节奏（按流量）本来就不该决定"数据什么时候过期"。
+独立进程给出**单写者**语义（与告警引擎同构，见 V-31），生产上是 CronJob——**跑完一轮就退出**，
+跑不动的那个（租户, 表）会被记进汇总并让退出码变成 `1`。
+
+### 32.3 这一轮真正想钉死的四条纪律
+
+| 纪律                                                              | 落地                                                                                              | 用例                                                 |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| 保留期**不硬编码**（DM-01）                                       | 六个键只从 `platform_settings.retention.default` 读；解析失败**报错**而不退回默认值               | `TC-RET-POLICY-4` / `TC-RET-SET-3`                   |
+| 每条 SQL **显式 `tenant_id`** + **显式时间谓词**（DM-13 / DM-14） | 八条清理语句逐条写死 `tenant_id = $1` 与时间条件；唯一的例外是 `agent_config_items`（存在性谓词） | `TC-RET-REPO-1` / `TC-RET-REPO-2` / `TC-RET-REPO-12` |
+| 逐（租户, 表）写审计、**零行也写**（DM-15 / DM-18）               | `detail` 只含 `table` / `deleted` 两个键；删了 0 行也写（`deleted = 0`）                          | `TC-RET-AUDIT-3` / `TC-RET-AUDIT-4`                  |
+| 失败**按（租户, 表）隔离**，退出码 `1`                            | 一个（租户, 表）失败不影响其它；失败项逐条记告警                                                  | `TC-RET-APP-11` / `TC-RET-RUN-2` / `TC-RET-RUN-5`    |
+
+**审计粒度为什么只能是"逐（租户, 表）"**：`audit_events.tenant_id` 是 `NOT NULL REFERENCES tenants(id)`
+且该表在 RLS 列表内——一条审计只能属于**一个**租户，承载不了跨租户的全局计数（DM-18 / C-131 ②）。
+
+### 32.4 用例与统计
+
+| 单元                  | 套件 | 用例   | 覆盖率（语句 / 分支 / 函数 / 行）                                                                                                                           |
+| --------------------- | ---- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/retention`  | 6    | **65** | domain **92.85 % / 91.66 % / 100 % / 92.72 %**；application **97.77 % / 86.66 % / 100 % / 97.77 %**；infrastructure **97.43 % / 84.61 % / 100 % / 97.43 %** |
+| `apps/worker-cleanup` | 3    | **10** | **97.43 % / 75 % / 100 % / 97.29 %**                                                                                                                        |
+
+**编号用例 75 条**，落在 **8** 个 `TC-RET-*` 场景系列上
+（`POLICY` 11 / `TGT` 9 / `APP` 20 / `REPO` 14 / `SET` 5 / `AUDIT` 6 / `RUN` 5 / `MOD` 5，**无重号**）。
+
+全仓：**185 套件 / 2,817 用例**全通过；ESLint **0** 违规；`tsc --noEmit` **0** 错误；一键门禁 **33 项全 PASS**（含 Docker 项）。
+
+### 32.5 这一轮**发现并修复**的实现缺陷
+
+| #   | 发现                                                                    | 后果                                                                                                          | 修复                                                                                                                                            |
+| --- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `packages/retention` 一开始**依赖** `packages/health`（为了拿租户名录） | 违反 **ES-14**：垂直切片之间禁止互相依赖                                                                      | 改为包内自声明 `RetentionTenantDirectory` 端口，由 `apps/worker-cleanup` 接到 `PostgresTenantDirectoryRepository`（照 `packages/alert` 的先例） |
+| 2   | `agent_config_items` 的孤儿判定只查"有没有这一行"                       | `agent_deployments` 是**软删除**的（`status='deleted'` + `deleted_at`），软删除部署留下的配置项**永远清不掉** | SQL 补 `d.status <> 'deleted' AND d.deleted_at IS NULL`（DM-21 / C-131 ④）                                                                      |
+| 3   | 文档 §4.3 的骨架写的是 `DELETE ... LIMIT 10000`                         | **这不是合法的 PostgreSQL 语法**——照抄会直接报错                                                              | 改成 `DELETE ... WHERE id IN (SELECT ... LIMIT $n)`（DM-23 / C-131 ①），门禁 **RET-8** 守住                                                     |
+| 4   | 文档 §4.2 里 `event_outbox` 写的是"全局批量"                            | 与 DM-13（按 `tenant_id` 分批、显式 `tenant_id` 条件）冲突                                                    | 统一按 `tenant_id` 分批（DM-20 / C-131 ③）                                                                                                      |
+
+### 32.6 文档侧同步
+
+- [保留期与脱敏 §4.0](../docs/security/data-retention-and-masking.md) —— 新增「实现落点」表；§4.1 重写为逐项规则（DM-17 ~ DM-22）；§4.2 加「保留期键」列；§4.3 的骨架换成**合法**的 PostgreSQL 语法（DM-23 / DM-24）。
+- [审计事件 §3.4](../docs/platform/audit-events.md) —— 登记 `system.retention.cleanup` 动作与 `table` / `deleted` 两个 `detail` 键。
+- [配置清单 §1](../docs/operations/config-env.md) —— 登记 `PLATFORM_RETENTION_BATCH_SIZE`。
+- [工程规范](../docs/engineering/engineering-standards.md) —— 新增 **ES-94**（`packages/retention` 属垂直切片，只能被 `apps/*` 依赖）。
+- [契约测试 §11.20](../docs/engineering/testing/contract-testing.md) —— 新增清理切片用例章节 + **CT-105 ~ CT-109**；[测试策略 §5.1](../docs/engineering/testing/test-strategy.md) 新增族前缀行（族前缀数 **十一个 → 十二个**）。
+- [里程碑 §6.5](../docs/roadmap/milestones.md) —— M5 阶段进度新增保留期清理行；§6.4 的阻塞项标记为**已解除**。
+- [冲突裁决台账](../docs/conflict-ledger.md) —— 新增 **C-131**（四条子决策），台账 **125** 条。
+
+### 32.7 复现
+
+```bash
+node node_modules/jest/bin/jest.js packages/retention apps/worker-cleanup --coverage
+python tools/contract-check/check_retention.py    # RET-1 ~ RET-9：代码 ↔ 文档 §4.2 ↔ DDL 种子
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
 ---
 
-## 32. 相关文档
+---
+
+## 33. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-92**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 124 条冲突与唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 125 条冲突与唯一落点
 - [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）

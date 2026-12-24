@@ -57,6 +57,14 @@ export const baseEnvSchema = z.object({
   PLATFORM_TASK_POLLER_ENABLED: BOOLEAN_ENV.default(true),
   /** 轮询器每轮**每个租户**最多取多少条 `pending` 任务。 */
   PLATFORM_TASK_POLL_BATCH_SIZE: z.coerce.number().int().positive().default(50),
+  /**
+   * 保留期清理**每批**最多删除多少行。
+   *
+   * 一批一个事务（`docs/security/data-retention-and-masking.md` §4.1「事务」行）：
+   * 批量太大会长事务撑爆 WAL 并锁住整张表，太小则往返次数过多。
+   * 默认 10000，与文档 §4.3 的骨架一致。
+   */
+  PLATFORM_RETENTION_BATCH_SIZE: z.coerce.number().int().positive().default(10000),
 
   // ---- 数据库（config-env.md §2）----
   /** 完整连接串；**优先于**分项变量。 */
@@ -438,6 +446,7 @@ export function loadConfig(options: LoadOptions = {}): LoadResult {
     PLATFORM_RESULT_INLINE_MAX_BYTES: source["PLATFORM_RESULT_INLINE_MAX_BYTES"],
     PLATFORM_TASK_POLLER_ENABLED: source["PLATFORM_TASK_POLLER_ENABLED"],
     PLATFORM_TASK_POLL_BATCH_SIZE: source["PLATFORM_TASK_POLL_BATCH_SIZE"],
+    PLATFORM_RETENTION_BATCH_SIZE: source["PLATFORM_RETENTION_BATCH_SIZE"],
 
     DATABASE_URL: source["DATABASE_URL"],
     DATABASE_HOST: source["DATABASE_HOST"],

@@ -416,12 +416,18 @@ importers:
       '@agentvisor/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@agentvisor/health':
+        specifier: workspace:*
+        version: link:../../packages/health
       '@agentvisor/logger':
         specifier: workspace:*
         version: link:../../packages/logger
       '@agentvisor/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@agentvisor/retention':
+        specifier: workspace:*
+        version: link:../../packages/retention
       '@agentvisor/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
@@ -437,6 +443,9 @@ importers:
       '@nestjs/platform-express':
         specifier: ^10.4.15
         version: 10.4.22(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -447,6 +456,9 @@ importers:
       '@types/node':
         specifier: ^22.10.5
         version: 22.20.8
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
@@ -759,6 +771,31 @@ importers:
       '@types/node':
         specifier: ^22.10.5
         version: 22.20.8
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
+  packages/retention:
+    dependencies:
+      '@agentvisor/db':
+        specifier: workspace:*
+        version: link:../db
+      '@agentvisor/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@agentvisor/tenancy':
+        specifier: workspace:*
+        version: link:../tenancy
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.5
+        version: 22.20.8
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
