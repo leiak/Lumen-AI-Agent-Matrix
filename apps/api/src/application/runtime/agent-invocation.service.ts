@@ -23,26 +23,27 @@
 import { ERROR_CODES, PlatformError, newId } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import { assertAgentOutput, parseAgentEnvelope } from "../../domain/runtime/agent-response";
-import { effectiveCallTimeoutMs } from "../../domain/runtime/call-timeout";
-import { selectDeployment } from "../../domain/runtime/deployment-router";
+import {
+  assertAgentOutput,
+  effectiveCallTimeoutMs,
+  parseAgentEnvelope,
+  selectDeployment,
+  type OutboundAgentClient,
+  type OutboundAuth,
+  type OutboundCredentialResolver,
+  type OutboundInvokeRequest,
+  type OutboundStreamEvent,
+} from "@agentvisor/agent-runtime";
 import type {
   CapabilityDeclaration,
   InvocationRoute,
   InvocationTargetRepository,
-  OutboundAuth,
-  OutboundCredentialResolver,
 } from "./invocation.repository";
 import type {
   CallKind,
   CallOutcome as CallRecordOutcome,
   CallRecordRepository,
 } from "./call-record.repository";
-import type {
-  OutboundAgentClient,
-  OutboundInvokeRequest,
-  OutboundStreamEvent,
-} from "./outbound-agent.client";
 
 /** 解析完成的调用目标。 */
 export interface ResolvedInvocation {

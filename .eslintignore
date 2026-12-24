@@ -5,5 +5,7 @@ node_modules/
 packages/protocol/src/generated/
 packages/sdk-python/visor_sdk/generated/
 packages/sdk-java/src/main/java/
+# 临时脚本目录（.gitignore 已排除）——一次性排查脚本，不参与静态检查。
+tmp/
 docs/_archive/
 docs/contracts/*.schema.json

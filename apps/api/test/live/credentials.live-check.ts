@@ -67,7 +67,7 @@ import {
 } from "../../src/application/credentials/outbound-credential.usecase";
 import { PostgresAuditSink } from "../../src/infrastructure/audit/postgres-audit-sink";
 import { Argon2AgentKeyIssuer } from "../../src/infrastructure/credentials/agent-key-issuer";
-import { LocalEnvelopeCipher } from "../../src/infrastructure/credentials/local-envelope-cipher";
+import { LocalEnvelopeCipher } from "@agentvisor/agent-runtime";
 import { PostgresAgentHeartbeatSource } from "../../src/infrastructure/credentials/postgres-agent-heartbeat-source";
 import { PostgresCredentialDirectory } from "../../src/infrastructure/credentials/postgres-credential-directory";
 import { PostgresInboundCredentialRepository } from "../../src/infrastructure/credentials/postgres-inbound-credential.repository";

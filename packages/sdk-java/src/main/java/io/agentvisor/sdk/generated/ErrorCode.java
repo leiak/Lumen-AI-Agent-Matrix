@@ -3,7 +3,7 @@
  * 本文件由代码生成器自动生成 —— **禁止手工编辑**（ES-03）。
  * 生成器：tools/codegen/error-codes.ts（Java）
  * 真源：  docs/contracts/error-codes.yaml
- * 真源版本：1.3.0（更新于 2026-12-15）
+ * 真源版本：1.5.0（更新于 2026-12-24）
  * --------------------------------------------------------------------------
  */
 package io.agentvisor.sdk.generated;
@@ -19,7 +19,7 @@ public final class ErrorCode {
         // 工具类，禁止实例化
     }
 
-    public static final String ERROR_CODE_TABLE_VERSION = "1.3.0";
+    public static final String ERROR_CODE_TABLE_VERSION = "1.5.0";
 
     public static final int OK = 0;
     public static final int INVALID_PARAM = 10001;
@@ -65,6 +65,8 @@ public final class ErrorCode {
     public static final int OUTPUT_SCHEMA_VIOLATION = 30013;
     public static final int CAPABILITY_NOT_FOUND = 30014;
     public static final int STREAM_PROTOCOL_VIOLATION = 30015;
+    public static final int DANGEROUS_CAPABILITY_FORBIDDEN = 30016;
+    public static final int ORCHESTRATION_NODE_TIMEOUT = 30017;
     public static final int PROJECT_FORBIDDEN = 40001;
     public static final int UNAUTHENTICATED = 40002;
     public static final int TENANT_FORBIDDEN = 40003;
@@ -135,6 +137,8 @@ public final class ErrorCode {
         map.put(30013, 502);
         map.put(30014, 404);
         map.put(30015, 502);
+        map.put(30016, 403);
+        map.put(30017, 504);
         map.put(40001, 403);
         map.put(40002, 401);
         map.put(40003, 403);

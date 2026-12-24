@@ -6,6 +6,8 @@ coverage/
 # 锁文件由 pnpm 生成，格式化它只会在下次 `pnpm install` 时被改回去——
 # 那是纯粹的噪音漂移（CI 会因此报"格式不一致"）。
 pnpm-lock.yaml
+# 临时脚本目录（.gitignore 已排除）——一次性排查脚本，不参与排版校验。
+tmp/
 docs/_archive/
 docs/contracts/*.schema.json
 docs/contracts/openapi.yaml

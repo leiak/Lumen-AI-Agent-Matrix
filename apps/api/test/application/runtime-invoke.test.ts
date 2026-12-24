@@ -76,6 +76,7 @@ function declareCapability(
     output_schema: { type: "object" },
     supports_stream: false,
     supports_async: false,
+    dangerous: false,
     ...overrides,
   };
   const byVersion = targets.capabilities.get(ROUTE.version_id) ?? new Map();
@@ -526,6 +527,7 @@ describe("TC-INVOKE-APP-13 上游响应非法", () => {
             },
             supports_stream: false,
             supports_async: false,
+            dangerous: false,
           },
         ],
       ]),

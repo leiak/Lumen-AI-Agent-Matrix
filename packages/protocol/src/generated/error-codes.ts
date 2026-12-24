@@ -2,12 +2,12 @@
 // 本文件由代码生成器自动生成 —— **禁止手工编辑**（ES-03）。
 // 生成器：tools/codegen/error-codes.ts（TypeScript）
 // 真源：  docs/contracts/error-codes.yaml
-// 真源版本：1.3.0（更新于 2026-12-15）
+// 真源版本：1.5.0（更新于 2026-12-24）
 // --------------------------------------------------------------------------
 
 /* eslint-disable */
 
-export const ERROR_CODE_TABLE_VERSION = "1.3.0";
+export const ERROR_CODE_TABLE_VERSION = "1.5.0";
 
 /** 错误码常量表：const 名 → 码值。码值一律来自真源，禁止手写。 */
 export const ERROR_CODES = {
@@ -55,6 +55,8 @@ export const ERROR_CODES = {
   OUTPUT_SCHEMA_VIOLATION: 30013,
   CAPABILITY_NOT_FOUND: 30014,
   STREAM_PROTOCOL_VIOLATION: 30015,
+  DANGEROUS_CAPABILITY_FORBIDDEN: 30016,
+  ORCHESTRATION_NODE_TIMEOUT: 30017,
   PROJECT_FORBIDDEN: 40001,
   UNAUTHENTICATED: 40002,
   TENANT_FORBIDDEN: 40003,
@@ -138,6 +140,8 @@ export const ERROR_CODE_META: Readonly<Record<number, ErrorCodeMeta>> = {
   30013: { code: 30013, http: 502, nameEn: "output schema violation", nameZh: "输出不符合 Schema", category: "runtime", retryable: false, fatal: true, description: "智能体返回的 data 不符合该能力声明的 output_schema。", detailsFields: ["capability", "path", "reason"] },
   30014: { code: 30014, http: 404, nameEn: "capability not declared", nameZh: "能力未声明", category: "runtime", retryable: false, fatal: true, description: "该 agent 版本的 Manifest 中未声明此能力。与 30003 的区别：30003 是智能体明确拒绝，30014 是平台侧查不到声明。", detailsFields: ["capability"] },
   30015: { code: 30015, http: 502, nameEn: "stream protocol violation", nameZh: "流式协议违规", category: "runtime", retryable: false, fatal: true, description: "SSE 事件序列违反契约（缺 start / 非 start 开头 / seq 非单调递增 / 缺 end 或 error）。\n", detailsFields: ["capability", "reason", "expected_seq", "actual_seq"] },
+  30016: { code: 30016, http: 403, nameEn: "dangerous capability forbidden", nameZh: "危险能力未授权", category: "runtime", retryable: false, fatal: true, description: "编排的 agent 节点引用了标记 dangerous 的能力，但节点未显式置 allow_dangerous: true。 该校验在**执行期**由平台节点执行器完成（不是保存期），因此失败落在执行态镜像上： 节点状态为 failed、error_code = 30016，整个编排随之失败（并按 compensate_with 补偿）。 与 30003 的区别：30003 是智能体明确拒绝该能力，30016 是**平台在发起调用前**拦下的治理拒绝。\n", detailsFields: ["node_id", "capability", "agent_name"] },
+  30017: { code: 30017, http: 504, nameEn: "orchestration node timeout", nameZh: "编排节点超时", category: "runtime", retryable: false, fatal: true, description: "编排里的某个节点在自身 timeout_ms（100 ~ 86400000）内没有结束。 平台在超时点中止该节点并把它标成 failed（error_code = 30017），整个编排随之失败。 人工审批节点用 approval_timeout_ms 表达同一个意思，超时按本码处理（等待超时按超时失败处理）。\n", detailsFields: ["node_id", "timeout_ms"] },
   40001: { code: 40001, http: 403, nameEn: "project forbidden", nameZh: "无项目权限", category: "security", retryable: false, fatal: true, description: "调用方不是该项目成员，或对项目数据的访问被 RLS 拒绝。", detailsFields: ["project_id"] },
   40002: { code: 40002, http: 401, nameEn: "unauthenticated", nameZh: "未认证", category: "security", retryable: false, fatal: true, description: "缺少凭据、凭据格式非法，或使用的凭据类型不适用于该接口。" },
   40003: { code: 40003, http: 403, nameEn: "tenant forbidden", nameZh: "无租户权限", category: "security", retryable: false, fatal: true, description: "跨租户访问被拒绝。触发时写审计事件 action=permission.change。", detailsFields: ["tenant_id"] },
@@ -206,6 +210,8 @@ export const HTTP_STATUS_BY_CODE: Readonly<Record<number, number>> = {
   30013: 502,
   30014: 404,
   30015: 502,
+  30016: 403,
+  30017: 504,
   40001: 403,
   40002: 401,
   40003: 403,

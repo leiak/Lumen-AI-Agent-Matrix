@@ -24,22 +24,22 @@ import type {
   CallRecordRepository,
 } from "../../src/application/runtime/call-record.repository";
 import type {
+  OutboundAgentClient,
+  OutboundAuth,
+  OutboundAuthType,
+  OutboundCredentialResolver,
+  OutboundInvokeRequest,
+  OutboundInvokeResponse,
+  OutboundStreamEvent,
+} from "@agentvisor/agent-runtime";
+import type {
   AgentInvocationScope,
   CapabilityDeclaration,
   InvocationCandidates,
   InvocationCounter,
   InvocationRoute,
   InvocationTargetRepository,
-  OutboundAuth,
-  OutboundAuthType,
-  OutboundCredentialResolver,
 } from "../../src/application/runtime/invocation.repository";
-import type {
-  OutboundAgentClient,
-  OutboundInvokeRequest,
-  OutboundInvokeResponse,
-  OutboundStreamEvent,
-} from "../../src/application/runtime/outbound-agent.client";
 import type {
   TaskCancellationDispatcher,
   TaskDispatcher,
@@ -160,6 +160,7 @@ export function capabilityDeclarations(
         output_schema: { type: "object" },
         supports_stream: false,
         supports_async: true,
+        dangerous: false,
         ...overrides,
       },
     ],

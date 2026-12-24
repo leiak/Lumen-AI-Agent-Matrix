@@ -9,8 +9,8 @@
     "pnpm": ">=10.0.0"
   },
   "scripts": {
-    "codegen": "tsx tools/codegen/error-codes.ts && tsx tools/codegen/manifest-schema.ts && tsx tools/codegen/console-limits.ts",
-    "codegen:check": "tsx tools/codegen/error-codes.ts --check && tsx tools/codegen/manifest-schema.ts --check && tsx tools/codegen/console-limits.ts --check",
+    "codegen": "tsx tools/codegen/error-codes.ts && tsx tools/codegen/manifest-schema.ts && tsx tools/codegen/orchestration-schema.ts && tsx tools/codegen/console-limits.ts",
+    "codegen:check": "tsx tools/codegen/error-codes.ts --check && tsx tools/codegen/manifest-schema.ts --check && tsx tools/codegen/orchestration-schema.ts --check && tsx tools/codegen/console-limits.ts --check",
     "build": "turbo run build",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",

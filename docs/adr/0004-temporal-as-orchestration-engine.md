@@ -24,10 +24,10 @@ AgentVisor 的编排能力从一开始就有两种互斥的定位，在旧文档
 
 ### 两条裁决把"平台存什么"钉死了
 
-| 裁决 | 内容                                                                                                                                                                    | 落点                                                                                          |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| C-23 | `orchestrations` 增 `temporal_workflow_id / temporal_run_id / last_execution_id / last_execution_status`；**平台只存执行态镜像**                                        | DDL `orchestrations`；ADR-0004                                                                |
-| C-41 | `run` 语义收窄为**向 Temporal 提交 workflow**，返回 `{workflow_id, run_id}`；新增只读 `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions` 暴露执行态镜像 | ADR-0004；`docs/contracts/openapi.yaml`（`runOrchestration` / `listOrchestrationExecutions`） |
+| 裁决 | 内容                                                                                                                                                                                                              | 落点                                                                                          |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| C-23 | `orchestrations` 增 `temporal_workflow_id / temporal_run_id / last_execution_id / last_execution_status`；**平台只存执行态镜像**                                                                                  | DDL `orchestrations`；ADR-0004                                                                |
+| C-41 | `run` 语义收窄为**向 Temporal 提交 workflow**，返回 `{workflow_id, run_id, execution_id}`（C-129 修订：三项缺一不可）；新增只读 `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions` 暴露执行态镜像 | ADR-0004；`docs/contracts/openapi.yaml`（`runOrchestration` / `listOrchestrationExecutions`） |
 
 C-41 同时解决了一个更早的冲突：`run` 接口与"平台不执行编排"的旧说法互斥（C-41 的原文表述）。裁决把 `run` 重新定义为**提交**，而不是**执行**——HTTP 状态是 `202`（已提交），响应体是 `OrchestrationRun`（`workflow_id` / `run_id` / `execution_id`），而不是执行结果。
 

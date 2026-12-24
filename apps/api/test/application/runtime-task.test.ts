@@ -68,6 +68,7 @@ function declareCapability(targets: FakeInvocationTargetRepository): void {
     output_schema: { type: "object" },
     supports_stream: false,
     supports_async: true,
+    dangerous: false,
   };
   targets.capabilities.set(ROUTE.version_id, new Map([["review", declaration]]));
 }

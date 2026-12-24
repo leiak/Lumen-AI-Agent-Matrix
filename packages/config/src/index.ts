@@ -227,6 +227,33 @@ export const baseEnvSchema = z.object({
   AUTH_BOOTSTRAP_KEY_TTL_SEC: z.coerce.number().int().positive().default(86400),
   /** 凭证轮换双活窗口倍数；窗口 = 倍数 × `heartbeat_interval_sec`。 */
   AUTH_CREDENTIAL_GRACE_MULTIPLIER: z.coerce.number().int().positive().default(2),
+
+  // ---- 编排引擎（config-env.md §4 / ADR-0004）----
+  /**
+   * Temporal Frontend 地址。
+   *
+   * 规则 CF-07：平台**只**通过 Temporal 提交与查询编排，自身不实现调度器；
+   * Temporal 不可用时 `run` 返回 `50008`，**不降级**成自研执行路径。
+   */
+  TEMPORAL_ADDRESS: z.string().min(1).default("temporal:7233"),
+  /** 命名空间。 */
+  TEMPORAL_NAMESPACE: z.string().min(1).default("agentvisor"),
+  /** Worker 任务队列名。 */
+  TEMPORAL_TASK_QUEUE: z.string().min(1).default("agentvisor-orchestration"),
+  /** 是否启用 TLS。 */
+  TEMPORAL_TLS: BOOLEAN_ENV.default(false),
+  /** 认证令牌。来源：密钥服务（config-env.md §13）。 */
+  TEMPORAL_API_KEY: z.string().min(1).optional(),
+  /** gRPC 客户端超时（毫秒）。 */
+  TEMPORAL_CLIENT_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+  /** 单次编排执行上限（毫秒；默认 24h，与任务上限对齐）。 */
+  TEMPORAL_WORKFLOW_TIMEOUT_MS: z.coerce.number().int().positive().default(86400000),
+  /** 提交 workflow 的等待上限（毫秒）；超时返回 `50008`。 */
+  TEMPORAL_START_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+  /** 轮询执行态镜像的间隔（毫秒）。 */
+  TEMPORAL_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(2000),
+  /** 单次执行保留的历史事件数。 */
+  TEMPORAL_MAX_HISTORY_EVENTS: z.coerce.number().int().positive().default(5000),
 });
 
 export type BaseEnv = z.infer<typeof baseEnvSchema>;

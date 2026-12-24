@@ -234,7 +234,7 @@
 **包含**：
 
 - 编排 DSL 定义与校验（O-01 ~ O-06：环、悬空边、end 节点、能力引用）
-- `run` 接口语义收窄为**向 Temporal 提交 workflow**（ADR-0004 / C-41），返回 `{workflow_id, run_id}`
+- `run` 接口语义收窄为**向 Temporal 提交 workflow**（ADR-0004 / C-41），返回 `{workflow_id, run_id, execution_id}`
 - 编排执行态镜像（`orchestration_executions.node_states`）
 - 审计事件（所有写操作 100% 覆盖）
 - 配置 6 层继承与合并（逐层 deep-merge，数组整体替换，C-26）

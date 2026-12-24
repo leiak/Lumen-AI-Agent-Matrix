@@ -8,6 +8,7 @@ import { RuntimeModule } from "./interface/runtime/runtime.module";
 import { ObservabilityModule } from "./interface/observability/observability.module";
 import { MetricQueryModule } from "./metric-query/metric-query.module";
 import { AlertingModule } from "./interface/alerting/alerting.module";
+import { OrchestrationModule } from "./interface/orchestration/orchestration.module";
 
 /**
  * `agentvisor-api` 的根模块。
@@ -37,6 +38,7 @@ import { AlertingModule } from "./interface/alerting/alerting.module";
     RuntimeModule,
     ObservabilityModule,
     AlertingModule,
+    OrchestrationModule,
     ProjectScopeModule,
   ],
   controllers: [HealthController, ReadinessController],

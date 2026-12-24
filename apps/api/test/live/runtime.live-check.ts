@@ -67,7 +67,7 @@ import { createLogger } from "@agentvisor/logger";
 import { ERROR_CODES, newId } from "@agentvisor/protocol";
 
 import { TaskPoller } from "../../src/application/runtime/task-poller";
-import { LocalEnvelopeCipher } from "../../src/infrastructure/credentials/local-envelope-cipher";
+import { LocalEnvelopeCipher } from "@agentvisor/agent-runtime";
 import {
   DATABASE_POOL,
   REDIS_COUNTER_CLIENT,

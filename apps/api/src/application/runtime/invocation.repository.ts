@@ -15,94 +15,35 @@
  *
  * 所以路由候选集**按能力收窄**：只有其版本声明了该能力的 `enabled` 部署
  * 才进候选集（见 `docs/domain/state-machines.md` §6.1 与裁决 C-107）。
+ *
+ * ## 哪些类型搬到了 `@agentvisor/agent-runtime`
+ *
+ * `OutboundAuth` / `OutboundAuthType` / `OutboundCredentialResolver`
+ * （出向凭证那一侧）已经搬到 `@agentvisor/agent-runtime`——它们有两个消费者
+ * （api 直调 + 编排 agent 节点），ES-04 禁止 `apps/` 互相 import，
+ * 所以只能住在 `packages/`（ES-14 论证见工程规范 §2.2）。
  * 此时"平台查不到声明"（`30014`）与"智能体明确拒绝"（`30003`）的分工
  * 才是干净的：前者 = 没有任何候选部署声明该能力，后者 = 智能体侧拒绝。
  */
 
 import type { RequestContext } from "@agentvisor/tenancy";
 
-/** 能力声明（`capabilities` 派生索引，对应 Manifest 的 `capabilities[]`）。 */
-export interface CapabilityDeclaration {
-  readonly name: string;
-  readonly input_schema: Record<string, unknown>;
-  readonly output_schema: Record<string, unknown>;
-  /** 能力级流式开关（C-28：能力级为准，`runtime` 级为上界）。 */
-  readonly supports_stream: boolean;
-  /** 能力级异步开关。 */
-  readonly supports_async: boolean;
-}
-
-/** 出向认证类型（对应 Manifest `auth.type`，C-27）。 */
-export type OutboundAuthType = "api_key" | "oauth2" | "mtls" | "none";
-
-/** 一条可参与路由的部署及其接入信息。 */
-export interface InvocationRoute {
-  readonly deployment_id: string;
-  readonly agent_id: string;
-  readonly version_id: string;
-  /** 灰度权重（DDL CHECK：`0 ~ 10000`；`0` 表示完全不接流量）。 */
-  readonly weight: number;
-  /**
-   * 该部署下的一个实例（优先健康）；**没有实例时为 `undefined`**。
-   *
-   * 实例是运行态副本，`agent_deployments` 并不保证有实例——所以这里是可选的。
-   */
-  readonly instance_id: string | undefined;
-  readonly environment_id: string;
-  readonly environment_name: string;
-  /** Manifest `runtime.base_url`。 */
-  readonly base_url: string;
-  /** Manifest `runtime.invoke_path`。 */
-  readonly invoke_path: string;
-  /** Manifest `runtime.contract_mode`（`native` / `adapted`，C-03）。 */
-  readonly contract_mode: string;
-  /** Manifest `runtime.timeout_ms`。 */
-  readonly timeout_ms: number;
-  /** Manifest `resources.max_concurrency`。 */
-  readonly max_concurrency: number;
-  /** Manifest `resources.rate_limit_qps`（`0` 表示未声明）。 */
-  readonly rate_limit_qps: number;
-  /** Manifest `auth.type`。 */
-  readonly auth_type: OutboundAuthType;
-  /** Manifest `auth.header`（仅 `api_key` 使用；缺省走 `Authorization`）。 */
-  readonly auth_header: string | undefined;
-  /** Manifest `auth.secret_ref`（`none` 时为 `undefined`）。 */
-  readonly secret_ref: string | undefined;
-  /** 部署级配置（`agent_deployments.config` JSONB）。 */
-  readonly config: Record<string, unknown>;
-}
-
-/** 目标智能体在本租户内的归属信息。 */
-export interface AgentInvocationScope {
-  readonly agent_id: string;
-  readonly project_id: string;
-  readonly tenant_id: string;
-  /** `agents.status`（目录对象状态，与部署期望态是两台状态机，C-05）。 */
-  readonly status: string;
-}
-
 /**
- * 路由候选集。
+ * 调用目标的形状**住在 `@agentvisor/agent-runtime`**——
+ * "平台 → 智能体"这条缝上有两个消费者（api 直调 + 编排 agent 节点），
+ * ES-04 禁止 `apps/` 互相 import，所以形状与 Manifest → 路由的映射都必须下沉。
  *
- * 三个计数的作用是**把三种"打不出去"的原因分开**：
- *
- * | 现象                                | 错误码                     |
- * | ----------------------------------- | -------------------------- |
- * | `enabled_count = 0`，有 disabled 部署 | `20014 AGENT_DISABLED`（403）|
- * | `enabled_count = 0`，无 disabled 部署 | `30001 AGENT_OFFLINE`（503）|
- * | `enabled_count > 0`，`capable` 为空  | `30014 CAPABILITY_NOT_FOUND`（404）|
- *
- * 没有这三个计数就只能报一个笼统的"调用失败"，调用方无法区分
- * "稍后重试有意义"（离线）与"重试也没用"（能力不存在）。
+ * 本文件继续**转出**这些类型，调用方（`agent-invocation.service.ts` 等）
+ * 的 import 路径不必改——但**定义处只有一处**。
  */
-export interface InvocationCandidates {
-  /** 声明了该能力且 `status='enabled'` 的部署（路由候选集，C-107）。 */
-  readonly capable: readonly InvocationRoute[];
-  /** `status='enabled'` 的部署总数（不分能力）。 */
-  readonly enabled_count: number;
-  /** `status='disabled'` 的部署总数。 */
-  readonly disabled_count: number;
-}
+import type {
+  AgentInvocationScope,
+  CapabilityDeclaration,
+  InvocationCandidates,
+  InvocationRoute,
+} from "@agentvisor/agent-runtime";
+
+export type { AgentInvocationScope, CapabilityDeclaration, InvocationCandidates, InvocationRoute };
 
 /** 调用链路的读模型端口。 */
 export interface InvocationTargetRepository {
@@ -164,30 +105,4 @@ export interface InvocationCounter {
 
   /** 水位 -1。 */
   decrementGauge(scope: string): Promise<void>;
-}
-
-/** 解析后的出向凭证（**明文只在内存里**）。 */
-export interface OutboundAuth {
-  readonly type: OutboundAuthType;
-  /** 自定义请求头名（`api_key` 且 Manifest 声明了 `auth.header`）。 */
-  readonly header_name: string | undefined;
-  /** 凭证明文；`none` 类型为 `undefined`。**禁止**进日志 / 审计 / 错误详情。 */
-  readonly secret: string | undefined;
-}
-
-/** 出向凭证解析端口（信封解封 + `secret_ref` 解析，SC-10 / C-15）。 */
-export interface OutboundCredentialResolver {
-  /**
-   * 解析出向凭证。
-   *
-   * @returns `null` = 该智能体没有可用的出向凭证（调用方据此判定 `20003`）。
-   */
-  resolve(
-    ctx: RequestContext,
-    request: {
-      readonly agent_id: string;
-      readonly auth_type: OutboundAuthType;
-      readonly secret_ref: string | undefined;
-    },
-  ): Promise<OutboundAuth | null>;
 }

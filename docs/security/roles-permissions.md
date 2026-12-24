@@ -116,22 +116,22 @@
 
 ### 2.6 告警 / 审计 / 配置 / 事件 / 编排
 
-| 权限点                         | 含义                       | 判定要点                                                |
-| ------------------------------ | -------------------------- | ------------------------------------------------------- |
-| `alert_rule:read`              | 读告警规则列表             | —                                                       |
-| `alert_rule:write`             | 创建 / 更新告警规则        | `expr` 由平台按 `metric` 预置，用户不可自定义（C-29）   |
-| `alert_rule:delete`            | 删除告警规则               | —                                                       |
-| `alert:read`                   | 读告警实例列表             | —                                                       |
-| `alert:ack`                    | 确认告警                   | 写 `alerts.ack_by` / `ack_at`                           |
-| `audit:read`                   | 读审计事件                 | 仅 owner / admin / operator（OpenAPI 描述明确）         |
-| `config:read`                  | 读合并后配置               | 支持 `If-None-Match`，未变更返回 304                    |
-| `config:write`                 | 写配置项                   | `PUT` 写**部署层**配置项                                |
-| `event:stream`                 | 订阅实时事件流（SSE）      | 支持 `Last-Event-ID` 断线续传                           |
-| `orchestration:read`           | 读编排列表 / 详情          | —                                                       |
-| `orchestration:write`          | 创建 / 更新编排            | 名称+版本在 `(tenant, project, env)` 内唯一             |
-| `orchestration:validate`       | 校验编排 DSL               | 纯只读，不写审计（A-13）                                |
-| `orchestration:run`            | 提交编排执行               | 向 Temporal 提交 workflow，返回 `{workflow_id, run_id}` |
-| `orchestration:execution_read` | 读编排执行记录与执行态镜像 | 只读镜像，不是执行本身                                  |
+| 权限点                         | 含义                       | 判定要点                                                              |
+| ------------------------------ | -------------------------- | --------------------------------------------------------------------- |
+| `alert_rule:read`              | 读告警规则列表             | —                                                                     |
+| `alert_rule:write`             | 创建 / 更新告警规则        | `expr` 由平台按 `metric` 预置，用户不可自定义（C-29）                 |
+| `alert_rule:delete`            | 删除告警规则               | —                                                                     |
+| `alert:read`                   | 读告警实例列表             | —                                                                     |
+| `alert:ack`                    | 确认告警                   | 写 `alerts.ack_by` / `ack_at`                                         |
+| `audit:read`                   | 读审计事件                 | 仅 owner / admin / operator（OpenAPI 描述明确）                       |
+| `config:read`                  | 读合并后配置               | 支持 `If-None-Match`，未变更返回 304                                  |
+| `config:write`                 | 写配置项                   | `PUT` 写**部署层**配置项                                              |
+| `event:stream`                 | 订阅实时事件流（SSE）      | 支持 `Last-Event-ID` 断线续传                                         |
+| `orchestration:read`           | 读编排列表 / 详情          | —                                                                     |
+| `orchestration:write`          | 创建 / 更新编排            | 名称+版本在 `(tenant, project, env)` 内唯一                           |
+| `orchestration:validate`       | 校验编排 DSL               | 纯只读，不写审计（A-13）                                              |
+| `orchestration:run`            | 提交编排执行               | 向 Temporal 提交 workflow，返回 `{workflow_id, run_id, execution_id}` |
+| `orchestration:execution_read` | 读编排执行记录与执行态镜像 | 只读镜像，不是执行本身                                                |
 
 > **规则 RP-03**：智能体主体（`agent` / `agent-bootstrap` / `internal` / `platform→agent`）**不参与 RBAC**。它们的授权完全由凭据形态决定（key 绑定哪个智能体、bootstrap 绑定哪个租户），不存在"角色"。见 [auth-security.md §1](./auth-security.md)。
 

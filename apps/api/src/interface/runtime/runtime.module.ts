@@ -34,6 +34,10 @@
  */
 
 import { Module } from "@nestjs/common";
+import {
+  HttpOutboundAgentClient,
+  PostgresOutboundCredentialResolver,
+} from "@agentvisor/agent-runtime";
 import { loadConfig, type BaseEnv } from "@agentvisor/config";
 
 import { AgentInvocationService } from "../../application/runtime/agent-invocation.service";
@@ -54,11 +58,9 @@ import { TaskExecutionService } from "../../application/runtime/task-execution.s
 import { TaskPoller } from "../../application/runtime/task-poller";
 import { PollingTaskDispatcher } from "../../application/runtime/task-dispatcher";
 import { AgentTaskCancellationDispatcher } from "../../application/runtime/task-cancellation.dispatcher";
-import { HttpOutboundAgentClient } from "../../infrastructure/runtime/http-outbound-agent.client";
 import { PlatformTaskSchedulerLogger } from "../../infrastructure/runtime/platform-task-scheduler.logger";
 import { PostgresCallRecordRepository } from "../../infrastructure/runtime/postgres-call-record.repository";
 import { PostgresInvocationTargetRepository } from "../../infrastructure/runtime/postgres-invocation-target.repository";
-import { PostgresOutboundCredentialResolver } from "../../infrastructure/runtime/postgres-outbound-credential.resolver";
 import {
   PostgresTaskRepository,
   PostgresTaskScopeResolver,

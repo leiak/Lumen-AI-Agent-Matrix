@@ -23,6 +23,13 @@ import type { Pool } from "pg";
 import { loadConfig, resolveRedisUrl, resolveS3Config, type BaseEnv } from "@agentvisor/config";
 import { createPoolFromEnv } from "@agentvisor/db";
 import {
+  HttpOutboundAgentClient,
+  LocalEnvelopeCipher,
+  PostgresOutboundCredentialResolver,
+  VaultTransitEnvelopeCipher,
+  type SecretCipher,
+} from "@agentvisor/agent-runtime";
+import {
   HttpHealthProber,
   PostgresAgentInstanceRepository,
   PostgresHealthEvidenceRepository,
@@ -33,14 +40,12 @@ import { PostgresAuthorizationRepository } from "./authorization/postgres-author
 import { PostgresAuditSink } from "./audit/postgres-audit-sink";
 import { Argon2AgentKeyIssuer } from "./credentials/agent-key-issuer";
 import { Argon2BootstrapKeyIssuer } from "./credentials/bootstrap-key-issuer";
-import { LocalEnvelopeCipher } from "./credentials/local-envelope-cipher";
 import { PostgresAgentHeartbeatSource } from "./credentials/postgres-agent-heartbeat-source";
 import { PostgresBootstrapCredentialRepository } from "./credentials/postgres-bootstrap-credential.repository";
 import { PostgresCredentialDirectory } from "./credentials/postgres-credential-directory";
 import { PostgresInboundCredentialRepository } from "./credentials/postgres-inbound-credential.repository";
 import { PostgresOutboundCredentialRepository } from "./credentials/postgres-outbound-credential.repository";
 import { RandomOutboundKeyIssuer } from "./credentials/random-outbound-key-issuer";
-import { VaultTransitEnvelopeCipher } from "./credentials/vault-transit-envelope-cipher";
 import { PostgresInboundCredentialStore } from "./identity/postgres-inbound-credential.store";
 import { PostgresAgentProjectScopeRepository } from "./health/postgres-agent-project-scope.repository";
 import {
@@ -60,7 +65,6 @@ import { PostgresDeploymentRepository } from "./lifecycle/postgres-deployment.re
 import { PostgresVersionLifecycleRepository } from "./lifecycle/postgres-version-lifecycle.repository";
 import { PostgresIdempotencyStore } from "./registration/postgres-idempotency.store";
 import { PostgresRegistrationRepository } from "./registration/postgres-registration.repository";
-import { HttpOutboundAgentClient } from "./runtime/http-outbound-agent.client";
 import { PlatformTaskSchedulerLogger } from "./runtime/platform-task-scheduler.logger";
 import { LazyRedisCounterClient } from "./runtime/node-redis-counter.client";
 import {
@@ -68,7 +72,6 @@ import {
   PostgresCallTraceScopeResolver,
 } from "./runtime/postgres-call-record.repository";
 import { PostgresInvocationTargetRepository } from "./runtime/postgres-invocation-target.repository";
-import { PostgresOutboundCredentialResolver } from "./runtime/postgres-outbound-credential.resolver";
 import {
   PostgresTaskRepository,
   PostgresTaskScopeResolver,
@@ -78,7 +81,6 @@ import {
   type RedisCounterClient,
 } from "./runtime/redis-invocation-counter";
 import { S3TaskResultStore } from "./runtime/s3-task-result.store";
-import type { SecretCipher } from "../application/credentials/secret-cipher";
 
 /** 连接池的注入令牌。 */
 export const DATABASE_POOL = "AGENTVISOR_DATABASE_POOL";

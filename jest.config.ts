@@ -6,6 +6,7 @@ import type { Config } from "jest";
  * 覆盖率门槛在这里**硬编码**，CI 不可绕过（ES-42）：
  *   全局            lines ≥ 80 / branches ≥ 75 / functions ≥ 70 / statements ≥ 80
  *   packages/protocol        ≥ 95 / 90 / 90 / 95
+ *   packages/orchestration   ≥ 90 / 85 / 90 / 90
  *   packages/adapter-sdk     ≥ 90 / 85 / 85 / 90
  *   packages/db              ≥ 85 / 80 / 80 / 85
  *   packages/tenancy         ≥ 85 / 80 / 80 / 85
@@ -22,6 +23,8 @@ const config: Config = {
   moduleFileExtensions: ["ts", "js", "json"],
   moduleNameMapper: {
     "^@agentvisor/protocol$": "<rootDir>/packages/protocol/src/index.ts",
+    "^@agentvisor/orchestration$": "<rootDir>/packages/orchestration/src/index.ts",
+    "^@agentvisor/agent-runtime$": "<rootDir>/packages/agent-runtime/src/index.ts",
     "^@agentvisor/config$": "<rootDir>/packages/config/src/index.ts",
     "^@agentvisor/logger$": "<rootDir>/packages/logger/src/index.ts",
     "^@agentvisor/telemetry$": "<rootDir>/packages/telemetry/src/index.ts",
@@ -54,6 +57,7 @@ const config: Config = {
   coverageThreshold: {
     global: { lines: 80, branches: 75, functions: 70, statements: 80 },
     "./packages/protocol/": { lines: 95, branches: 90, functions: 90, statements: 95 },
+    "./packages/orchestration/": { lines: 90, branches: 85, functions: 90, statements: 90 },
     "./packages/adapter-sdk/": { lines: 90, branches: 85, functions: 85, statements: 90 },
     "./packages/sdk-typescript/": { lines: 70, branches: 60, functions: 60, statements: 70 },
     "./packages/db/": { lines: 85, branches: 80, functions: 80, statements: 85 },

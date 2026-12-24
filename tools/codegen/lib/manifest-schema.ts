@@ -13,6 +13,8 @@ interface Ctx {
   readonly blocks: string[];
   /** 名字 → 是否已生成，避免重复定义与无限递归。 */
   readonly emitted: Set<string>;
+  /** 真源路径（写进每个 interface 的注释里）。 */
+  readonly sourcePath: string;
 }
 
 // ------------------------------------------------------------------ 工具
@@ -157,7 +159,7 @@ function objectType(schema: JsonSchema, name: string, ctx: Ctx, root: JsonSchema
 
   ctx.blocks.push(
     [
-      `/** 由 JSON Schema 机械转换而来 —— 约束真源仍是 \`docs/contracts/agent-manifest.schema.json\`。 */`,
+      `/** 由 JSON Schema 机械转换而来 —— 约束真源仍是 \`${ctx.sourcePath}\`。 */`,
       `export interface ${interfaceName} {`,
       ...(lines.length > 0 ? lines : ["  [key: string]: unknown;"]),
       "}",
@@ -188,37 +190,73 @@ export function extractSchemaVersion(schema: JsonSchema): string {
   return "";
 }
 
-export function renderManifestSchema(schema: JsonSchema): string {
-  const ctx: Ctx = { blocks: [], emitted: new Set() };
-  const rootType = schemaType(schema, "AgentManifest", ctx, schema);
+/**
+ * 渲染一个「JSON Schema → TypeScript 模块」的参数集合。
+ *
+ * 为什么做成参数化而不是复制一份渲染逻辑：契约真源不止一份
+ * （`agent-manifest.schema.json` 与 `orchestration.schema.json`），
+ * 而**转换规则必须只有一份**——两处各写一套投影器，迟早漂移，
+ * 而漂移的表现是"类型说合法、运行时校验拒绝"（或反过来）。
+ */
+export interface SchemaRenderOptions {
+  /** 根类型名（如 `AgentManifest` / `OrchestrationDsl`）。 */
+  readonly rootTypeName: string;
+  /** Schema 原件常量名（如 `AGENT_MANIFEST_SCHEMA`）。 */
+  readonly schemaConstName: string;
+  /** `$id` 常量名。 */
+  readonly schemaIdConstName: string;
+  /** `schema_version` 常量名。 */
+  readonly schemaVersionConstName: string;
+  /** `JsonSchemaObject` 这类结构标注接口的名字（避免两个产物导出同名符号）。 */
+  readonly jsonSchemaObjectName: string;
+  /** 生成器路径（写进文件抬头）。 */
+  readonly generatorPath: string;
+  /** 真源路径（写进文件抬头）。 */
+  readonly sourcePath: string;
+  /** Schema 原件上方的说明文字。 */
+  readonly schemaDoc: string;
+}
+
+/**
+ * 渲染「JSON Schema 原件 + 类型投影」模块。
+ *
+ * 这是 Manifest 与编排 DSL 两份生成物的**唯一**渲染实现。
+ */
+export function renderSchemaModule(schema: JsonSchema, options: SchemaRenderOptions): string {
+  const ctx: Ctx = { blocks: [], emitted: new Set(), sourcePath: options.sourcePath };
+  const rootType = schemaType(schema, options.rootTypeName, ctx, schema);
 
   const schemaVersion = extractSchemaVersion(schema);
 
   const lines: string[] = [];
   lines.push("// " + "-".repeat(74));
   lines.push("// 本文件由代码生成器自动生成 —— **禁止手工编辑**（ES-03）。");
-  lines.push("// 生成器：tools/codegen/manifest-schema.ts");
-  lines.push("// 真源：  docs/contracts/agent-manifest.schema.json");
+  lines.push(`// 生成器：${options.generatorPath}`);
+  lines.push(`// 真源：  ${options.sourcePath}`);
   lines.push("// " + "-".repeat(74));
   lines.push("");
   lines.push("/* eslint-disable */");
   lines.push("");
   lines.push("/** 运行时校验用的最小 JSON Schema 描述（结构由真源保证，这里只做类型标注）。 */");
-  lines.push("export interface JsonSchemaObject {");
+  lines.push(`export interface ${options.jsonSchemaObjectName} {`);
   lines.push("  readonly [key: string]: unknown;");
   lines.push("}");
   lines.push("");
   const rawId: unknown = schema["$id"];
   const schemaId = typeof rawId === "string" ? rawId : "";
-  lines.push(`export const AGENT_MANIFEST_SCHEMA_ID = ${JSON.stringify(schemaId)};`);
-  lines.push(`export const AGENT_MANIFEST_SCHEMA_VERSION = ${JSON.stringify(schemaVersion)};`);
+  lines.push(`export const ${options.schemaIdConstName} = ${JSON.stringify(schemaId)};`);
+  lines.push(`export const ${options.schemaVersionConstName} = ${JSON.stringify(schemaVersion)};`);
   lines.push("");
   lines.push("/**");
-  lines.push(" * 智能体 Manifest 的 JSON Schema 原件（draft 2020-12）。");
+  lines.push(` * ${options.schemaDoc}`);
   lines.push(" * 运行时校验（Ajv）必须使用**这份**原件，不要另写一份副本（ES-05）。");
   lines.push(" */");
   lines.push(
-    `export const AGENT_MANIFEST_SCHEMA: JsonSchemaObject = ${JSON.stringify(schema, null, 2)};`,
+    `export const ${options.schemaConstName}: ${options.jsonSchemaObjectName} = ${JSON.stringify(
+      schema,
+      null,
+      2,
+    )};`,
   );
   lines.push("");
   lines.push("// ---------------------------------------------------------------- 类型投影");
@@ -230,9 +268,41 @@ export function renderManifestSchema(schema: JsonSchema): string {
     lines.push(block);
     lines.push("");
   }
-  if (rootType !== "AgentManifest") {
-    lines.push(`export type AgentManifest = ${rootType};`);
+  if (rootType !== options.rootTypeName) {
+    lines.push(`export type ${options.rootTypeName} = ${rootType};`);
   }
   lines.push("");
   return lines.join("\n");
+}
+
+/** Manifest Schema 的渲染参数。 */
+export const MANIFEST_SCHEMA_RENDER_OPTIONS: SchemaRenderOptions = {
+  rootTypeName: "AgentManifest",
+  schemaConstName: "AGENT_MANIFEST_SCHEMA",
+  schemaIdConstName: "AGENT_MANIFEST_SCHEMA_ID",
+  schemaVersionConstName: "AGENT_MANIFEST_SCHEMA_VERSION",
+  jsonSchemaObjectName: "JsonSchemaObject",
+  generatorPath: "tools/codegen/manifest-schema.ts",
+  sourcePath: "docs/contracts/agent-manifest.schema.json",
+  schemaDoc: "智能体 Manifest 的 JSON Schema 原件（draft 2020-12）。",
+};
+
+/** 编排 DSL Schema 的渲染参数。 */
+export const ORCHESTRATION_SCHEMA_RENDER_OPTIONS: SchemaRenderOptions = {
+  rootTypeName: "OrchestrationDsl",
+  schemaConstName: "ORCHESTRATION_DSL_SCHEMA",
+  schemaIdConstName: "ORCHESTRATION_DSL_SCHEMA_ID",
+  schemaVersionConstName: "ORCHESTRATION_DSL_SCHEMA_VERSION",
+  jsonSchemaObjectName: "OrchestrationJsonSchemaObject",
+  generatorPath: "tools/codegen/orchestration-schema.ts",
+  sourcePath: "docs/contracts/orchestration.schema.json",
+  schemaDoc: "编排 DSL 的 JSON Schema 原件（draft 2020-12）。",
+};
+
+export function renderManifestSchema(schema: JsonSchema): string {
+  return renderSchemaModule(schema, MANIFEST_SCHEMA_RENDER_OPTIONS);
+}
+
+export function renderOrchestrationSchema(schema: JsonSchema): string {
+  return renderSchemaModule(schema, ORCHESTRATION_SCHEMA_RENDER_OPTIONS);
 }

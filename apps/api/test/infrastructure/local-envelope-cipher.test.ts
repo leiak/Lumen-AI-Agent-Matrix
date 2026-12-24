@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ERROR_CODES } from "@agentvisor/protocol";
 
-import { LocalEnvelopeCipher } from "../../src/infrastructure/credentials/local-envelope-cipher";
+import { LocalEnvelopeCipher } from "@agentvisor/agent-runtime";
 
 const KEK_MATERIAL = randomBytes(32).toString("hex");
 const AAD = "tn_01HZY7K9Q2M4N6P8R0T2V4X6Y8:cred_01HZY7K9Q2M4N6P8R0T2V4X6Y8";

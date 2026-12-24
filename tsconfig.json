@@ -5,6 +5,8 @@
     "baseUrl": ".",
     "paths": {
       "@agentvisor/protocol": ["packages/protocol/src/index.ts"],
+      "@agentvisor/orchestration": ["packages/orchestration/src/index.ts"],
+      "@agentvisor/agent-runtime": ["packages/agent-runtime/src/index.ts"],
       "@agentvisor/config": ["packages/config/src/index.ts"],
       "@agentvisor/logger": ["packages/logger/src/index.ts"],
       "@agentvisor/telemetry": ["packages/telemetry/src/index.ts"],
@@ -23,6 +25,7 @@
   "include": [
     "apps/*/src/**/*.ts",
     "apps/*/test/**/*.ts",
+    "apps/*/scripts/**/*.ts",
     "packages/*/src/**/*.ts",
     "packages/*/test/**/*.ts",
     "jest.config.ts"

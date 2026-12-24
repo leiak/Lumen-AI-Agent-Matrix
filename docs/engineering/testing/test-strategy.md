@@ -199,9 +199,11 @@ flowchart LR
 | Adapter 双模式 | `TC-ADAPT-*`  | 契约          | **12**     | `native` 与 `adapted` 各一套；智能体侧 `HTTP 200 + 非 0 code` 在 `adapted` 下被归一化为平台侧**非 2xx**；`data` 不符 `output_schema` → `30013`；`adapted` 缺适配器配置 → `20015`；`contract_mode` 取值非法 → `20015`                                                                                                 |
 | 多租户越权     | `TC-TEN-*`    | 集成 + 端到端 | **20**     | 跨租户数据可见数 = **0**；跨租户尝试写审计 `tenant.violation.detected` / `tenant.violation.project_access` / `tenant.violation.agent_key_scope`；未设置 `app.tenant_id` 时 RLS **fail-closed**（返回空集而非全部）；`invoker` 强制 `caller_id = ctx.subject` 过滤；归属校验在**查询前**完成，不以"影响 0 行"推断越权 |
 | 限流与配额     | `TC-RL-*`     | 集成          | **10**     | 短窗口超限 → `10006`（HTTP 429）且响应带 `X-RateLimit-Limit` / `X-RateLimit-Remaining` / `X-RateLimit-Reset` / `Retry-After` **四个头**；长窗口配额耗尽 → `40007`（HTTP 429）；项目 `settings.rate_limits` **优先于**平台默认值；生效的智能体级 QPS = `min(平台/项目配置, resources.rate_limit_qps)`                 |
-| 编排           | `TC-ORC-*`    | 契约 + 集成   | **12**     | 平台规则 `O-01` ~ `O-06` **漏检率 0**；`run` 只返回 `{workflow_id, run_id}`，平台**不执行**编排；Temporal 不可用 → `50008`，且**只读**编排定义接口仍可用；危险能力（`capabilities[].dangerous=true`）未显式 `allow_dangerous` → 节点失败并给出明确错误                                                               |
+| 编排           | `TC-ORC-*`    | 契约 + 集成   | **460**    | 平台规则 `O-01` ~ `O-06` **漏检率 0**；`run` 只返回 `{workflow_id, run_id, execution_id}`（恰好三项，C-129），平台**不执行**编排；Temporal 不可用 → `50008`，且**只读**编排定义接口仍可用；危险能力（`capabilities[].dangerous=true`）未显式 `allow_dangerous` → 节点失败并给出明确错误                              |
 | 拓扑依赖       | `TC-TOPO-*`   | 集成          | **8**      | `business_dep` 来自 Manifest `dependencies[]`（`source = 'manifest'`）；`runtime_dep` 由调用链自动反填（`source = 'observed'`）；二者**不混淆**；自依赖 / 缺 capability → `20017`；拓扑查询过滤 `status <> 'deleted'`                                                                                                |
 
+> **编排族下限的口径**：`460` 是**用例条数**——编排切片的 `it()` 总数（`apps/api/test/orchestration/` + `apps/orchestrator-service/test/` + `packages/orchestration/test/` 三处）。其中**带编号**的是 415 条，编号清单见 [契约测试 §13.2](./contract-testing.md)；其余是无编号的补充断言。编号与用例**一对一**：一个编号只对应一条用例（规则 CT-18），既有编号不得改名、不得改号。
+>
 > **规则 TS-20**：**场景族与编号前缀一一绑定**，新增场景必须归入既有族或新增族并同步本表；用例文件名与 `it()` 标题必须包含完整编号（如 `TC-REG-IDEM-1`），否则 CI 的编号追溯脚本无法建立"编号 → 里程碑指标"的映射。
 >
 > **规则 TS-21**：**每个场景族的用例数下限是硬门禁**。低于下限即视为该场景族"覆盖不足"，CI 失败，不接受"暂时补不上"的豁免（下调下限必须先改 [里程碑](../../roadmap/milestones.md)）。
@@ -234,17 +236,17 @@ flowchart LR
 
 ### 7.1 端到端场景清单
 
-| #     | 场景                                                                                                  | 覆盖的关键判定                                                         |
-| ----- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| E2E-1 | 租户 A 注册智能体 → 部署到 `dev` → 平台生成出向凭证 → 启用部署                                        | 期望态 `draft → registering → enabled`；出向凭证明文仅此一次返回       |
-| E2E-2 | 智能体用 `X-Agent-Key` 上报心跳 → 观测态从 `unknown` 转 `healthy` → 派生 `runtime_status` 转 `online` | 期望态不被系统改写；观测态只由证据裁决                                 |
-| E2E-3 | 灰度发布：老版本权重 90 / 新版本 10 → 连续调用 → 权重调整 → 回滚                                      | 命中分布偏差 ≤ ±2%；回滚 **≤ 5 分钟**（M5-6）                          |
-| E2E-4 | 流式调用完整旅程（`start → delta → ping → end`）                                                      | 事件序列合法；每个事件带 `trace_id` + `span_id`                        |
-| E2E-5 | 异步任务旅程（受理 → 轮询 → 取消 / 超时）                                                             | `poll_url` 可用；取消幂等；24h 超时记 `30009`                          |
-| E2E-6 | 凭证轮换 → 双活窗口内新旧凭证均可调用 → 吊销 → 旧密钥失效                                             | 轮换零中断（M5-8）；吊销 ≤ 5 分钟（M5-9）                              |
-| E2E-7 | 跨租户越权旅程（用 A 租户凭据访问 B 租户资源）                                                        | 返回 `40001` / `40003`；写审计 `tenant.violation.*`                    |
-| E2E-8 | 编排旅程（创建 → 校验 → 提交 → 读执行态镜像）                                                         | `run` 返回 `{workflow_id, run_id}`；只读定义在 Temporal 不可用时仍可用 |
-| E2E-9 | 观测旅程（调用 → 指标 / 日志 / 审计可查）                                                             | `debug` 调用不污染 SLA；日志已脱敏；指标查询强制注入租户过滤           |
+| #     | 场景                                                                                                  | 覆盖的关键判定                                                                                          |
+| ----- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| E2E-1 | 租户 A 注册智能体 → 部署到 `dev` → 平台生成出向凭证 → 启用部署                                        | 期望态 `draft → registering → enabled`；出向凭证明文仅此一次返回                                        |
+| E2E-2 | 智能体用 `X-Agent-Key` 上报心跳 → 观测态从 `unknown` 转 `healthy` → 派生 `runtime_status` 转 `online` | 期望态不被系统改写；观测态只由证据裁决                                                                  |
+| E2E-3 | 灰度发布：老版本权重 90 / 新版本 10 → 连续调用 → 权重调整 → 回滚                                      | 命中分布偏差 ≤ ±2%；回滚 **≤ 5 分钟**（M5-6）                                                           |
+| E2E-4 | 流式调用完整旅程（`start → delta → ping → end`）                                                      | 事件序列合法；每个事件带 `trace_id` + `span_id`                                                         |
+| E2E-5 | 异步任务旅程（受理 → 轮询 → 取消 / 超时）                                                             | `poll_url` 可用；取消幂等；24h 超时记 `30009`                                                           |
+| E2E-6 | 凭证轮换 → 双活窗口内新旧凭证均可调用 → 吊销 → 旧密钥失效                                             | 轮换零中断（M5-8）；吊销 ≤ 5 分钟（M5-9）                                                               |
+| E2E-7 | 跨租户越权旅程（用 A 租户凭据访问 B 租户资源）                                                        | 返回 `40001` / `40003`；写审计 `tenant.violation.*`                                                     |
+| E2E-8 | 编排旅程（创建 → 校验 → 提交 → 读执行态镜像）                                                         | `run` 返回 `{workflow_id, run_id, execution_id}`（恰好三项，C-129）；只读定义在 Temporal 不可用时仍可用 |
+| E2E-9 | 观测旅程（调用 → 指标 / 日志 / 审计可查）                                                             | `debug` 调用不污染 SLA；日志已脱敏；指标查询强制注入租户过滤                                            |
 
 ### 7.2 稳定化策略
 

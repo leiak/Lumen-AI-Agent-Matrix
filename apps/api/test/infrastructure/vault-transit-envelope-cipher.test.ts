@@ -17,7 +17,7 @@
 
 import { ERROR_CODES } from "@agentvisor/protocol";
 
-import { VaultTransitEnvelopeCipher } from "../../src/infrastructure/credentials/vault-transit-envelope-cipher";
+import { VaultTransitEnvelopeCipher } from "@agentvisor/agent-runtime";
 
 const AAD = "tn_01HZY7K9Q2M4N6P8R0T2V4X6Y8:cred_01HZY7K9Q2M4N6P8R0T2V4X6Y8";
 const PLAINTEXT = "sk_live_ab12_00112233445566778899aabbccddeeff";

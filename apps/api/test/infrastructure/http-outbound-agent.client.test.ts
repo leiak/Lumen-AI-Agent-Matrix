@@ -24,8 +24,8 @@ import {
   HttpOutboundAgentClient,
   type FetchLike,
   type FetchResponseLike,
-} from "../../src/infrastructure/runtime/http-outbound-agent.client";
-import type { OutboundInvokeRequest } from "../../src/application/runtime/outbound-agent.client";
+  type OutboundInvokeRequest,
+} from "@agentvisor/agent-runtime";
 
 const SECRET = "sk_live_ab12_00112233445566778899aabbccddeeff";
 

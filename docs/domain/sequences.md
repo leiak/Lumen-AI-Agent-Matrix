@@ -601,11 +601,11 @@ sequenceDiagram
         SVC-->>GW: 50008 TEMPORAL_UNAVAILABLE (503)
         GW-->>CL: 503
     else 提交成功
-        TPL-->>SVC: {workflow_id, run_id}
+        TPL-->>SVC: {workflow_id, run_id, execution_id}
         SVC->>RLS: INSERT orchestration_executions (temporal_workflow_id, temporal_run_id, status=running)
         SVC->>RLS: UPDATE orchestrations SET last_execution_id / last_execution_status
         SVC->>OBS: span「orchestration.run」+ traceparent 续接
-        SVC-->>GW: 202 + {workflow_id, run_id}
+        SVC-->>GW: 202 + {workflow_id, run_id, execution_id}
         GW-->>CL: 202
     end
 
@@ -629,7 +629,7 @@ sequenceDiagram
 | #   | 要点                                                                                                                                         |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | 平台**不解释业务逻辑**。DSL 只描述意图，映射成 workflow 的细节属于 Temporal（ADR-0004）                                                      |
-| 2   | `run` 的语义被收窄为**提交 workflow**，返回 `{workflow_id, run_id}`，HTTP **202**（C-41）                                                    |
+| 2   | `run` 的语义被收窄为**提交 workflow**，返回 `{workflow_id, run_id, execution_id}`，HTTP **202**（C-41 / C-129）                              |
 | 3   | 执行态是**镜像**，真源在 Temporal。平台存 `temporal_workflow_id` / `temporal_run_id` / `last_execution_id` / `last_execution_status`（C-23） |
 | 4   | 事件消费是 **at-least-once**，消费端按 `dedupe_key` 幂等（ADR-0010 / C-58）                                                                  |
 | 5   | `traceparent` 在提交 workflow 时**续接**为 workflow span，从而把编排内的每个 Activity 串进同一条链路（C-19）                                 |

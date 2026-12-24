@@ -51,7 +51,7 @@ import {
 import type { AgentInvocationService, ResolvedInvocation } from "./agent-invocation.service";
 import type { CallOutcome, CallRecordRepository } from "./call-record.repository";
 import type { InvocationCounter } from "./invocation.repository";
-import type { OutboundStreamEvent } from "./outbound-agent.client";
+import type { OutboundStreamEvent } from "@agentvisor/agent-runtime";
 
 /** 能力名格式（OpenAPI `InvokeRequest.capability.pattern`）。 */
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;

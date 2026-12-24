@@ -1941,6 +1941,9 @@ components:
         updated_at: { type: string, format: date-time }
     OrchestrationUpsert:
       type: object
+      # 编排的说明文字写在 **DSL 自身的 `description`** 里（随 `dsl` 落库）；
+      # 顶层没有 `description` 落点，接口层也拒收未知键（C-123）。
+      additionalProperties: false
       required: [name, environment_id, version, dsl]
       properties:
         name: { type: string, pattern: '^[a-z][a-z0-9_-]{1,63}$' }
@@ -1948,10 +1951,12 @@ components:
         version: { type: string }
         dsl:
           $ref: '#/components/schemas/OrchestrationDsl'
-        description: { type: string, maxLength: 1024 }
     OrchestrationRun:
       type: object
-      required: [workflow_id, run_id]
+      # `execution_id` 是**执行态镜像记录的标识**——客户端靠它去
+      # `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`
+      # 查本次执行；少了它客户端只能靠“最近一次”去猜，并发提交时必然对错（C-129）。
+      required: [workflow_id, run_id, execution_id]
       properties:
         workflow_id: { type: string }
         run_id: { type: string }
@@ -4263,11 +4268,10 @@ paths:
                       data: { $ref: '#/components/schemas/Orchestration' }
         "400": { $ref: '#/components/responses/BadRequest' }
         "403": { $ref: '#/components/responses/Forbidden' }
-
+        "409": { $ref: '#/components/responses/Conflict' }
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
         "415": { $ref: '#/components/responses/UnsupportedMediaType' }
         "500": { $ref: '#/components/responses/InternalError' }
-        "410": { $ref: '#/components/responses/Gone' }
   /v1/projects/{project_id}/orchestrations/{orc_id}:
     parameters:
       - $ref: '#/components/parameters/projectId'
@@ -4311,11 +4315,10 @@ paths:
         "400": { $ref: '#/components/responses/BadRequest' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
-
+        "409": { $ref: '#/components/responses/Conflict' }
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
         "415": { $ref: '#/components/responses/UnsupportedMediaType' }
         "500": { $ref: '#/components/responses/InternalError' }
-        "410": { $ref: '#/components/responses/Gone' }
   /v1/projects/{project_id}/orchestrations/{orc_id}/validate:
     parameters:
       - $ref: '#/components/parameters/projectId'
@@ -4368,9 +4371,7 @@ paths:
                                 message: { type: string }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
-
         "500": { $ref: '#/components/responses/InternalError' }
-        "410": { $ref: '#/components/responses/Gone' }
   /v1/projects/{project_id}/orchestrations/{orc_id}/run:
     parameters:
       - $ref: '#/components/parameters/projectId'
@@ -4408,6 +4409,7 @@ paths:
         "400": { $ref: '#/components/responses/BadRequest' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
         "503":
           description: 编排引擎不可用（`50008 TEMPORAL_UNAVAILABLE`）
           content:
@@ -4417,7 +4419,6 @@ paths:
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
         "415": { $ref: '#/components/responses/UnsupportedMediaType' }
         "500": { $ref: '#/components/responses/InternalError' }
-        "410": { $ref: '#/components/responses/Gone' }
   /v1/projects/{project_id}/orchestrations/{orc_id}/executions:
     parameters:
       - $ref: '#/components/parameters/projectId'

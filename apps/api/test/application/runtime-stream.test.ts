@@ -78,6 +78,7 @@ function declareCapability(
     output_schema: { type: "object" },
     supports_stream: true,
     supports_async: false,
+    dangerous: false,
     ...overrides,
   };
   targets.capabilities.set(ROUTE.version_id, new Map([[CAPABILITY, declaration]]));

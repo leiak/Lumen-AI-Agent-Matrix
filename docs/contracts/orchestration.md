@@ -10,7 +10,7 @@ DSL 的**结构**以该 schema 为准，DSL 的**语义与校验规则**以本�
 - [错误码](./error-codes.md) —— 编排相关错误码
 - [Manifest 契约](./agent-manifest.md) —— 被编排调用的智能体契约
 - [状态机](../domain/state-machines.md) —— 编排执行状态机
-- [冲突台账](../conflict-ledger.md) —— C-23 / C-41 / C-116 / C-119 / C-120 裁决
+- [冲突台账](../conflict-ledger.md) —— C-23 / C-41 / C-116 / C-119 / C-120 / C-121 ~ C-128 裁决
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](../adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— DSL 版本固定规则与 `patched()` 收敛口
 
 ---
@@ -55,10 +55,11 @@ workflow type `agentvisor_orchestration__v<major>_<minor>`——该命名是**�
 
 ### 2.1 `agent` —— 调用智能体能力：调用已部署智能体的某个能力
 
-- **必填**：`agent.agent_name`、`agent.capability`（schema `required`）；目标能力标记 `dangerous` 时须显式 `allow_dangerous: true`（默认 `false`）。
-- **可选**：`agent.agent_id`、`agent.version`、`input_map`、`output_map`、`retry`、`timeout_ms`、`compensate_with`。
+- **必填**：`agent.agent_name`、`agent.capability`（schema `required`）。
+- **可选**：`agent.agent_id`、`agent.version`、`input_map`、`output_map`、`retry`、`timeout_ms`、`compensate_with`、`allow_dangerous`（默认 `false`）。
 - **执行语义**：平台先按 O-05 确认引用存在，再按**灰度权重**路由到当前环境的 `enabled` 部署（`weight` 归一化加权随机，C-21），命中结果写入 `call_records`（`call_kind='orchestration'`），随后发起能力调用。`agent_id`/`version` **留空即走灰度路由**；路由决策留在平台侧，引擎只按平台给出的目标调用。
-- **常见误用**：① 缺 `capability` → O-04；② `agent_id` 与 `capability` 属不同智能体 → O-05；③ 危险能力未置 `allow_dangerous` → 被治理拦截；④ 用 `agent_name` 指代某个**版本** → 版本必须用 `agent_id`/`version` 指定。
+- **危险能力闸门是运行期语义**：`allow_dangerous` 是**治理语义**，不是引擎概念（ADR-0004）——它**不参与保存期校验**，只在**运行期**由平台的节点执行器判定：目标能力被标记为 `dangerous` 而节点未显式置 `allow_dangerous: true` 时，平台在**发起调用之前**拦下该节点，返回 `30016 DANGEROUS_CAPABILITY_FORBIDDEN`（HTTP 403），**一次 HTTP 都不发**。完整执行链路见 [§9.4](#94-agent-节点的执行链路)。
+- **常见误用**：① 缺 `capability` → O-04；② `agent_id` 与 `capability` 属不同智能体 → O-05；③ 危险能力未置 `allow_dangerous` → **运行期**被治理拦截（`30016`），**保存期不报错**；④ 用 `agent_name` 指代某个**版本** → 版本必须用 `agent_id`/`version` 指定；⑤ 以为"保存通过 = 治理已放行" → 不是（闸门在运行期，见 §8.1 的说明框）。
 
 ### 2.2 `condition` —— 条件分支：按表达式结果选择流转路径
 
@@ -78,8 +79,19 @@ workflow type `agentvisor_orchestration__v<major>_<minor>`——该命名是**�
 
 - **必填**：`assignee`（审批人 OIDC `sub`）。
 - **可选**：`approval_timeout_ms`（1000 ~ 604800000，即 1s ~ 7d）。
-- **执行语义**：节点进入等待态并**持久化等待**（对应引擎的 Signal + 持久化等待，§6）；等待超时按超时失败处理。
-- **常见误用**：① 写邮箱/工号而非 OIDC `sub` → 审批人无法解析；② 期望平台代为通知 → 通知不在 DSL 语义内；③ 用审批节点做机器判断 → 应使用 `condition`。
+- **执行语义**：节点进入等待态并**持久化等待**（对应引擎的 Signal + 持久化等待，§6）。等待有三种结局：
+
+  | 结局                               | 节点状态    | 说明                                                                                     |
+  | ---------------------------------- | ----------- | ---------------------------------------------------------------------------------------- |
+  | 批准                               | `succeeded` | 输出 `{approved: true}`                                                                  |
+  | 拒绝                               | `succeeded` | 输出 `{approved: false}`——**拒绝不是失败**                                               |
+  | 超时（`approval_timeout_ms` 到期） | `failed`    | `30017 ORCHESTRATION_NODE_TIMEOUT`（HTTP 504，`details.node_id` / `details.timeout_ms`） |
+
+  **拒绝是一条业务路径**，不是"系统出错"——它由下游的 `condition` 节点分流（§2.2）；
+  **超时是失败**，因为平台不能替人默认批准，也不能无限期挂着。信号名、载荷形状与
+  "先到先存"的竞态处理见 [§9.5](#95-human_approval-的信号契约)。
+
+- **常见误用**：① 写邮箱/工号而非 OIDC `sub` → 审批人无法解析；② 期望平台代为通知 → 通知不在 DSL 语义内；③ 用审批节点做机器判断 → 应使用 `condition`；④ 指望"拒绝"让编排直接失败 → 拒绝是**成功**，节点输出 `{approved: false}`，要中止流程请显式用 `condition` 分流到 `end`；⑤ 指望"没人批"等于"默认批准" → 超时是**失败**（`30017`），不会自动放行。
 
 ### 2.5 `delay` —— 延时等待：挂起指定时长后自动继续
 
@@ -156,9 +168,15 @@ workflow type `agentvisor_orchestration__v<major>_<minor>`——该命名是**�
 
 平台只做**静态可解析性检查**：① `{{ }}` 插值是否配对、是否为空；② `inputs.x` / `variables.x` /
 `nodes.<id>.output.<key>` 引用的名字是否存在（`nodes.<id>` 必须在 `nodes` 中，`inputs.x` 必须在
-`inputs` 中声明）；③ `jq` / `jsonpath` 表达式能否被解析器解析。
+`inputs` 中声明）；③ `jq` / `jsonpath` 表达式的**结构级**可解析性——定界符与引号是否配平、
+`jsonpath` 的根是否为 `$`。
+
+> **③ 的边界**：平台**不引入** jq / jsonpath 的解析器依赖（C-121）——那会在契约真源之外
+> **另立一套语法**，并把两门与平台无关的第三方语法带进依赖审计范围。平台做的是**结构级**
+> 检查，完整语法由**执行引擎**在运行期解析；确切子集见 [§9.3](#93-表达式方言的运行时子集)（C-128）。
 
 **语义**正确性（类型是否匹配、路径是否有数据、jq 过滤结果是否为空）**不在静态检查范围**，只在运行期暴露。
+`jq` / `jsonpath` 的**完整语法**同样不在静态检查范围。
 静态检查失败返回 `10001 INVALID_PARAM`（字段级）或 `20001 MANIFEST_INVALID`（平台规则语义）。
 
 ## 4. 并行与聚合
@@ -326,7 +344,7 @@ O-07 与 O-01 ~ O-06 的 `20001 MANIFEST_INVALID` **不同**：后者是"这份 
 | `timeout_ms`      | Workflow / Activity 超时                                   | 与 Manifest `runtime.timeout_ms` 取更严格者。                                                                                                                                            |
 
 **平台不暴露的能力**：不提供 signal / query / terminate / 重放等 Temporal 内部操作 API；
-`run` 语义收窄为**向 Temporal 提交 workflow**，返回 `{workflow_id, run_id}`（C-41），不等待执行完成，
+`run` 语义收窄为**向 Temporal 提交 workflow**，返回 `{workflow_id, run_id, execution_id}`（C-41 / C-129），不等待执行完成，
 也不在请求内执行任何节点；对外只暴露只读 `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`，
 返回从 Temporal 读回的执行态镜像；DSL 中**不出现任何 Temporal 概念**（schema `description` 明文约束），
 翻译规则不写进 DSL；灰度路由决策留在平台侧（§2.1）；编排内链路以 W3C `traceparent` 续接 workflow span（C-09）。
@@ -454,8 +472,14 @@ GET /v1/projects/proj_x/orchestrations/orc_01HZY8QK5M3N7P2R4T6V8X0B2D/executions
 
 **保存前必须满足的约束**：① JSON Schema 全部通过（结构、类型、`required`、取值域、封闭模型）；
 ② O-01 ~ O-07 全部通过；③ 表达式静态可解析性检查通过（§3.3）；④ `agent` 节点引用的能力存在
-（O-05），且危险能力已显式 `allow_dangerous: true`。校验接口**不落库**，只有
-`createOrchestration` / `updateOrchestration` 才会写入 DSL。
+（O-05）。
+
+> **危险能力不在保存期的检查项里**：`allow_dangerous` 是**运行期**治理语义（ADR-0004、§2.1）。
+> 一份 DSL 引用了 `dangerous` 能力而节点未置 `allow_dangerous: true`，**保存与校验都会通过**——
+> 它在**执行时**才被拦下（`30016`）。把它写成保存期约束，会让调用方以为"保存成功 = 治理已放行"，
+> 而真正的闸门在别处。
+
+校验接口**不落库**，只有 `createOrchestration` / `updateOrchestration` 才会写入 DSL。
 
 ### 8.2 `POST /v1/projects/{project_id}/orchestrations/{orc_id}/run`
 
@@ -515,17 +539,329 @@ Temporal 服务不可用或提交 workflow 失败时，`run` 返回 HTTP `503`�
 
 ### 8.4 相关错误码速查
 
-| 码      | 常量                     | 场景                                                                         |
-| ------- | ------------------------ | ---------------------------------------------------------------------------- |
-| `20001` | `MANIFEST_INVALID`       | DSL 校验失败（JSON Schema 或 O-01 ~ O-06）；编排语境下含义为"DSL 校验失败"。 |
-| `10001` | `INVALID_PARAM`          | 请求参数不合法（如 `inputs` 不符合 `inputs` 声明）。                         |
-| `50008` | `TEMPORAL_UNAVAILABLE`   | 编排引擎不可用，编排无法提交或查询执行态。                                   |
-| `50001` | `INTERNAL_ERROR`         | 未分类的平台内部异常，须记录 `trace_id` 与堆栈。                             |
-| `20014` | `AGENT_DISABLED`         | 目标部署处于 `disabled` 期望态，调用被拒。                                   |
-| `30001` | `AGENT_OFFLINE`          | 目标部署运行态离线。                                                         |
-| `30002` | `AGENT_TIMEOUT`          | 能力调用超时。                                                               |
-| `30003` | `CAPABILITY_UNSUPPORTED` | 智能体不具备该能力。                                                         |
-| `30006` | `AGENT_OVERLOADED`       | 达到并发上限。                                                               |
-| `30009` | `TASK_TIMEOUT`           | 异步任务超过最长执行时限。                                                   |
+| 码      | 常量                             | 场景                                                                                          |
+| ------- | -------------------------------- | --------------------------------------------------------------------------------------------- |
+| `20001` | `MANIFEST_INVALID`               | DSL 校验失败（JSON Schema 或 O-01 ~ O-06）；编排语境下含义为"DSL 校验失败"。                  |
+| `10001` | `INVALID_PARAM`                  | 请求参数不合法（如 `inputs` 不符合 `inputs` 声明）。                                          |
+| `10004` | `NOT_FOUND`                      | 资源不存在（如 `subflow` 节点引用的子编排不存在）。                                           |
+| `10005` | `CONFLICT`                       | 资源冲突（如同名同版本的编排已存在；编排已停用或已归档，不能提交执行）。                      |
+| `50008` | `TEMPORAL_UNAVAILABLE`           | 编排引擎不可用，编排无法提交或查询执行态。                                                    |
+| `50001` | `INTERNAL_ERROR`                 | 未分类的平台内部异常，须记录 `trace_id` 与堆栈。                                              |
+| `20003` | `CREDENTIAL_INVALID`             | 出向凭证不可用。                                                                              |
+| `20013` | `AGENT_NOT_FOUND`                | 目标智能体不存在。                                                                            |
+| `20014` | `AGENT_DISABLED`                 | 目标部署处于 `disabled` 期望态，调用被拒。                                                    |
+| `30001` | `AGENT_OFFLINE`                  | 目标部署运行态离线。                                                                          |
+| `30002` | `AGENT_TIMEOUT`                  | 能力调用超时（超时来自 Manifest / 部署侧）。                                                  |
+| `30003` | `CAPABILITY_UNSUPPORTED`         | 智能体不具备该能力。                                                                          |
+| `30005` | `AGENT_BAD_RESPONSE`             | 智能体返回的包络不符合统一包络契约。                                                          |
+| `30006` | `AGENT_OVERLOADED`               | 达到并发上限。                                                                                |
+| `30009` | `TASK_TIMEOUT`                   | 异步任务超过最长执行时限。                                                                    |
+| `30013` | `OUTPUT_SCHEMA_VIOLATION`        | 智能体输出不符合能力声明的 `output_schema`。                                                  |
+| `30014` | `CAPABILITY_NOT_FOUND`           | 没有任何候选部署声明该能力。                                                                  |
+| `30016` | `DANGEROUS_CAPABILITY_FORBIDDEN` | **运行期**治理拒绝：目标能力标记 `dangerous` 且节点未置 `allow_dangerous: true`（HTTP 403）。 |
+| `30017` | `ORCHESTRATION_NODE_TIMEOUT`     | 节点级超时（节点 `timeout_ms` / `approval_timeout_ms` 到期，HTTP 504）。                      |
 
 完整码表见 [错误码真源](./error-codes.yaml)。
+
+> **`30016` / `30017` 是运行期错误**，不出现在 §8.1 的保存期约束里：它们由
+> `apps/orchestrator-service` 的节点执行器在**执行时**产生（§9.4 / §9.5），
+> 而不是由 `validateOrchestration` 产生。
+
+---
+
+## 9. 节点执行模型
+
+前面 §1 ~ §8 定义的是**DSL 本身**（长什么样、怎么校验、怎么提交）。
+本节定义的是**一份 DSL 被执行时到底发生什么**——它是契约的**运行期**部分，
+不是实现细节：`apps/orchestrator-service` 的行为必须与本节一致。
+
+### 9.1 职责分层：语义、副作用、IO
+
+平台把编排执行拆成三层，每层的**可测试性**与**可重放性**由这条分层保证：
+
+| 层             | 位置                                             | 职责                                                                                        | 允许 IO                                                                    |
+| -------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| **执行模型**   | `apps/orchestrator-service/src/domain/execution` | **语义**：给定一份 DSL 与三个端口，算出"哪个节点在什么时候跑、跑完点亮哪条边、失败了算什么" | **无**（ES-10：纯 TypeScript）                                             |
+| **节点执行器** | `apps/orchestrator-service/src/workflow`         | **副作用**：`agent` / `delay` / `human_approval` / `subflow` 四种有副作用的节点             | 只经由 Temporal 的确定性原语（Signal / Timer / Child Workflow / Activity） |
+| **Activity**   | `apps/orchestrator-service/src/activities`       | **IO**：能力调用、子编排加载、执行态镜像回写                                                | 有（查库、发 HTTP）                                                        |
+
+`condition` / `transform` / `parallel` / `end` **不经过节点执行器**——它们没有副作用，
+由执行模型自己算完。
+
+**为什么执行模型必须是纯函数**（ADR-0017 决策 5）：
+
+- 时间由**调用方注入**（工作流侧注入 Temporal 的逻辑时钟，不是 `Date.now()`）；
+- 并发由"同一批（wave）内的节点一起 `Promise.all`"表达；
+- 重试在节点执行器内部（节点级 `retry` 是能力调用的属性，不是图的属性）；
+- 持久化由 Temporal 的事件历史负责。
+
+因此**同一份 DSL 跑两次，节点顺序、点亮哪些边、失败在哪一步，必须完全一样**——
+这是 Temporal 重放一致性的前提。
+
+**失败是"正常返回"而不是"抛异常"**：编排失败（某个节点失败）是**业务结论**，不是程序崩溃。
+抛异常会让 Temporal 把这次运行标成 `Failed`——"编排跑完了但结论是失败"与"编排崩了"
+在引擎侧就分不清了。所以工作流**正常结束**，返回 `{status: "failed", error_code, error_message}`，
+执行态镜像是结果的**唯一真源**。
+
+### 9.2 波调度与边的点亮
+
+节点**就绪**的条件有三个，缺一不可：
+
+1. 它的**全部**前驱都已有结论（成功 / 失败 / 跳过）；
+2. 它**至少有一条入边被点亮**；
+3. 它还没跑过。
+
+条件 ① 是**汇合（join）**语义：只有所有前驱都落定，才知道有没有哪条边亮了。
+条件 ② 是**或**语义：多入边里只要有一条亮了，这个节点就该跑。
+
+没有 ② 的节点永远不就绪——比如 `condition` 求值为假时它的出边不亮，
+下游节点就一直是 `pending`，最后被标成 `skipped`（§7）。
+
+**边什么时候亮**：
+
+- **无条件出边**：源节点成功后**恒亮**；
+- **带条件的出边**：按声明顺序求值，**第一条为真的亮**，其余不亮（§3.1）；
+- **`condition` 节点**：由 `cases` / `branches` 选出的目标节点决定，
+  此时**不再看边上的 `condition`**——选择已经发生过一次了。
+
+**条件节点的目标选择**：`cases` **优先于** `branches`——只要 `cases` 非空，`branches` 不参与判定。
+`cases` 按声明顺序逐条求值，**第一条为真的**即选中；全不命中时**不回落**
+（与 §3.1「出边条件全为假时该路径不再流转」同一条原则）。`cases` 为空时按 `branches` 映射取值。
+
+**真值判定**是一张**表**（`undefined` / `null` / `false` / `0` / `""` 为假，其余为真），
+条件节点的 `expr`、条件节点的 `cases[].when`、边上的 `condition` **三处共用**——
+否则会出现"条件节点走了 `yes` 分支，但边上的条件判定为假"这种自相矛盾。
+字符串 `"false"` 判为**真**：表达式求值返回的是**布尔**，`"false"` 是用户数据里的一个字面量。
+
+**死节点剪枝**：汇合点要等"全部前驱落定"才敢跑，但前驱里可能有**永远不会被点亮**的边。
+判定很直接：**入边的来源全部落定，且没有一条入边被点亮** ⇒ 这个节点不可能被激活 ⇒ 标成
+`skipped` 并视为已落定。这个判定要**迭代到不动点**——死节点会让它的下游也变成死节点。
+
+### 9.3 表达式方言的运行时子集
+
+平台**不引入** jq / jsonpath 的解析器依赖（C-121）——那会在契约真源之外**另立一套语法**。
+DSL 的表达式由平台**自己**的递归下降解析器求值（C-128），它只认契约里出现过的形状：
+
+| 类别   | 支持                                                   |
+| ------ | ------------------------------------------------------ |
+| 字面量 | 数字、字符串（单 / 双引号）、`true` / `false` / `null` |
+| 引用   | `inputs.*`、`variables.*`、`nodes.*`、`result.*`       |
+| 比较   | `==` `!=` `>` `>=` `<` `<=`                            |
+| 逻辑   | `&&` `\|\|` `!`、括号 `( )`                            |
+
+**没有**函数调用、算术、字符串拼接、正则——它们都不在契约里，
+不给它们是为了让"平台能执行什么"这件事**可枚举**。
+
+**引用不存在的名字不是错误**：`inputs.missing` 求值结果是 `undefined`，不是异常。
+契约 §3.3 说语义正确性"只在运行期暴露"——"暴露"意味着**运行期能观察到**，
+而不是"整个编排炸掉"。
+
+**jsonpath 子集**：
+
+```text
+program := '$' segment*
+segment := '.' ident | '.' '*' | '[' int ']' | '[' '*' ']'
+```
+
+例：`$.hit`、`$.a.b`、`$.items[0]`、`$.items[*].id`、`$.a.*`。
+语义：先算出**全部匹配**，0 个匹配 → `undefined`；1 个 → 该值本身；多个 → 匹配值组成的**数组**。
+
+**jq 子集**：
+
+```text
+program := stage ('|' stage)*
+stage   := path | select
+path    := '.' segment*
+segment := '.' ident | '.' '[' int ']' | '.[]'
+select  := 'select' '(' expression ')'
+```
+
+例：`.hit`、`.a.b`、`.items[0]`、`.items[]`、`.items[] | select(.approved) | .id`。
+语义：单值。字段缺失 → `null`；`select` 在数组上**逐元素**求值，条件里的 `.` 是**当前元素**。
+
+**静态检查（保存期）只做结构级**（§3.3 ③）：插值配对 / 非空 / 不嵌套；引用的名字是否存在；
+定界符与引号配平；`jsonpath` 的根必须是 `$`。**完整语法**由运行期的解析器负责。
+
+### 9.4 `agent` 节点的执行链路
+
+顺序固定为：**选路 → 治理闸门 → 调用 → 归一化 → 落调用记录**。
+
+**① 选路**
+
+- DSL 显式给了 `agent_id`（可带 `version`）→ **钉死路由**，**不走灰度**；
+- 否则按 `agent_name` 在**当前环境**找智能体 → 取候选集 → **归一化加权随机**（C-21）。
+  候选集 = `status='enabled'` **且**其版本声明了该能力的部署（C-107）——
+  候选集不按能力收窄，灰度期间随机命中老版本就会得到 `30014`，
+  而那个错误在接入方看来是"我的能力突然不见了"。
+
+  | 情形                              | 错误码                       |
+  | --------------------------------- | ---------------------------- |
+  | 智能体不存在                      | `20013 AGENT_NOT_FOUND`      |
+  | `enabled` 为 0 且 `disabled` > 0  | `20014 AGENT_DISABLED`       |
+  | `enabled` 为 0 且 `disabled` 为 0 | `30001 AGENT_OFFLINE`        |
+  | 候选集为空（无部署声明该能力）    | `30014 CAPABILITY_NOT_FOUND` |
+
+  **选路阶段失败 ⇒ 连部署都没确定 ⇒ 落不了调用记录**（`call_records.deployment_id` 是 NOT NULL）。
+
+**② 治理闸门**（**危险能力**）
+
+目标能力标记 `dangerous` 且节点未置 `allow_dangerous: true` ⇒
+`30016 DANGEROUS_CAPABILITY_FORBIDDEN`（HTTP 403，`details.node_id` / `details.capability` /
+`details.agent_name`）。平台在**发起调用之前**拦下——**一次 HTTP 都不发**，
+但**仍然落**一条 `call_kind='orchestration'`、`result='rejected'` 的调用记录
+（部署已确定，记录得住）。
+
+**③ 调用**：出向请求体固定为 `{capability, input}`；出向凭证按 `auth.type` 解析，
+解析不到 ⇒ `20003 CREDENTIAL_INVALID`。
+
+**④ 归一化**
+
+| 情形                                  | 结论                            |
+| ------------------------------------- | ------------------------------- |
+| 包络不符合统一包络契约                | `30005 AGENT_BAD_RESPONSE`      |
+| 智能体业务失败（`200` + 非 0 `code`） | **原样透传**该业务码            |
+| 输出不符合能力声明的 `output_schema`  | `30013 OUTPUT_SCHEMA_VIOLATION` |
+
+**⑤ 落调用记录**：`call_kind='orchestration'`，带 `version_id` / `hit_weight` /
+`deployment_id`，并在 `meta` 里带 `node_id`（供控制台按节点回溯）。
+
+**超时口径**：有效超时 = 节点 `timeout_ms`、Manifest `runtime.timeout_ms`、
+部署 `config.timeout_ms` 三者中**最严格**者（§2.9）。
+
+- 超时来自**节点自己**（治理层，DSL 可调）⇒ `30017 ORCHESTRATION_NODE_TIMEOUT`；
+- 超时来自 Manifest / 部署（智能体侧，要去查智能体）⇒ `30002 AGENT_TIMEOUT`。
+
+**重试**：节点级 `retry` 在**工作流侧**按**错误码**判定（`retry_on` 是错误码白名单，
+为空则只重试 `retryable=true` 的码）。**Activity 层的重试是关掉的**——
+能力调用**可能已经有副作用**，让引擎在背后重试等于重复调用一次智能体；
+重试必须是**编排语义**的一部分（看得见、可控），而不是引擎的隐式行为。
+
+### 9.5 `human_approval` 的信号契约
+
+| 项       | 值                                                                          |
+| -------- | --------------------------------------------------------------------------- |
+| 信号名   | `agentvisor_orchestration_approval`（`ORCHESTRATION_APPROVAL_SIGNAL`）      |
+| 载荷     | `{node_id: string, approved: boolean, comment?: string, assignee?: string}` |
+| 匹配方式 | 按 `node_id` 匹配等待者                                                     |
+
+**先到先存**：审批是**异步**的——人点"同意"的那一刻，编排可能还没走到审批节点。
+Temporal 的信号机制本身**不丢**信号（没注册处理器时会缓冲），但平台的处理器是
+"按 `node_id` 找等待者"的：信号到达时那个节点还没登记等待者，处理器就会**扑空**。
+所以信号分成两处存：**正在等的**（已登记等待者）与**先到的**（暂存）。
+节点来取的时候先看暂存区——先到的批准**不会**因为"节点还没跑"而丢失。
+
+**处理器必须同步登记**：`setHandler` 放在工作流函数体的**第一句**（第一个 `await` 之前），
+否则先到的批准找不到等待者。
+
+**结局**（与 §2.1 一致）：批准 → `succeeded` + `{approved: true}`；
+拒绝 → `succeeded` + `{approved: false}`（**不是**失败）；
+超时 → `failed` + `30017`。`approval_timeout_ms` 缺省 ⇒ **无限等**。
+
+### 9.6 `transform` 的数据源
+
+`transform` 算子作用在**该节点的前驱输出**上：
+
+| 前驱数量  | 数据源                                        |
+| --------- | --------------------------------------------- |
+| 恰好 1 个 | 该前驱的输出                                  |
+| 多个      | `{<前驱 id>: 输出}`（按 id 取，**不猜顺序**） |
+| 没有      | 入口参数 `inputs`                             |
+
+`output_map` 作用于算子的结果；`result.<key>` 引用的是**本节点自己的原始产出**
+（`output_map` **之前**的值）。
+
+### 9.7 `parallel` 的分支引用与聚合
+
+**分支的 `nodes` / `edges` 是对顶层节点与边的引用**，节点与边仍定义在顶层（C-124）：
+
+- `nodes` 里是**节点 id**（分支显式声明的成员）；
+- `edges` 里是**顶层边的终点节点 id**——顶层边没有 `id`，"引用一条边"没法用 id，
+  所以引用的是"以它为终点的边"；被引用的那个终点节点**同时成为分支成员**。
+
+成员集合是**不动点迭代**算出来的——分支可能是链式的（`nodes: ["a"]`、`edges: ["b", "c"]`
+对应 `a → b → c`），一遍扫描只能认出 `b`。
+
+**分支成员被顶层调度排除**：被 `parallel` 节点"占有"的节点由**分支自己的子图调度器**跑，
+顶层调度器完全看不见它们——否则分支会在 `parallel` 节点执行**之前**就开始。
+嵌套并行时，内层分支的成员**同时**被内层占有，外层必须把内层占有的节点**摘掉**，
+否则同一个节点会被跑两次。
+
+**分支产出** = 分支**末端节点**的输出（没有分支内出边的成员里，声明序最靠后的那个）。
+
+**聚合**见 §4：`all` → 按分支 `id` 组成的对象；`any` → 首个成功分支的结果；
+`collect` → 按 `parallel_branches` 声明顺序排列的数组。
+`all` / `collect` 任一分支失败即整体失败并触发补偿。
+
+### 9.8 `subflow` 的子工作流
+
+- 子编排的 DSL 快照与**子执行的镜像行 id** 由 Activity 备好——
+  workflow 沙箱里没有密码学随机源，ULID 只能在 Activity 里生成；
+  Activity 的返回值会被写进事件历史，因此**重放时读到的是同一个 id**。
+- 子工作流类型由**子编排自己的** `schema_version` 派生（ADR-0017 决策 2）；
+  不受支持 ⇒ `10001 INVALID_PARAM`；子编排不存在 ⇒ `10004 NOT_FOUND`。
+- 子工作流 id = `<子编排名>__<子执行 id>`。
+- 子编排的**输出**成为本节点输出；子编排失败 ⇒ 本节点失败（透传子编排的 `error_code` /
+  `error_message`）。
+- 子编排有自己的镜像行与终态——**父编排失败不连带终止子编排**。
+
+### 9.9 重试与补偿
+
+**重试**（§2.9）：节点级 `retry` 在工作流侧按错误码判定；编排级 `retry` 只有
+`max_attempts` 与 `backoff_ms`，节点级优先。退避序列：
+`backoff_ms × multiplier`，单次退避不超过 `max_backoff_ms`。
+
+**补偿**：第一个失败的节点决定整次执行的结果——执行其 `compensate_with` 指定的补偿节点，
+把还没跑的节点标成 `skipped`，整次执行 `failed`。
+
+- 补偿必须**幂等**；
+- 补偿节点**自己失败** ⇒ **不递归补偿**；
+- 补偿是**收尾动作**：补偿节点执行后，其出边**会被点亮**，但**不再有新的调度轮次**——
+  编排的结论在这一刻已经定了。
+
+### 9.10 执行态镜像的回写节奏
+
+- **建行**：顶层执行由 `apps/api` 在**提交时**建行（`run` 的响应里就要带 `execution_id`）；
+  worker 随后回写。**子编排只能由 worker 建**（没有 api 提交这一步）。
+- **建行是幂等 upsert**：`ON CONFLICT (id) DO UPDATE SET id = orchestration_executions.id`——
+  冲突时**什么都不改**。"api 先建"与"worker 先建"两种竞态顺序因此收敛到同一张行。
+- **回写只 UPDATE**：行不存在 ⇒ **静默跳过**——说明 api 的建行还没落库；
+  worker 侧**另有一条**幂等建行路径，所以"行还不存在"只影响**这一次**回写。
+- **回写节奏**：每个**节点批次**（wave）结束时回写一次**全量**节点态——
+  `node_states` 是 JSONB 数组、元素按 `node_id` 唯一，**全量覆盖而不是追加**
+  （追加会让控制台看到历史轨迹而不是当前状态）；终态再回写一次
+  （带 `outputs` / `error_code` / `error_message` / `finished_at`）。
+- **终态同时同步编排行**：`orchestrations.last_execution_id` / `last_execution_status`
+  一并更新——只更新执行行会让编排行永远停在 `running`。
+
+镜像**最终一致**，权威状态在 Temporal（§7）。
+
+### 9.11 workflow type 的注册守卫
+
+ADR-0017 决策 1 要求平台**必须同时支持** `schema_version` 枚举内的**全部**取值。
+这条要求如果只靠"人记得加"，迟早会漏——枚举里加了 `1.1`、没人写实现，
+提交方拿到的是一个**说不清**的错误。
+
+所以 worker 启动时做一次**守卫**，任何一条不成立都在**启动时**炸：
+
+1. **不多不少**：受支持的每个 `schema_version` 都有且**只有一个**实现；
+2. **名字对得上**：每个注册的 `workflow_type` 必须**等于**由 `schema_version` 派生的值；
+3. **导出名对得上**：入口模块的**导出名集合**必须**恰好**等于注册的 `workflow_type` 集合——
+   因为 Temporal 就是按 `mod[workflowType]` 找实现的。
+
+第 3 条查**导出名**而不只是注册表：注册表说"我支持 `1.0`"是一回事，
+入口模块**真的导出**了对应的 workflow type 是另一回事。两者不一致时，
+Temporal 会在**运行时**（有人提交编排时）才炸——那时候故障现场已经不在现场了。
+
+### 9.12 与实现的一一对应
+
+| 契约小节    | 实现位置                                                     |
+| ----------- | ------------------------------------------------------------ |
+| §9.1 语义层 | `apps/orchestrator-service/src/domain/execution/`            |
+| §9.2 波调度 | `.../domain/execution/execution.ts`                          |
+| §9.3 表达式 | `.../domain/expressions/`                                    |
+| §9.4 agent  | `.../application/agent-node.service.ts`                      |
+| §9.5 审批   | `.../workflow/approval-registry.ts`                          |
+| §9.7 并行   | `.../domain/execution/execution-graph.ts`                    |
+| §9.8 子编排 | `.../workflow/workflow-node-executor.ts`                     |
+| §9.10 镜像  | `.../infrastructure/postgres-execution-mirror.repository.ts` |
+| §9.11 守卫  | `.../workflow/workflow-registry.ts`                          |

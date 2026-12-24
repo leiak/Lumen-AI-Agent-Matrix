@@ -29,20 +29,15 @@ import type { Pool } from "pg";
 import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import type {
-  AgentInvocationScope,
-  CapabilityDeclaration,
-  InvocationCandidates,
-  InvocationRoute,
-  InvocationTargetRepository,
-  OutboundAuthType,
-} from "../../application/runtime/invocation.repository";
+import {
+  readInvocationRoute,
+  type AgentInvocationScope,
+  type CapabilityDeclaration,
+  type InvocationCandidates,
+  type InvocationRoute,
+} from "@agentvisor/agent-runtime";
 
-/** Manifest 未声明超时时用的默认值（30 秒，与 `docs/contracts/agent-manifest.md` 一致）。 */
-const DEFAULT_TIMEOUT_MS = 30_000;
-
-/** 合法的出向认证类型（与 `auth.type` 的枚举一致）。 */
-const AUTH_TYPES: readonly OutboundAuthType[] = ["api_key", "oauth2", "mtls", "none"];
+import type { InvocationTargetRepository } from "../../application/runtime/invocation.repository";
 
 /** `agent_deployments` + `environments` + `agent_versions` 的行形状。 */
 interface DeploymentRouteRow {
@@ -76,6 +71,8 @@ interface CapabilityRow {
   readonly output_schema: Record<string, unknown> | null;
   readonly supports_stream: boolean;
   readonly supports_async: boolean;
+  /** 高危标记（编排的 `allow_dangerous` 治理依据）。 */
+  readonly dangerous: boolean;
 }
 
 /**
@@ -182,7 +179,8 @@ const CAPABILITY_SQL = `
          input_schema,
          output_schema,
          supports_stream,
-         supports_async
+         supports_async,
+         dangerous
     FROM capabilities
    WHERE tenant_id = $1
      AND agent_version_id = $2
@@ -274,6 +272,7 @@ export class PostgresInvocationTargetRepository
         output_schema: row.output_schema ?? {},
         supports_stream: row.supports_stream,
         supports_async: row.supports_async,
+        dangerous: row.dangerous,
       };
     });
   }
@@ -293,14 +292,14 @@ export class PostgresInvocationTargetRepository
   }
 }
 
-/** 把一行部署映射成路由（Manifest 是 `base_url` 等字段的唯一真源）。 */
+/**
+ * 把一行部署映射成路由（Manifest 是 `base_url` 等字段的唯一真源）。
+ *
+ * 映射规则**住在 `@agentvisor/agent-runtime`**（`readInvocationRoute`）——
+ * 编排 agent 节点走同一份翻译，两边的"缺省语义"因此必然一致。
+ */
 function toRoute(row: DeploymentRouteRow): InvocationRoute {
-  const manifest = row.manifest ?? {};
-  const runtime = readObject(manifest, "runtime");
-  const auth = readObject(manifest, "auth");
-  const resources = readObject(manifest, "resources");
-
-  return {
+  return readInvocationRoute({
     deployment_id: row.id,
     agent_id: row.agent_id,
     version_id: row.version_id,
@@ -308,45 +307,7 @@ function toRoute(row: DeploymentRouteRow): InvocationRoute {
     instance_id: row.instance_id ?? undefined,
     environment_id: row.environment_id,
     environment_name: row.environment_name,
-    base_url: readString(runtime, "base_url") ?? "",
-    invoke_path: readString(runtime, "invoke_path") ?? "/v1/invoke",
-    contract_mode: readString(runtime, "contract_mode") ?? "native",
-    timeout_ms: readNumber(runtime, "timeout_ms") ?? DEFAULT_TIMEOUT_MS,
-    max_concurrency: readNumber(resources, "max_concurrency") ?? 0,
-    rate_limit_qps: readNumber(resources, "rate_limit_qps") ?? 0,
-    auth_type: readAuthType(auth),
-    auth_header: readString(auth, "header"),
-    secret_ref: readString(auth, "secret_ref"),
     config: row.config ?? {},
-  };
-}
-
-/** 读一个对象字段（非对象 → 空对象）。 */
-function readObject(source: Record<string, unknown>, key: string): Record<string, unknown> {
-  const value = source[key];
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
-  return value as Record<string, unknown>;
-}
-
-/** 读一个字符串字段。 */
-function readString(source: Record<string, unknown>, key: string): string | undefined {
-  const value = source[key];
-  return typeof value === "string" ? value : undefined;
-}
-
-/** 读一个数字字段（非有限数 → `undefined`）。 */
-function readNumber(source: Record<string, unknown>, key: string): number | undefined {
-  const value = source[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-/** 读 `auth.type`，并把它约束在枚举内（Manifest 非法值不静默放行）。 */
-function readAuthType(auth: Record<string, unknown>): OutboundAuthType {
-  const value = readString(auth, "type");
-  if (value !== undefined && AUTH_TYPES.includes(value as OutboundAuthType)) {
-    return value as OutboundAuthType;
-  }
-  return "none";
+    manifest: row.manifest ?? {},
+  });
 }

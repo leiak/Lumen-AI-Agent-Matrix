@@ -1,7 +1,7 @@
 import { Module } from "@nestjs/common";
-import { createLogger } from "@agentvisor/logger";
 
-import { IdleWorker } from "./idle-worker";
+import { InfrastructureModule } from "./infrastructure/infrastructure.module";
+import { OrchestrationWorkerRunner } from "./temporal/orchestration-worker.runner";
 
 /**
  * `orchestrator-service` 的根模块。
@@ -11,24 +11,19 @@ import { IdleWorker } from "./idle-worker";
  *
  * ## 当前它装了什么
  *
- * 只有**空转保活**（`IdleWorker`）：Temporal workflow / activity 的
- * 注册与执行属于 M4 切片，还没实现。保活的作用是让"进程活着但业务循环没写"
- * 这件事**显形**，而不是让容器以 `exited (0)` 的姿态静默消失。
+ * ① **基础设施**（`InfrastructureModule`）：连接池、三个 PostgreSQL 仓储、
+ *    出向凭证解析、HTTP 客户端、以及由它们装配出的 **Activity 实现**；
+ * ② **worker 托管**（`OrchestrationWorkerRunner`）：建连、注册工作流与
+ *    Activity、开始轮询任务队列。
+ *
+ * ## 它**不**监听 HTTP
+ *
+ * 这个进程没有对外接口——它是**执行侧**。编排的提交入口在 `apps/api`
+ * （ES-01：api 是唯一业务入口），这里只负责把 Temporal 队列里的活干完。
  */
 @Module({
-  imports: [],
+  imports: [InfrastructureModule],
   controllers: [],
-  providers: [
-    {
-      provide: IdleWorker,
-      useFactory: (): IdleWorker =>
-        new IdleWorker({
-          pendingWork: "编排执行器（Temporal workflow / activity 的注册与执行）",
-          milestone: "M4",
-          heartbeatMs: 60_000,
-          logger: createLogger({ service: "agentvisor-orchestrator-service" }),
-        }),
-    },
-  ],
+  providers: [OrchestrationWorkerRunner],
 })
 export class AppModule {}

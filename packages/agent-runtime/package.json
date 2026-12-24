@@ -1,0 +1,39 @@
+{
+  "name": "@agentvisor/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "平台 → 智能体 的出向调用缝：信封加密、出向凭证解析、HTTP 出向客户端",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "*": [
+        "dist/index.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@agentvisor/db": "workspace:*",
+    "@agentvisor/protocol": "workspace:*",
+    "@agentvisor/tenancy": "workspace:*",
+    "ajv": "^8.20.0",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.3"
+  }
+}

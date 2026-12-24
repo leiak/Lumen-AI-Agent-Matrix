@@ -39,7 +39,7 @@ import type {
   OutboundCredentialRecord,
   OutboundCredentialRepository,
 } from "./outbound-credential.repository";
-import type { SecretCipher } from "./secret-cipher";
+import type { SecretCipher } from "@agentvisor/agent-runtime";
 import {
   resolveOutboundCredentialTransition,
   type OutboundCredentialStatus,

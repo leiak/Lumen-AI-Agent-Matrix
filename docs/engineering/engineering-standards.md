@@ -37,6 +37,11 @@ agentvisor/
 │   │       ├── infrastructure/            # 基础设施层：仓储、外部客户端
 │   │       └── metric-query/              # 指标查询模块（**非独立进程**，见 §1.2）
 │   ├── orchestrator-service/              # 编排：DSL 校验 + 向 Temporal 提交 + 执行态镜像
+│   │   └── src/
+│   │       ├── domain/execution/          # 编排**执行模型**（波调度 / 边点亮 / 表达式求值）——**app 内私有**，见 §2.5
+│   │       ├── workflow/                  # Temporal workflow / activity 与执行态镜像回写
+│   │       ├── application/               # 节点执行器（含危险能力治理闸门）
+│   │       └── infrastructure/            # 执行态镜像的 PostgreSQL 实现
 │   ├── adapter-runtime/                   # contract_mode=adapted 的协议适配与归一化
 │   ├── worker-health/                     # 健康裁决（心跳定性 + runtime_status 派生）
 │   ├── worker-alert/                      # 告警引擎：规则评估 → alerts 落库 → 通知
@@ -60,15 +65,18 @@ agentvisor/
 │   ├── sdk-python/                        # Python SDK（调用方）
 │   ├── sdk-java/                          # Java SDK（调用方）
 │   ├── adapter-sdk/                       # Adapter 契约基类与归一化工具
+│   ├── agent-runtime/                     # 智能体调用运行时：出向 HTTP、签名、响应归一化（api 与 orchestrator 共用）
+│   ├── orchestration/                     # 编排 DSL 的类型与**静态**校验（结构 / 图算法 / 表达式结构级检查）
 │   ├── config/                            # 配置加载 + 必填校验（对应 config-env.md）
 │   ├── logger/                            # 结构化日志与脱敏
 │   ├── telemetry/                         # OTel span / 指标 / traceparent 注入
+│   ├── health/                            # 观测态垂直切片：健康裁决内核 + 端口 + PostgreSQL 实现（ES-81）
 │   ├── db/                                # 共享数据访问层：连接池、事务/租户边界、Repository 基类、分页与行映射
 │   ├── tenancy/                           # RequestContext、角色与权限点判定
 │   └── test-utils/                        # 工厂函数、租户夹具、契约断言助手
 │
 ├── tools/
-│   ├── codegen/                           # error-codes.ts / error_codes.py / ErrorCode.java 生成器
+│   ├── codegen/                           # 契约 → 代码的生成器（error-codes / manifest-schema / orchestration-schema / console-limits）
 │   ├── contract-check/                    # 契约门禁的封装（Python 校验器 + run_all_gates.sh）
 │   ├── eslint-plugin/                     # 仓库私有 ESLint 插件（agentvisor/* 规则，纯 CommonJS）
 │   └── k6/                                # 容量测试脚本
@@ -155,19 +163,28 @@ interface  ──依赖──▶  application  ──依赖──▶  domain
 
 依赖只能**向下**，禁止环。
 
-| 包                                | 可依赖                         | 禁止依赖                                      |
-| --------------------------------- | ------------------------------ | --------------------------------------------- |
-| `protocol`                        | 无                             | 任何其他包                                    |
-| `config` / `logger` / `telemetry` | `protocol`                     | 业务包                                        |
-| `db`                              | `protocol`、`config`、`logger` | `tenancy`（`tenancy` 依赖 `db`，反向禁止）    |
-| `tenancy`                         | `protocol`、`db`               | `adapter-sdk`、SDK 包                         |
-| `adapter-sdk`                     | `protocol`                     | `db`、`tenancy`                               |
-| `health`                          | `protocol`、`db`、`tenancy`    | 任何 `apps/*`                                 |
-| `sdk-*`                           | `protocol`                     | `db`、`tenancy`、`adapter-sdk`、任何 `apps/*` |
+| 包                  | 可依赖                         | 禁止依赖                                        |
+| ------------------- | ------------------------------ | ----------------------------------------------- |
+| `protocol`          | 无                             | 任何其他包                                      |
+| `config` / `logger` | 无（不依赖任何 `packages/*`）  | 业务包                                          |
+| `telemetry`         | `protocol`                     | 业务包、`db`、`tenancy`、任何 `apps/*`          |
+| `db`                | `protocol`、`config`、`logger` | `tenancy`（`tenancy` 依赖 `db`，反向禁止）      |
+| `tenancy`           | `protocol`、`db`               | `adapter-sdk`、SDK 包                           |
+| `adapter-sdk`       | `protocol`                     | `db`、`tenancy`                                 |
+| `health`            | `protocol`、`db`、`tenancy`    | 任何 `apps/*`                                   |
+| `orchestration`     | `protocol`                     | `db`、`tenancy`、`agent-runtime`、任何 `apps/*` |
+| `agent-runtime`     | `protocol`、`db`、`tenancy`    | `orchestration`、`health`、任何 `apps/*`        |
+| `sdk-*`             | `protocol`                     | `db`、`tenancy`、`adapter-sdk`、任何 `apps/*`   |
 
 > **规则 ES-13**：`sdk-*` 三个包之间**不得**互相依赖，也不依赖 `apps/*`；它们只依赖 `protocol`。
 >
-> **规则 ES-14**：`packages/protocol` 是**唯一**允许被 `apps/` 与 `packages/` 共同依赖的包；新增"公共工具包"必须先论证不能放进已有包。
+> **规则 ES-14（2026-12-24 修订，依据 C-127）**：本表把 `packages/` 分成两类，**依赖方向由类型决定**：
+> ① **横切底座**——`protocol`（契约）、`db`（数据访问）、`tenancy`（租户上下文）、`config`（配置）、`logger`（日志）：可以被 `apps/` 与 `packages/` **共同依赖**；
+> ② **垂直切片**——`health`、`agent-runtime`、`orchestration`、`adapter-sdk`、`telemetry`：**只允许被 `apps/` 依赖**，`packages/` 之间**禁止**互相依赖；
+> ③ `packages/protocol` 仍是最底层——它**不依赖**任何其他包；
+> ④ **新增**公共包前**必须**先论证"不能放进已有包"，论证的**判据**见 [§2.5](#25-新增公共包的判据能不能被-temporal-打包)。
+>
+> **为什么修订**：原文写"`packages/protocol` 是唯一允许被 `apps/` 与 `packages/` 共同依赖的包"——这与仓库现状不符：`db`、`tenancy`、`config`、`logger` 都被 `apps/` 与 `packages/` 共同依赖。原文真正想约束的是**包之间的横向依赖**（一份裁决器只能有一份，两份等于没有），而不是"哪些包可以被 app 用"——按字面执行会让 `health`（ES-81 要求的观测态唯一实现处）无处安放。修订后这句话**既符合现状又保留约束力**。
 >
 > **规则 ES-81**：`packages/health` 是**观测态垂直切片**的唯一实现处（裁决内核 + 端口 + PostgreSQL 实现）。`apps/api` 与 `apps/worker-health` **共享**它——两份裁决器等于没有裁决器（C-08）。任何新的观测态逻辑必须落在本包，不得落在任一 `app` 里。
 
@@ -257,6 +274,42 @@ node10 **不认** `package.json` 的 `exports` 字段——它只认 `main` / `t
 > 所以基类只认一个**结构化最小契约** `TenantScoped`（只要能拿出 `tenant_id`），
 > `RequestContext` 在结构上满足它——调用点因此**一行都不用改**。
 > 数据访问层需要的是**租户标识**，不是**权限信息**。
+
+---
+
+### 2.5 新增公共包的判据（能不能被 Temporal 打包）
+
+§2.2 的 **ES-14** 要求"新增公共包前必须先论证不能放进已有包"，但没说**怎么论证**。本节给出判据（C-127）。
+
+**为什么判据是"能不能被 Temporal 打包"**
+
+平台里有两类代码，约束完全不同：
+
+| 这段代码会被打进 Temporal workflow 吗？       | 约束                                                           | 落点                                      |
+| --------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------- |
+| **会**（workflow / 确定性执行逻辑）           | 依赖必须收敛到**零运行时依赖**——沙箱只认 Temporal 的模块白名单 | 只能住在 `apps/orchestrator-service` 内部 |
+| **不会**（HTTP 出口、数据库、校验、领域语义） | 依赖按 §2.2 表登记，可自由下沉到 `packages/`                   | 可以下沉                                  |
+
+Temporal 不是 `require` 你的工作流文件，而是用 webpack 把它**打成一个包**，再放进一个 V8 隔离区里跑；隔离区的 `disallowedModules` 只放行 Node 的少量内置模块与 `@temporalio/*`。所以"这段代码很干净"**不能靠嘴说**——它必须**真的能被打包器打成一个包**。
+
+**三个已落地的判例**
+
+| 代码                                                            | 进沙箱？ | 落点                                              | 依赖                             |
+| --------------------------------------------------------------- | -------- | ------------------------------------------------- | -------------------------------- |
+| 编排 DSL 的**静态**校验（图算法、表达式结构级检查、`ajv` 校验） | 否       | `packages/orchestration`                          | `protocol`（`ajv` 只在校验期用） |
+| 编排的**执行模型**（波调度、边的点亮、表达式求值、节点结算）    | **是**   | `apps/orchestrator-service/src/domain/execution/` | **只有** `protocol`              |
+| 智能体调用运行时（出向 HTTP、签名、响应归一化）                 | 否       | `packages/agent-runtime`                          | `protocol`、`db`、`tenancy`      |
+
+**为什么执行模型不能进 `packages/orchestration`**：那本包的出口（barrel）带着 JSON Schema 校验用的 `ajv`，`ajv` 的模块级代码依赖 Node 的 `module`——把它打进 workflow bundle 会让沙箱**在加载时就炸**。注意这是**加载时**崩，不是运行时报错：编排会**永远跑不起来**，而且报错信息是一段 webpack 堆栈，极难排查。
+
+**`OrchestrationWorkflowInput` 为什么在 `packages/protocol`**：它是**跨进程传递的数据契约**（提交方 → Temporal），不是某个 app 的实现细节。放协议层才不违反 ES-14（`protocol` 是横切底座）。
+
+**机械化守卫**：`apps/orchestrator-service/scripts/check-workflow-bundle.ts` 真跑一遍 `bundleWorkflowCode`，由 `test/workflow-bundle.test.ts` 守住（CI 门禁项）。判据因此**不需要靠评审记性**——每次改依赖，打包门禁立刻告诉你有没有踩到沙箱的雷。
+
+> **规则 ES-93**：新增公共包前，必须先回答一个问题：**这段代码会被打进 Temporal workflow 吗？**
+> ① **会** ⇒ 它**只能**住在 `apps/` 内部，依赖必须收敛到 `@agentvisor/protocol`（零运行时依赖），且 PR 里必须说明打包门禁通过；
+> ② **不会** ⇒ 可以下沉到 `packages/`，按 §2.2 表登记依赖，并论证"不能放进已有包"；
+> ③ 判据由 `check-workflow-bundle.ts` **机械保证**，不靠评审记性。
 
 ---
 

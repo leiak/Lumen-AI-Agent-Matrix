@@ -21,17 +21,16 @@
  */
 
 import type { Pool } from "pg";
+import { PostgresOutboundCredentialResolver, type SecretCipher } from "@agentvisor/agent-runtime";
 
 import { PostgresCallRecordRepository } from "../../src/infrastructure/runtime/postgres-call-record.repository";
 import { PostgresInvocationTargetRepository } from "../../src/infrastructure/runtime/postgres-invocation-target.repository";
-import { PostgresOutboundCredentialResolver } from "../../src/infrastructure/runtime/postgres-outbound-credential.resolver";
 import {
   PostgresTaskRepository,
   PostgresTaskScopeResolver,
 } from "../../src/infrastructure/runtime/postgres-task.repository";
 import type { CallRecordEntry } from "../../src/application/runtime/call-record.repository";
 import type { TaskRecord } from "../../src/application/runtime/task.repository";
-import type { SecretCipher } from "../../src/application/credentials/secret-cipher";
 import {
   FakePool,
   FIXTURE,

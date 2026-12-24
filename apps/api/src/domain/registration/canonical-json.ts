@@ -12,33 +12,26 @@
  *   ③ 数组**保持原序**（数组顺序有语义，不能排序）。
  *
  * 哈希用 SHA-256，输出小写十六进制（`agent_versions.manifest_hash` 的存储形式）。
+ *
+ * ## 规范化本身住在 `packages/protocol`
+ *
+ * 规范化**不是**本 app 私有的——O-07（已保存的 DSL 不可修改）要用它做
+ * "结构相同"判定，而那条判定住在 `packages/orchestration`（ES-04 禁止 apps 互相 import）。
+ * 两边各写一份，迟早漂移，而漂移的方向是"同一份内容算出两个 hash"。
+ * 因此规范化规则下沉到 `packages/protocol`（ES-14 允许的唯一公共底座），
+ * 本文件只保留**应用侧**的哈希（SHA-256 需要 `node:crypto`，
+ * 而 `protocol` 要能被浏览器端 `apps/console` 引入）。
  */
 
 import { createHash } from "node:crypto";
+import { canonicalJson } from "@agentvisor/protocol";
 
-/** 递归规范化一个 JSON 值。 */
-export function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((item) => canonicalize(item));
-  }
-  if (value !== null && typeof value === "object") {
-    const source = value as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(source).sort()) {
-      const canonical = canonicalize(source[key]);
-      if (canonical !== undefined) {
-        out[key] = canonical;
-      }
-    }
-    return out;
-  }
-  return value;
-}
-
-/** 规范化后的 JSON 文本（无多余空白、键有序）。 */
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(canonicalize(value));
-}
+/**
+ * 规范化后的 JSON 文本（无多余空白、键有序）。
+ *
+ * 从 `packages/protocol` 转出——**本文件不再持有第二份实现**。
+ */
+export { canonicalJson, canonicalize } from "@agentvisor/protocol";
 
 /**
  * 计算任意 JSON 值的内容哈希。

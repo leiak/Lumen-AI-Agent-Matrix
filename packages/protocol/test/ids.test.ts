@@ -50,6 +50,38 @@ describe("newUlid", () => {
   it("随机源长度必须是 10 字节", () => {
     expect(() => newUlid({ random: new Uint8Array(8) })).toThrow(/10 字节/);
   });
+
+  it("运行时没有密码学安全的随机源时**直接报错**（不静默降级）", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(() => newUlid()).toThrow(/密码学安全的随机源/);
+    } finally {
+      if (descriptor !== undefined) {
+        Object.defineProperty(globalThis, "crypto", descriptor);
+      }
+    }
+  });
+
+  it("随机源存在但没有 getRandomValues 时同样报错", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    Object.defineProperty(globalThis, "crypto", {
+      value: {},
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(() => newUlid()).toThrow(/密码学安全的随机源/);
+    } finally {
+      if (descriptor !== undefined) {
+        Object.defineProperty(globalThis, "crypto", descriptor);
+      }
+    }
+  });
 });
 
 describe("newId", () => {
@@ -68,6 +100,10 @@ describe("newId", () => {
     expect(ID_PREFIX.credential).toBe("cred_");
     expect(ID_PREFIX.alert_rule).toBe("alr_");
     expect(ID_PREFIX.alert).toBe("alt_");
+  });
+
+  it("不给 options 也能生成（时间戳与随机源都走缺省）", () => {
+    expect(newId("agent")).toMatch(/^agt_[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 });
 

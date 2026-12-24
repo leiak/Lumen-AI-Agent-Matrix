@@ -54,7 +54,7 @@
 import { Module } from "@nestjs/common";
 import { loadConfig } from "@agentvisor/config";
 
-import type { SecretCipher } from "../../application/credentials/secret-cipher";
+import type { SecretCipher } from "@agentvisor/agent-runtime";
 import {
   CreateOutboundCredentialUseCase,
   RevokeOutboundCredentialUseCase,

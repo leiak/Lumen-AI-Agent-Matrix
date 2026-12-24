@@ -263,7 +263,7 @@ curl -sS -H "Authorization: Bearer $USER_JWT" \
   "$BASE_URL/v1/projects/$PROJECT_ID/orchestrations/orc_01HZY3K9MNPQRSTVWXYZ01234AB" | jq '.data | {id, name, version}'
 ```
 
-**止损**：暂停新的编排提交（手段 6，或按 §6 发布"编排降级"公告）；**已提交的 workflow 不取消**——执行态镜像与真实状态仅差 p95 < 3s（M4-3），贸然取消会丢失已完成工作。**根因排查**：检查 Temporal Frontend 可达性与 namespace 隔离；`TEMPORAL_START_TIMEOUT_MS`（默认 10000）超时即返回 `50008 TEMPORAL_UNAVAILABLE`——`docker exec -i agentvisor-temporal tctl --namespace agentvisor workflow list | head -20`。**恢复**：Temporal 恢复后核对执行态镜像——`SELECT id, orchestration_id, temporal_run_id, status, started_at FROM orchestration_executions WHERE tenant_id = 'tn_HKJ6AZ058QXEZRJ6VZVHNK65B4' AND started_at > now() - interval '2 hours' LIMIT 20;`。**验证**：`run` 返回 200 且含 `{workflow_id, run_id}`；`orchestration_executions.node_states` 与 Temporal 真实状态一致（p95 延迟 < 3s）。
+**止损**：暂停新的编排提交（手段 6，或按 §6 发布"编排降级"公告）；**已提交的 workflow 不取消**——执行态镜像与真实状态仅差 p95 < 3s（M4-3），贸然取消会丢失已完成工作。**根因排查**：检查 Temporal Frontend 可达性与 namespace 隔离；`TEMPORAL_START_TIMEOUT_MS`（默认 10000）超时即返回 `50008 TEMPORAL_UNAVAILABLE`——`docker exec -i agentvisor-temporal tctl --namespace agentvisor workflow list | head -20`。**恢复**：Temporal 恢复后核对执行态镜像——`SELECT id, orchestration_id, temporal_run_id, status, started_at FROM orchestration_executions WHERE tenant_id = 'tn_HKJ6AZ058QXEZRJ6VZVHNK65B4' AND started_at > now() - interval '2 hours' LIMIT 20;`。**验证**：`run` 返回 **202** 且含 `{workflow_id, run_id, execution_id}`（恰好三项，C-129）；`orchestration_executions.node_states` 与 Temporal 真实状态一致（p95 延迟 < 3s）。
 
 ### 5.10 事件总线积压 / outbox 死信
 

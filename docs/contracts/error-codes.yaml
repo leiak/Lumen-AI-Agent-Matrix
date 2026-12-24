@@ -23,8 +23,8 @@
 # 裁决来源：docs/conflict-ledger.md（C-01..C-60）
 # 关联 ADR：ADR-0008（错误码与 HTTP 映射）、ADR-0002（契约冻结与变更流程）
 
-version: "1.3.0"
-updated_at: "2026-12-15"
+version: "1.5.0"
+updated_at: "2026-12-24"
 
 # ---------------------------------------------------------------------------
 # 分区定义：码段 → 类别
@@ -644,6 +644,39 @@ codes:
       required: [capability, reason]
     description: >
       SSE 事件序列违反契约（缺 start / 非 start 开头 / seq 非单调递增 / 缺 end 或 error）。
+
+  - code: 30016
+    http: 403
+    const: DANGEROUS_CAPABILITY_FORBIDDEN
+    name_zh: "危险能力未授权"
+    name_en: "dangerous capability forbidden"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [node_id, capability, agent_name]
+      required: [capability]
+    description: >
+      编排的 agent 节点引用了标记 dangerous 的能力，但节点未显式置 allow_dangerous: true。
+      该校验在**执行期**由平台节点执行器完成（不是保存期），因此失败落在执行态镜像上：
+      节点状态为 failed、error_code = 30016，整个编排随之失败（并按 compensate_with 补偿）。
+      与 30003 的区别：30003 是智能体明确拒绝该能力，30016 是**平台在发起调用前**拦下的治理拒绝。
+
+  - code: 30017
+    http: 504
+    const: ORCHESTRATION_NODE_TIMEOUT
+    name_zh: "编排节点超时"
+    name_en: "orchestration node timeout"
+    category: runtime
+    retryable: false
+    fatal: true
+    details:
+      fields: [node_id, timeout_ms]
+      required: [node_id]
+    description: >
+      编排里的某个节点在自身 timeout_ms（100 ~ 86400000）内没有结束。
+      平台在超时点中止该节点并把它标成 failed（error_code = 30017），整个编排随之失败。
+      人工审批节点用 approval_timeout_ms 表达同一个意思，超时按本码处理（等待超时按超时失败处理）。
 
   # ================= 4xxxx 认证 / 授权 / 配额 / 租户边界 =================
   - code: 40001

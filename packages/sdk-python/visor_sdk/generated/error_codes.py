@@ -2,7 +2,7 @@
 # 本文件由代码生成器自动生成 —— **禁止手工编辑**（ES-03）。
 # 生成器：tools/codegen/error-codes.ts（Python）
 # 真源：  docs/contracts/error-codes.yaml
-# 真源版本：1.3.0（更新于 2026-12-15）
+# 真源版本：1.5.0（更新于 2026-12-24）
 # --------------------------------------------------------------------------
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from enum import IntEnum
 from typing import Dict, Final, Optional, Tuple
 
-ERROR_CODE_TABLE_VERSION: Final[str] = "1.3.0"
+ERROR_CODE_TABLE_VERSION: Final[str] = "1.5.0"
 
 
 class ErrorCode(IntEnum):
@@ -60,6 +60,8 @@ class ErrorCode(IntEnum):
     OUTPUT_SCHEMA_VIOLATION = 30013
     CAPABILITY_NOT_FOUND = 30014
     STREAM_PROTOCOL_VIOLATION = 30015
+    DANGEROUS_CAPABILITY_FORBIDDEN = 30016
+    ORCHESTRATION_NODE_TIMEOUT = 30017
     PROJECT_FORBIDDEN = 40001
     UNAUTHENTICATED = 40002
     TENANT_FORBIDDEN = 40003
@@ -128,6 +130,8 @@ ERROR_CODE_META: Final[Dict[int, Tuple[int, str, str, str, bool, bool]]] = {
     30013: (502, "output schema violation", "输出不符合 Schema", "runtime", false, true),
     30014: (404, "capability not declared", "能力未声明", "runtime", false, true),
     30015: (502, "stream protocol violation", "流式协议违规", "runtime", false, true),
+    30016: (403, "dangerous capability forbidden", "危险能力未授权", "runtime", false, true),
+    30017: (504, "orchestration node timeout", "编排节点超时", "runtime", false, true),
     40001: (403, "project forbidden", "无项目权限", "security", false, true),
     40002: (401, "unauthenticated", "未认证", "security", false, true),
     40003: (403, "tenant forbidden", "无租户权限", "security", false, true),
@@ -197,6 +201,8 @@ HTTP_STATUS_BY_CODE: Final[Dict[int, int]] = {
     30013: 502,
     30014: 404,
     30015: 502,
+    30016: 403,
+    30017: 504,
     40001: 403,
     40002: 401,
     40003: 403,
