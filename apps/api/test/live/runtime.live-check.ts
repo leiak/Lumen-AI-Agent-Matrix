@@ -66,13 +66,13 @@ import request from "supertest";
 import { createLogger } from "@agentvisor/logger";
 import { ERROR_CODES, newId } from "@agentvisor/protocol";
 
-import { TaskPoller } from "../../src/application/runtime/task-poller";
+import { TaskPoller } from "@agentvisor/task-runtime/application";
 import { LocalEnvelopeCipher } from "@agentvisor/agent-runtime";
 import {
   DATABASE_POOL,
   REDIS_COUNTER_CLIENT,
 } from "../../src/infrastructure/infrastructure.module";
-import { signRequest } from "../../src/infrastructure/runtime/s3-task-result.store";
+import { signRequest } from "@agentvisor/task-runtime/infrastructure";
 import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver";
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";

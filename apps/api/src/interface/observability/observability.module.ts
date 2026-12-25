@@ -58,7 +58,7 @@ import { PostgresAgentProjectScopeRepository } from "../../infrastructure/health
 import {
   PostgresCallRecordRepository,
   PostgresCallTraceScopeResolver,
-} from "../../infrastructure/runtime/postgres-call-record.repository";
+} from "@agentvisor/agent-runtime/infrastructure";
 import { AgentsModule } from "../agents/agents.module";
 import { ProjectScopeModule } from "../http/project-scope.module";
 import { ProjectScopeResolverRegistry } from "../http/project-scope";

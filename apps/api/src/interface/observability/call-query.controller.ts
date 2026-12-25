@@ -40,7 +40,7 @@ import {
   type CallRecordView,
   type CallTraceView,
 } from "../../application/observability/call-query.usecase";
-import { CALL_KINDS, CALL_OUTCOMES } from "../../application/runtime/call-record.repository";
+import { CALL_KINDS, CALL_OUTCOMES } from "@agentvisor/agent-runtime";
 import { AllowPrincipalTypes, AuthGuard } from "../auth/auth.guard";
 import { Ctx } from "../http/ctx.decorator";
 import {

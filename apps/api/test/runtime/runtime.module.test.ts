@@ -29,7 +29,7 @@ import { ProjectScopeResolverRegistry } from "../../src/interface/http/project-s
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { RuntimeModule } from "../../src/interface/runtime/runtime.module";
-import { TaskPollerScheduler } from "../../src/infrastructure/runtime/task-poller.scheduler";
+import { TaskPollerScheduler } from "@agentvisor/task-runtime/infrastructure";
 
 /**
  * 最小可用配置。

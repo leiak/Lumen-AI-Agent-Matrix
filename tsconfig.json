@@ -7,6 +7,19 @@
       "@agentvisor/protocol": ["packages/protocol/src/index.ts"],
       "@agentvisor/orchestration": ["packages/orchestration/src/index.ts"],
       "@agentvisor/agent-runtime": ["packages/agent-runtime/src/index.ts"],
+      "@agentvisor/agent-runtime/domain": ["packages/agent-runtime/src/domain/index.ts"],
+      "@agentvisor/agent-runtime/application": ["packages/agent-runtime/src/application/index.ts"],
+      "@agentvisor/agent-runtime/infrastructure": [
+        "packages/agent-runtime/src/infrastructure/index.ts"
+      ],
+      "@agentvisor/agent-runtime/testing": ["packages/agent-runtime/test/support/fakes.ts"],
+      "@agentvisor/task-runtime": ["packages/task-runtime/src/index.ts"],
+      "@agentvisor/task-runtime/domain": ["packages/task-runtime/src/domain/index.ts"],
+      "@agentvisor/task-runtime/application": ["packages/task-runtime/src/application/index.ts"],
+      "@agentvisor/task-runtime/infrastructure": [
+        "packages/task-runtime/src/infrastructure/index.ts"
+      ],
+      "@agentvisor/task-runtime/testing": ["packages/task-runtime/test/support/fakes.ts"],
       "@agentvisor/config": ["packages/config/src/index.ts"],
       "@agentvisor/logger": ["packages/logger/src/index.ts"],
       "@agentvisor/telemetry": ["packages/telemetry/src/index.ts"],
@@ -28,6 +41,7 @@
       "@agentvisor/tenancy": ["packages/tenancy/src/index.ts"],
       "@agentvisor/adapter-sdk": ["packages/adapter-sdk/src/index.ts"],
       "@agentvisor/test-utils": ["packages/test-utils/src/index.ts"],
+      "@agentvisor/test-utils/testing": ["packages/test-utils/src/testing/index.ts"],
       "@agentvisor/sdk-typescript": ["packages/sdk-typescript/src/index.ts"]
     }
   },

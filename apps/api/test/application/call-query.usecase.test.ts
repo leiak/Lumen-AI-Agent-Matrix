@@ -23,7 +23,7 @@ import type {
   CallRecordRepository,
   CallTraceScope,
   CallTraceScopeResolver,
-} from "../../src/application/runtime/call-record.repository";
+} from "@agentvisor/agent-runtime";
 import {
   GetCallTraceUseCase,
   ListCallsUseCase,

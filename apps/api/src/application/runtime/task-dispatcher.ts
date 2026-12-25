@@ -26,18 +26,7 @@
 
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import type { TaskDispatcher } from "./task.repository";
-
-/**
- * 唤醒信号端口。
- *
- * 抽象成端口是为了让应用层不依赖具体的调度器实现——
- * 调度器住在基础设施层（持有定时器），应用层只管"喊一嗓子"。
- */
-export interface TaskWakeup {
-  /** 唤醒执行器（**不阻塞**、**不抛错**）。 */
-  wake(): void;
-}
+import type { TaskDispatcher, TaskWakeup } from "@agentvisor/task-runtime/application";
 
 /** 基于轮询器的任务投递器。 */
 export class PollingTaskDispatcher implements TaskDispatcher {

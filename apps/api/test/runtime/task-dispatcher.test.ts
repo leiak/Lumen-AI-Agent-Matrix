@@ -13,7 +13,7 @@
  * 但任务行其实已经在库里了。契约要求：投递失败让任务停在 `pending`，
  * 由 24 小时上限兜底（I-14）。
  *
- * 用例编号：TC-DISPATCH-1 ~ TC-DISPATCH-2、CTC-CANCEL-1 ~ CTC-CANCEL-2。
+ * 用例编号：TC-DISPATCH-1 ~ TC-DISPATCH-2、TC-CANCEL-1 ~ TC-CANCEL-2。
  */
 
 import { AgentTaskCancellationDispatcher } from "../../src/application/runtime/task-cancellation.dispatcher";
@@ -22,13 +22,12 @@ import {
   FakeInvocationTargetRepository,
   FakeOutboundAgentClient,
   FakeOutboundCredentialResolver,
-  FakeTaskRepository,
   FakeCallRecordRepository,
   capabilityDeclarations,
   invocationRoute,
-  taskRecord,
-} from "../support/runtime-fakes";
-import { AgentInvocationService } from "../../src/application/runtime/agent-invocation.service";
+} from "@agentvisor/agent-runtime/testing";
+import { FakeTaskRepository, taskRecord } from "@agentvisor/task-runtime/testing";
+import { AgentInvocationService } from "@agentvisor/agent-runtime";
 
 describe("任务投递", () => {
   describe("TC-DISPATCH-1 唤醒轮询器", () => {
@@ -115,7 +114,7 @@ describe("任务取消投递", () => {
     request_id: "req_2K8QF3M5T7X9B1C3D5F7H9J2M4",
   };
 
-  describe("CTC-CANCEL-1 传导到智能体", () => {
+  describe("TC-CANCEL-1 传导到智能体", () => {
     it("解析受理时的部署并投递取消", async () => {
       const { dispatcher, client, tasks } = buildDispatcher();
       await tasks.create(CTX, taskRecord({ status: "running" }));
@@ -130,7 +129,7 @@ describe("任务取消投递", () => {
     });
   });
 
-  describe("CTC-CANCEL-2 失败只告警", () => {
+  describe("TC-CANCEL-2 失败只告警", () => {
     it("任务不存在 → 返回 false，不抛错", async () => {
       const { dispatcher } = buildDispatcher();
 

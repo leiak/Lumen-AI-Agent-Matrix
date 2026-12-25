@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
     }
   },
   "files": [
@@ -19,9 +23,19 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "@types/pg": "^8.11.10"
   },
   "dependencies": {
-    "@agentvisor/protocol": "workspace:*"
+    "@agentvisor/protocol": "workspace:*",
+    "@agentvisor/tenancy": "workspace:*",
+    "pg": "^8.13.1"
+  },
+  "typesVersions": {
+    "*": {
+      "testing": [
+        "dist/testing/index.d.ts"
+      ]
+    }
   }
 }

@@ -24,8 +24,11 @@
 
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import type { AgentInvocationService } from "./agent-invocation.service";
-import type { TaskCancellationDispatcher, TaskRepository } from "./task.repository";
+import type { AgentInvocationService } from "@agentvisor/agent-runtime";
+import type {
+  TaskCancellationDispatcher,
+  TaskRepository,
+} from "@agentvisor/task-runtime/application";
 
 /** 通过智能体传导取消的投递器。 */
 export class AgentTaskCancellationDispatcher implements TaskCancellationDispatcher {

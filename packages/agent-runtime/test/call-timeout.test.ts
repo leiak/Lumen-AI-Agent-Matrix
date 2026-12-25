@@ -18,7 +18,7 @@ import {
   CALL_TIMEOUT_MAX_MS,
   CALL_TIMEOUT_MIN_MS,
   effectiveCallTimeoutMs,
-} from "../src/call-timeout";
+} from "../src/domain/call-timeout";
 
 describe("TC-TIMEOUT-DOM-1 三者取最小", () => {
   it("Manifest 60s、请求 5s、部署 30s → 取 5s（请求只能收紧）", () => {

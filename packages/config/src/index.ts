@@ -58,6 +58,14 @@ export const baseEnvSchema = z.object({
   /** 轮询器每轮**每个租户**最多取多少条 `pending` 任务。 */
   PLATFORM_TASK_POLL_BATCH_SIZE: z.coerce.number().int().positive().default(50),
   /**
+   * 异步任务轮询周期（秒）。
+   *
+   * api 进程内轮询用的是**硬编码**的 1 秒（本地形态，任务量小）；
+   * 生产由 `worker-task` 独立 Deployment 承担时，这个进程**没有别的旋钮**——
+   * 周期直接决定"受理 → 执行"的延迟与数据库的轮询压力。
+   */
+  PLATFORM_TASK_POLL_INTERVAL_SEC: z.coerce.number().int().positive().default(1),
+  /**
    * 保留期清理**每批**最多删除多少行。
    *
    * 一批一个事务（`docs/security/data-retention-and-masking.md` §4.1「事务」行）：
@@ -446,6 +454,7 @@ export function loadConfig(options: LoadOptions = {}): LoadResult {
     PLATFORM_RESULT_INLINE_MAX_BYTES: source["PLATFORM_RESULT_INLINE_MAX_BYTES"],
     PLATFORM_TASK_POLLER_ENABLED: source["PLATFORM_TASK_POLLER_ENABLED"],
     PLATFORM_TASK_POLL_BATCH_SIZE: source["PLATFORM_TASK_POLL_BATCH_SIZE"],
+    PLATFORM_TASK_POLL_INTERVAL_SEC: source["PLATFORM_TASK_POLL_INTERVAL_SEC"],
     PLATFORM_RETENTION_BATCH_SIZE: source["PLATFORM_RETENTION_BATCH_SIZE"],
 
     DATABASE_URL: source["DATABASE_URL"],

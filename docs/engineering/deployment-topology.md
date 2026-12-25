@@ -110,6 +110,18 @@ flowchart TB
 
 **规则 DT-04**：`agentvisor-orchestration-worker` 的优雅停机窗口必须**长于** api（20 秒 vs 10 秒）。Temporal worker 收到 SIGTERM 后需完成当前 activity 的 heartbeat 与让出，否则 workflow 被判超时并重试，直接放大执行态镜像滞后（M4-3 要求镜像延迟 p95 < 3 s）。
 
+**3.4 异步任务执行进程（`agentvisor-worker-task`）**：这是**纯后台进程**——它用 `createApplicationContext` 启动，**不监听 HTTP**，因此**没有业务端点**（`/healthz` / `/readyz` 属运维端点，见 3.2）。它有三个旋钮，全部来自环境变量（[配置清单 §1](../operations/config-env.md)）：
+
+| 旋钮                   | 变量                              | 默认值 | 作用                                                              |
+| ---------------------- | --------------------------------- | ------ | ----------------------------------------------------------------- |
+| 轮询周期               | `PLATFORM_TASK_POLL_INTERVAL_SEC` | `1`    | 每轮之间的间隔；**直接决定"受理 → 执行"的延迟**与数据库的轮询压力 |
+| 每轮每租户的取任务批量 | `PLATFORM_TASK_POLL_BATCH_SIZE`   | `50`   | 批量越大吞吐越高，但单轮占用连接池的时间也越长                    |
+| 24 小时上限            | `PLATFORM_TASK_MAX_HOURS`         | `24`   | 超过未完成的置终态 `timeout` 并记 `30009`                         |
+
+> **为什么轮询周期要单列一个变量**：api 进程内的轮询是**硬编码**的 1 秒（本地形态，任务量小）；生产上由 `worker-task` 独立 Deployment 承担时，这个进程**没有别的旋钮**——周期就是它唯一的调节手段。`PLATFORM_TASK_POLLER_ENABLED` **管不到它**：那个开关只决定 api 进程内要不要轮询（本地形态），worker 存在的意义**就是**轮询。
+>
+> **扩缩容维度**按在途任务数（见 3.2）；受理侧（api）加的水位与执行侧（worker）减的水位**必须是同一个 Redis 键**（`tenant:{tenant_id}:project:{project_id}:inflight_tasks` + `RATE_LIMIT_REDIS_KEY_PREFIX`）——键不一致则在途任务数只增不减，限流会在跑了一段时间之后把整个租户拒之门外（CT-111 / RQ-19）。
+
 ## 4. 有状态依赖
 
 | 依赖              | 本地端口                 | 生产形态                                    | 高可用方式                                     | 备份与恢复                                                             | 故障时的降级行为                                                                                                                                                                                                          |

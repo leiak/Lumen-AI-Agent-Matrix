@@ -5,7 +5,7 @@
 
 **执行环境**：Windows 11 · Python 3.11.15 · `jsonschema` / `PyYAML` / `openapi-spec-validator` 0.9.0 · Docker（`postgres:16-alpine`，PostgreSQL 16.15）· Node 20 + pnpm workspace
 
-**执行时间**：2026-12-12（首轮）· 2026-12-13（增量：关闭 OI-03 / OI-04，新增 ADR-0015 与 V-15）· 2026-12-14（工程基座：Monorepo / CI / 迁移链 / 代码生成流水线，新增 ADR-0016 与 V-16）· 2026-12-14（M1 注册切片落地：注册领域内核 / 用例 / HTTP 端点 / 契约测试，新增 V-17）· 2026-12-15（M1 部署期望态切片落地：部署级 enable / disable 端点 + C-80 裁决）· 2026-12-15（M1 出向凭证切片落地：自持 / 托管两形态 + 四个凭证端点 + 两个信封加密提供方 + C-81 裁决，49 条 `TC-CRED-OUT-*` 用例）· 2026-12-17（L-15 解除：凭证仓储的**真实数据库联调**落地，`TC-CRED-LIVE-1 ~ LIVE-14` **14/14 PASS**，并入 `run_all_gates.sh` 的 **L-15** 门禁项）· 2026-12-17（M1 容量基线**首次实测**：新增 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**，M1-2 p99 = 0.031 ms 达标、M1-1 p99 = 576 ms 本地档超标且**归因到 argon2id + libuv 线程池**，目录读首次拿到基线并回填 §7，§17.16 / V-18 · 2026-12-18（**本地栈实拉**：15 个服务全部拉起并被宿主访问，`ST-1 ~ ST-9` **26/26** + 演示链路 `DF-1 ~ DF-7` **7/7** 全通过，**L-1 解除**；新增 `TC-IDLE-WORKER-*` / `TC-DEMO-PATH-*` 两族用例与规则 **CT-62 / CT-63**）· 2026-12-18（**D10 修复**：单元测试在满载环境下因 argon2 生产成本随机变红，已把**测试成本与生产成本分离**（生产参数一个字节未改），新增 `TC-KEY-MAT-*` **6** 条用例与规则 **CT-64** / **ES-84**，变异检查 **M3 / M4**）· 2026-12-18（**D11 修复**：真实库联调脚本的就绪判据不再把 initdb 的**临时服务器**当成最终服务器——改为「**PID 1 是 postgres**」+ 真查询 `select 1`；`credentials.live-check.ts` **连续 3 次** 14/14 PASS）· 2026-12-21（**V-26 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-02 列表页 / V-03 详情页**，**60 条 Vitest 用例**全通过，Node 侧 **135 套件 / 1,999 用例**全通过，一键门禁 **32 项全 PASS**；新增 **ES-85 / ES-86 / ES-87 / CI-31** 与生成器 `tools/codegen/console-limits.ts`；抓到并修复 **7 处缺陷**，最重的是 **CV-11 违规**——前端硬编码权重上下界，改为从 OpenAPI schema 生成 + 零漂移守卫）· 2026-12-22（**V-27 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-05 调用记录页 / V-05b 调用链路页**，**Vitest 89 条用例（10 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**；新增 **CV-09a / CV-19a / CV-20a / CV-21a / CV-21b / ES-88** 与未决问题 **OI-07**；抓到并修复 **8 处缺陷**，最重的是**生成物被 Prettier 重排致 `codegen:check` 报漂移**——根因是 Prettier 的 ignore 文件按 **cwd** 解析，已改为"生成物与 Prettier 幂等"））· 2026-12-23（**V-28 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-06 异步任务页**，**Vitest 120 条用例（13 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**，最重的是**文档写了契约里根本不存在的枚举值 `queued`**（同类还有 `acknowledged`）——两者都被新增的 CE-1 机检当场抓住）· 2026-12-24（**V-32 保留期清理切片**：`packages/retention` + `apps/worker-cleanup` 落地逐（租户, 表）分批清理与清理审计，**编号用例 75 条**（`TC-RET-*`）全通过，一键门禁 **26** 项全 PASS；新增 **CT-105 ~ CT-109**、机检门禁 **RET-1 ~ RET-9** 与规则 **ES-94**；抓到 **4 处缺陷**，最重的是**文档里的 `DELETE ... LIMIT` 根本不是合法 PostgreSQL 语法**）
+**执行时间**：2026-12-12（首轮）· 2026-12-13（增量：关闭 OI-03 / OI-04，新增 ADR-0015 与 V-15）· 2026-12-14（工程基座：Monorepo / CI / 迁移链 / 代码生成流水线，新增 ADR-0016 与 V-16）· 2026-12-14（M1 注册切片落地：注册领域内核 / 用例 / HTTP 端点 / 契约测试，新增 V-17）· 2026-12-15（M1 部署期望态切片落地：部署级 enable / disable 端点 + C-80 裁决）· 2026-12-15（M1 出向凭证切片落地：自持 / 托管两形态 + 四个凭证端点 + 两个信封加密提供方 + C-81 裁决，49 条 `TC-CRED-OUT-*` 用例）· 2026-12-17（L-15 解除：凭证仓储的**真实数据库联调**落地，`TC-CRED-LIVE-1 ~ LIVE-14` **14/14 PASS**，并入 `run_all_gates.sh` 的 **L-15** 门禁项）· 2026-12-17（M1 容量基线**首次实测**：新增 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**，M1-2 p99 = 0.031 ms 达标、M1-1 p99 = 576 ms 本地档超标且**归因到 argon2id + libuv 线程池**，目录读首次拿到基线并回填 §7，§17.16 / V-18 · 2026-12-18（**本地栈实拉**：15 个服务全部拉起并被宿主访问，`ST-1 ~ ST-9` **26/26** + 演示链路 `DF-1 ~ DF-7` **7/7** 全通过，**L-1 解除**；新增 `TC-IDLE-WORKER-*` / `TC-DEMO-PATH-*` 两族用例与规则 **CT-62 / CT-63**）· 2026-12-18（**D10 修复**：单元测试在满载环境下因 argon2 生产成本随机变红，已把**测试成本与生产成本分离**（生产参数一个字节未改），新增 `TC-KEY-MAT-*` **6** 条用例与规则 **CT-64** / **ES-84**，变异检查 **M3 / M4**）· 2026-12-18（**D11 修复**：真实库联调脚本的就绪判据不再把 initdb 的**临时服务器**当成最终服务器——改为「**PID 1 是 postgres**」+ 真查询 `select 1`；`credentials.live-check.ts` **连续 3 次** 14/14 PASS）· 2026-12-21（**V-26 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-02 列表页 / V-03 详情页**，**60 条 Vitest 用例**全通过，Node 侧 **135 套件 / 1,999 用例**全通过，一键门禁 **32 项全 PASS**；新增 **ES-85 / ES-86 / ES-87 / CI-31** 与生成器 `tools/codegen/console-limits.ts`；抓到并修复 **7 处缺陷**，最重的是 **CV-11 违规**——前端硬编码权重上下界，改为从 OpenAPI schema 生成 + 零漂移守卫）· 2026-12-22（**V-27 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-05 调用记录页 / V-05b 调用链路页**，**Vitest 89 条用例（10 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**；新增 **CV-09a / CV-19a / CV-20a / CV-21a / CV-21b / ES-88** 与未决问题 **OI-07**；抓到并修复 **8 处缺陷**，最重的是**生成物被 Prettier 重排致 `codegen:check` 报漂移**——根因是 Prettier 的 ignore 文件按 **cwd** 解析，已改为"生成物与 Prettier 幂等"））· 2026-12-23（**V-28 控制台前端切片**：react-router + TanStack Query + ECharts 落地 **V-06 异步任务页**，**Vitest 120 条用例（13 个文件）全通过**，Node 侧 **135 套件 / 2,000 用例**全通过，一键门禁 **32 项全 PASS**（项数不变，M0-12 判据升级为"覆盖率 + 枚举闭集 CE-1~CE-3"）；新增 **CV-48**；抓到并修复 **8 处缺陷**，最重的是**文档写了契约里根本不存在的枚举值 `queued`**（同类还有 `acknowledged`）——两者都被新增的 CE-1 机检当场抓住）· 2026-12-24（**V-32 保留期清理切片**：`packages/retention` + `apps/worker-cleanup` 落地逐（租户, 表）分批清理与清理审计，**编号用例 75 条**（`TC-RET-*`）全通过，一键门禁 **26** 项全 PASS；新增 **CT-105 ~ CT-109**、机检门禁 **RET-1 ~ RET-9** 与规则 **ES-94**；抓到 **4 处缺陷**，最重的是**文档里的 `DELETE ... LIMIT` 根本不是合法 PostgreSQL 语法**）· 2026-12-25（**V-33 异步任务执行切片**：`packages/task-runtime` + `packages/agent-runtime` + `apps/worker-task` 落地异步任务的**执行侧**，**编号用例 57 条**（11 个系列）全通过，全仓 **188 套件 / 2,836 用例**全通过、覆盖率 **93.23 %**；新增 **ES-95**、规则 **CT-110 ~ CT-113** 与规则 **SA-01 / SA-02**，台账 **126** 条（C-132）；抓到 **8 处缺陷**，最重的是**`apps/api` 用了一个没声明的依赖**——`pnpm build` 直接炸；以及**包的根入口从未被任何用例加载**——它坏掉了，测试也是绿的）
 
 **一键复现**：
 
@@ -19,7 +19,7 @@ bash tools/contract-check/run_all_gates.sh
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收清单
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号与断言判据
-- [冲突裁决台账](docs/conflict-ledger.md) —— 125 条冲突的唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 126 条冲突的唯一落点
 
 ---
 
@@ -72,6 +72,7 @@ bash tools/contract-check/run_all_gates.sh
 
 | V-31 | 告警评估引擎切片（第 9 项落地） | **独立进程 `apps/worker-alert`**（60s 循环）+ `packages/alert` + `packages/metrics`；**编号用例 194 条**（`TC-ALERT-*` **174** + `TC-METRIC-*` **20**，无重号）；**降级矩阵每一格都有断言**——查询**抛错** → 本轮**零副作用**、查询**成功无结果**按 0、**空目标集合是"跳过"**、alternation 超长**分批不截断**；覆盖率 `packages/alert` **97.79 %** / `apps/worker-alert` **88.61 %**；全仓 **177** 套件 / **2744** 用例全通过；门禁 **25** 项全 PASS；新增 **CT-100 ~ CT-104** | ✅ **PASS**（**实栈端到端闭环仍待办**） |
 | V-32 | M5 保留期清理切片（第 10 项落地） | **独立进程 `apps/worker-cleanup`** + `packages/retention`；**编号用例 75 条**（`TC-RET-*` **8** 个系列，无重号）；**八张表**逐（租户, 表）分批删除并写审计；**保留期不硬编码**（读 `platform_settings.retention.default`）；覆盖率 `packages/retention`（domain **92.85 %** / application **97.77 %** / infrastructure **97.43 %**）、`apps/worker-cleanup` **97.43 %**；新增 **CT-105 ~ CT-109** 与机检门禁 **RET-1 ~ RET-9**；全仓 **185** 套件 / **2,817** 用例全通过；一键门禁 **33** 项全 PASS（含 Docker 项） | ✅ **PASS**（**实栈端到端闭环仍待办**） |
+| V-33 | M5 异步任务执行切片（第 11 项落地 · worker-task） | **独立进程 `apps/worker-task`**（**无 HTTP 表面**）+ `packages/task-runtime`（异步任务执行垂直切片）+ `packages/agent-runtime`（出向调用垂直切片，扩充）；**编号用例 57 条**（**11** 个系列，无重号）；**状态机只有一份**（受理侧与执行侧共用，ES-95）；垂直切片**零包间依赖**（`TaskInvocationGateway` 由 `AgentInvocationService.invokeLocked()` **结构化满足**，CT-113）；**水位键两侧逐字一致**（CT-111 / RQ-19）；覆盖率 `packages/task-runtime` **90.03 %** / `packages/agent-runtime` **91.68 %** / `apps/worker-task` **88.33 %**；新增 **ES-95**、**CT-110 ~ CT-113**、规则 **SA-01 / SA-02**，台账 **126** 条（C-132）；抓到 **8 处缺陷**（最重的是 **`apps/api` 用了一个没声明的依赖** → `pnpm build` 直接炸）；全仓 **188** 套件 / **2,836** 用例全通过，覆盖率 **93.23 %** | ✅ **PASS**（**实栈端到端闭环仍待办**） |
 
 **总评：31 项全部 PASS，0 项 FAIL，0 项受限跳过。**
 
@@ -3522,16 +3523,117 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
+## 33. V-33 异步任务执行切片（第 11 项落地 · worker-task）
+
+### 33.1 这一轮做完了什么
+
+异步任务此前**只有受理、没有执行者**：受理在 `apps/api`（落 `tasks` 行、返回 `task_id` 与 `poll_url`），
+但仓库里**没有任何进程会去把 `pending` 的任务取出来执行**——任务停在 `pending`，
+直到 24 小时上限把它置成 `timeout`（`30009`）。这一轮把**执行侧**补齐，落成三个单元：
+
+| 单元           | 位置                     | 承担什么                                                                 |
+| -------------- | ------------------------ | ------------------------------------------------------------------------ |
+| **共享领域包** | `packages/task-runtime`  | 任务状态机、24 小时上限、结果外置门槛、轮询器、执行器、九个端口（ES-95） |
+| **共享领域包** | `packages/agent-runtime` | 出向调用切片：调用编排、Redis 计数、凭证解析、信封加密（这一轮**扩充**） |
+| **独立进程**   | `apps/worker-task`       | 装配、轮询、触发执行；**不监听 HTTP**，生产是独立 Deployment（2 副本）   |
+
+代码跟着规则走：**9 个源文件 + 8 个测试文件**从 `apps/api` 移进两个包（`git mv`，**编号一个没改**，CT-18），
+`apps/api` 侧改为**依赖**包而不是自己持有一份。
+
+### 33.2 为什么执行必须是**独立进程**
+
+| 理由                   | 说明                                                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **执行会长时间占资源** | 一次出向调用可能跑满 `timeout_ms`（上限 600 秒）；放在 API 副本的请求线程里，会把受理接口的延迟与容量一起拖垮    |
+| **执行是后台的**       | 受理接口**只负责受理**——它必须**立刻返回** `task_id`，而不是等任务跑完；执行因此天然是"下一次轮询才发生"的事     |
+| **扩缩容节奏不同**     | API 按**流量**扩缩容；执行侧按**在途任务数**扩缩容。两个节奏绑在一起，要么执行侧跟着流量抖，要么受理侧跟着积压抖 |
+| **失败要能独立重启**   | 执行失败只影响**那一个任务**（落终态并记错误码），不该牵动受理接口的可用性                                       |
+
+进程形态因此是 `createApplicationContext`——**没有 HTTP 表面**。这意味着这一族的断言
+**不能**落在"调接口看返回码"上，只能落在**状态迁移与副作用**上：任务落到哪个状态、
+结果是内联还是外置、水位减没减掉、两轮轮询会不会重叠（规则 CT-112）。
+
+### 33.3 这一轮真正想钉死的四条纪律
+
+| 纪律                                       | 落地                                                                                                                                                                          | 用例                                                |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| **两份状态机等于没有状态机**（ES-95）      | 状态机**只有一份**，住在 `packages/task-runtime`；受理侧（api）与执行侧（worker）**共用**它                                                                                   | `TC-ASYNC-DOM-*` / `TC-TASK-PKG-1`                  |
+| **垂直切片之间禁止互相依赖**（ES-14）      | `packages/task-runtime` **不 import** `packages/agent-runtime`；出向调用走**本包自声明**的 `TaskInvocationGateway`，由 `AgentInvocationService.invokeLocked()` **结构化满足** | `TC-TASK-PKG-5` / `TC-POLLER-1`                     |
+| **水位必须减得掉**（RQ-19 / CT-111）       | 受理侧加一与执行侧减一必须是**同一个 Redis 键** `tenant:{tenant_id}:project:{project_id}:inflight_tasks`（前缀 `RATE_LIMIT_REDIS_KEY_PREFIX`）                                | `TC-TASK-MOD-6` / `TC-TASK-APP-13`                  |
+| **`worker-task` 没有 HTTP 表面**（CT-112） | 根模块**不注册任何 controller**；轮询周期**只**来自 `PLATFORM_TASK_POLL_INTERVAL_SEC`；`PLATFORM_TASK_POLLER_ENABLED` **管不到它**                                            | `TC-TASK-MOD-1` / `TC-TASK-MOD-3` / `TC-TASK-MOD-4` |
+
+**"结构化满足"为什么不需要适配器类**：端口是**形状**而不是引用。`TaskInvocationGateway`
+声明的 `invokeLocked()` 签名，`AgentInvocationService` 恰好满足——TypeScript 的结构化类型
+让两者在**编译期**就接得上，不需要 `import`，也不需要写一个 `AgentRuntimeInvocationGatewayAdapter`。
+这与 `packages/retention` 声明 `RetentionTenantDirectory` 的先例同构（ES-14 / ES-95 / CT-113）。
+
+### 33.4 用例与统计
+
+| 单元                     | 套件 | 用例   | 覆盖率（语句 / 分支 / 函数 / 行）         |
+| ------------------------ | ---- | ------ | ----------------------------------------- |
+| `packages/task-runtime`  | 7    | **66** | **90.03 % / 66.67 % / 85.53 % / 90.63 %** |
+| `packages/agent-runtime` | 8    | **86** | **91.68 % / 74.23 % / 87.90 % / 91.71 %** |
+| `apps/worker-task`       | 1    | **12** | **88.33 % / 40.00 % / 96.15 % / 89.47 %** |
+
+**编号用例 57 条**，落在 **11** 个 `TC-*` 场景系列上
+（`TC-TASK-MOD` 12 / `TC-TASK-PKG` 6 / `TC-POLLER` 4 / `TC-SCHED` 5 /
+`TC-COUNTER-CLIENT` 3 / `TC-COUNTER-LAZY` 3 / `TC-COUNTER-REDIS` 6 /
+`TC-STORAGE-S3` 4 / `TC-RUNTIME-REPO` 10 / `TC-DISPATCH` 2 / `TC-CANCEL` 2，**无重号**）。
+
+全仓：**188 套件 / 2,836 用例**全通过；覆盖率 **93.23 % / 80.37 % / 92.76 % / 93.22 %**（语句 / 分支 / 函数 / 行）；一键门禁 **26 项全 PASS**（`--skip-docker`；ESLint 0 违规、`tsc --noEmit` 0 错误、`pnpm build` 26/26 任务成功）。
+
+> **`apps/worker-task` 的分支覆盖率 40 % 偏低**：主要集中在模块装配里的**可选依赖**分支
+> （Redis 客户端是否支持 `disconnect`、连接池是否可用）。这两条分支**各只覆盖了一侧**，
+> 是本切片已知的**待补测项**；它不影响全局门槛（`./apps/` 聚合仍达标），但单看这个进程是不够的。
+
+> **跑子集时的覆盖率陷阱**：`collectCoverageFrom` 收的是**全仓**的 `packages/*/src` 与 `apps/*/src`，
+> 所以只跑 `packages/task-runtime packages/agent-runtime apps/worker-task` 时，
+> **没跑的包会以 0% 计入**——看着像覆盖率暴跌，其实是**没跑到**。要看真实数字必须跑全仓。
+
+### 33.5 这一轮**发现并修复**的实现缺陷
+
+| #   | 发现                                                                                              | 后果                                                                                                                                                                     | 修复                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **`packages/task-runtime` 的根入口从未被任何用例加载**                                            | 根 barrel 是一条**没人走过的路**——它坏掉了，用例**也是绿的**（所有用例都从子路径导入）                                                                                   | 新增 `packages/task-runtime/test/index.test.ts`（`TC-TASK-PKG-1` ~ `6`，与 `packages/alert/test/index.test.ts` 同构）；根入口覆盖率 **0 % → 100 %**，包的函数覆盖率 **75.00 % → 85.53 %** |
+| 2   | `apps/api/test/runtime/task-dispatcher.test.ts` 里的编号前缀写成了 **`CTC-CANCEL-1/2`**           | 违反编号格式（规则 TS-20 / CT-18）——编号不是 `TC-<域>-<序号>` 就**登记不进 §13.2**                                                                                       | 改为 `TC-CANCEL-1/2`，并在[契约测试 §13.1](./docs/engineering/testing/contract-testing.md) 的域清单登记 `CANCEL`                                                                          |
+| 3   | 两个测试文件的**头注释声明的编号范围与实际用例不符**                                              | `TC-STORAGE-S3-*` 头写 `1 ~ 6` 实为 **4** 条；`TC-SCHED-*` 头写 `1 ~ 4` 实为 **5** 条                                                                                    | 两处头注释改为实际范围                                                                                                                                                                    |
+| 4   | **文档侧的编号漂移**                                                                              | `TC-OBS-REPO-*` 登记为 `1~14` 实为 `1~3`；`TC-COUNTER-REDIS-*` 登记为 `1~5` 实为 `1~6`；`TC-POLLER-*` / `TC-COUNTER-CLIENT-*` / `TC-COUNTER-LAZY-*` **三个系列从未登记** | §13.2 修正 2 处计数 + 补登记 6 行                                                                                                                                                         |
+| 5   | **§15 规则汇总表停在 `CT-104`**，而 §11.20 早已定义 `CT-105 ~ CT-109`                             | "规则汇总表"名不副实——汇总表比正文**少 9 条**规则                                                                                                                        | 补齐 `CT-105 ~ CT-113` 共 9 行，标题改为「CT-01 ~ CT-113」                                                                                                                                |
+| 6   | **`worker-task` 的轮询周期没有旋钮**（硬编码 1 秒）                                               | 生产上调轮询频率**只能改代码重新发版**；"受理 → 执行"的延迟与数据库轮询压力都不可调                                                                                      | 新增 `PLATFORM_TASK_POLL_INTERVAL_SEC`（默认 `1` 秒），api 与 worker **共用同一个旋钮**（ES-95 / CT-112）                                                                                 |
+| 7   | **`apps/api` 用了 `@agentvisor/task-runtime` 的三个子路径，却没在 `package.json` 里声明这个依赖** | `pnpm build` 直接失败：`TS2307: Cannot find module '@agentvisor/task-runtime/domain'`（11 处 import）；而且依赖**没被声明**这件事 pnpm 不会提醒，只会等到构建炸          | `apps/api/package.json` 补 `"@agentvisor/task-runtime": "workspace:*"` + `pnpm install` 建链                                                                                              |
+| 8   | **迁移后的 26 个源文件从未过 Prettier**（`git mv` 之后的改动没格式化）                            | `pnpm format:check` 失败；连带 `pnpm lint` 也失败（格式相关的规则）                                                                                                      | 逐文件 `prettier --write`；`pnpm format:check` 与 `pnpm lint` 复跑全绿                                                                                                                    |
+
+### 33.6 文档侧同步
+
+- [流式与异步契约 §12](./docs/contracts/stream-async.md) —— 新增「**实现落点**」章节：规则 → 落点映射表（§6 ~ §10 逐条对应到文件）、三个容易被改错的地方（两份状态机 / 没有 HTTP 表面 / 水位必须能减掉）与规则 **SA-01 / SA-02**。
+- [工程规范](./docs/engineering/engineering-standards.md) —— §1 目录树新增 `packages/task-runtime/`；§2.2 依赖表新增 `task-runtime` 与 `test-utils` 两行；**ES-14** 的横切底座与垂直切片清单同步；新增 **ES-95**（`packages/task-runtime` 是异步任务执行切片的**唯一**实现处 + 结构化满足端口 + 水位键两侧逐字一致）；§5 覆盖率门槛表补回 `packages/orchestration` 一行（`jest.config.ts` 里早有这条门槛，**文档表却漏了**），并新增「尚未单列门槛的包」注记——把"哪些包只受全局门槛约束"与各包**实测水位**写成**明面上的已知状态**，而不是留成沉默的缺口。
+- [契约测试 §11.21](./docs/engineering/testing/contract-testing.md) —— 新增本切片的分层用例章节 + **CT-110 ~ CT-113**；§13.2 登记 **6 个新系列**并修正 2 处计数；§13.1 域清单补 `CANCEL`；§13.3 补"包出口"一层的落点；§15 补齐 `CT-105 ~ CT-113` 共 9 行。
+- [测试策略 §5.1 / §5.2](./docs/engineering/testing/test-strategy.md) —— 族前缀 **十二 → 十三**；新增「异步任务执行」族（前缀 / 覆盖层级 / 下限 **57**）；§5.2 补本族归属明细。
+- [配置清单 §1](./docs/operations/config-env.md) —— 登记 `PLATFORM_TASK_POLL_INTERVAL_SEC`（并说明它**只**作用于 `worker-task`，`PLATFORM_TASK_POLLER_ENABLED` **管不到它**）。
+- [部署拓扑 §3.4](./docs/engineering/deployment-topology.md) —— 新增「异步任务执行进程（`agentvisor-worker-task`）」：三个旋钮表 + 两条注记（周期为何要独立变量 / 水位键两侧必须逐字一致）。
+- [里程碑 §6.5](./docs/roadmap/milestones.md) —— M5 阶段进度新增「异步任务执行」行（无 HTTP 端点 / 57 条明细 / 对 M5-3 与 M5-4 的作用）。
+- [冲突裁决台账](./docs/conflict-ledger.md) —— 新增 **C-132**（五条子决策），台账 **126** 条。
+
+### 33.7 复现
+
+```bash
+node node_modules/jest/bin/jest.js packages/task-runtime packages/agent-runtime apps/worker-task
+node node_modules/jest/bin/jest.js --coverage        # 全仓覆盖率（子集跑的数字没有意义，见 §33.4）
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
 ---
 
-## 33. 相关文档
+---
+
+## 34. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
-- [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-92**；§2.4 是共享数据访问层（`packages/db`）的落地口径
+- [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 125 条冲突与唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 126 条冲突与唯一落点
 - [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）

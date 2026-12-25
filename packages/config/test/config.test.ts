@@ -269,6 +269,19 @@ describe("任务相关配置（config-env.md §1）", () => {
       baseEnvSchema.parse({ PLATFORM_TASK_POLL_BATCH_SIZE: "10" }).PLATFORM_TASK_POLL_BATCH_SIZE,
     ).toBe(10);
   });
+
+  it("PLATFORM_TASK_POLL_INTERVAL_SEC 默认 1（worker-task 的轮询节奏）", () => {
+    expect(baseEnvSchema.parse({}).PLATFORM_TASK_POLL_INTERVAL_SEC).toBe(1);
+  });
+
+  it("PLATFORM_TASK_POLL_INTERVAL_SEC 必须是正整数", () => {
+    expect(baseEnvSchema.safeParse({ PLATFORM_TASK_POLL_INTERVAL_SEC: "0" }).success).toBe(false);
+    expect(baseEnvSchema.safeParse({ PLATFORM_TASK_POLL_INTERVAL_SEC: "-5" }).success).toBe(false);
+    expect(
+      baseEnvSchema.parse({ PLATFORM_TASK_POLL_INTERVAL_SEC: "10" })
+        .PLATFORM_TASK_POLL_INTERVAL_SEC,
+    ).toBe(10);
+  });
 });
 
 describe("S3_ 配置（config-env.md §7）", () => {

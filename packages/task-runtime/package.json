@@ -1,0 +1,57 @@
+{
+  "name": "@agentvisor/task-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "异步任务执行切片：任务状态机、轮询器、执行器、结果外置",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./domain": {
+      "types": "./dist/domain/index.d.ts",
+      "default": "./dist/domain/index.js"
+    },
+    "./application": {
+      "types": "./dist/application/index.d.ts",
+      "default": "./dist/application/index.js"
+    },
+    "./infrastructure": {
+      "types": "./dist/infrastructure/index.d.ts",
+      "default": "./dist/infrastructure/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "domain": [
+        "dist/domain/index.d.ts"
+      ],
+      "application": [
+        "dist/application/index.d.ts"
+      ],
+      "infrastructure": [
+        "dist/infrastructure/index.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@agentvisor/protocol": "workspace:*",
+    "@agentvisor/tenancy": "workspace:*",
+    "@agentvisor/db": "workspace:*",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.3",
+    "@agentvisor/test-utils": "workspace:*"
+  }
+}

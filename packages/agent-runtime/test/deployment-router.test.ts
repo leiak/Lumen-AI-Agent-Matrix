@@ -14,7 +14,7 @@
 
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 
-import { selectDeployment, type RoutableDeployment } from "../src/deployment-router";
+import { selectDeployment, type RoutableDeployment } from "../src/domain/deployment-router";
 
 const AGENT_ID = "agt_01MA39SW39HB8SJ76QN14NKDG2";
 

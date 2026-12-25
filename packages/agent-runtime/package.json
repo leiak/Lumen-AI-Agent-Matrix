@@ -2,19 +2,37 @@
   "name": "@agentvisor/agent-runtime",
   "version": "0.1.0",
   "private": true,
-  "description": "平台 → 智能体 的出向调用缝：信封加密、出向凭证解析、HTTP 出向客户端",
+  "description": "出向调用切片：调用目标形状、响应归一化、灰度选路、出向凭证、HTTP 客户端、调用记录",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./domain": {
+      "types": "./dist/domain/index.d.ts",
+      "default": "./dist/domain/index.js"
+    },
+    "./application": {
+      "types": "./dist/application/index.d.ts",
+      "default": "./dist/application/index.js"
+    },
+    "./infrastructure": {
+      "types": "./dist/infrastructure/index.d.ts",
+      "default": "./dist/infrastructure/index.js"
     }
   },
   "typesVersions": {
     "*": {
-      "*": [
-        "dist/index.d.ts"
+      "domain": [
+        "dist/domain/index.d.ts"
+      ],
+      "application": [
+        "dist/application/index.d.ts"
+      ],
+      "infrastructure": [
+        "dist/infrastructure/index.d.ts"
       ]
     }
   },
@@ -29,11 +47,13 @@
     "@agentvisor/protocol": "workspace:*",
     "@agentvisor/tenancy": "workspace:*",
     "ajv": "^8.20.0",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "redis": "^4.7.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
     "@types/pg": "^8.11.10",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "@agentvisor/test-utils": "workspace:*"
   }
 }

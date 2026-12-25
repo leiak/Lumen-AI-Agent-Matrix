@@ -25,9 +25,9 @@
 
 import { ERROR_CODES } from "@agentvisor/protocol";
 
-import { AgentInvocationService } from "../../src/application/runtime/agent-invocation.service";
+import { AgentInvocationService } from "@agentvisor/agent-runtime";
 import { InvokeAgentUseCase } from "../../src/application/runtime/invoke-agent.usecase";
-import type { CapabilityDeclaration } from "../../src/application/runtime/invocation.repository";
+import type { CapabilityDeclaration } from "@agentvisor/agent-runtime";
 import { FakeIdempotencyStore, requestContext } from "../support/fakes";
 import {
   FakeCallRecordRepository,
@@ -35,10 +35,9 @@ import {
   FakeInvocationTargetRepository,
   FakeOutboundAgentClient,
   FakeOutboundCredentialResolver,
-  FakeTaskDispatcher,
-  FakeTaskRepository,
   invocationRoute,
-} from "../support/runtime-fakes";
+} from "@agentvisor/agent-runtime/testing";
+import { FakeTaskDispatcher, FakeTaskRepository } from "@agentvisor/task-runtime/testing";
 
 const CTX = requestContext();
 

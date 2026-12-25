@@ -31,7 +31,7 @@
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import type { CallTraceScopeResolver } from "../../application/runtime/call-record.repository";
+import type { CallTraceScopeResolver } from "@agentvisor/agent-runtime";
 import type { ProjectScopeResolver } from "../http/project-scope";
 
 /**

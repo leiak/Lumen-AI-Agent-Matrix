@@ -36,7 +36,7 @@ import {
   S3TaskResultStore,
   signRequest,
   type S3FetchResponseLike,
-} from "../../src/infrastructure/runtime/s3-task-result.store";
+} from "@agentvisor/task-runtime/infrastructure";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 const ENDPOINT = process.env["S3_ENDPOINT"] ?? "http://localhost:19000";

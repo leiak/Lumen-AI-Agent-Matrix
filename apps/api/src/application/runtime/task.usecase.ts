@@ -33,18 +33,14 @@ import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import { evaluateRateLimitCounted } from "../../domain/runtime/limits";
-import {
-  decideCancel,
-  taskCanceledError,
-  type TaskStatus,
-} from "../../domain/runtime/task-lifecycle";
-import type { InvocationCounter } from "./invocation.repository";
+import { decideCancel, taskCanceledError, type TaskStatus } from "@agentvisor/task-runtime/domain";
+import type { InvocationCounter } from "@agentvisor/agent-runtime";
 import type {
   TaskCancellationDispatcher,
   TaskRecord,
   TaskRepository,
   TaskScopeResolver,
-} from "./task.repository";
+} from "@agentvisor/task-runtime/application";
 
 /** 对外的任务视图（`openapi.yaml` 的 `Task` schema）。 */
 export interface TaskView {

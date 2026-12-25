@@ -37,10 +37,10 @@ import { Module } from "@nestjs/common";
 import {
   HttpOutboundAgentClient,
   PostgresOutboundCredentialResolver,
+  AgentInvocationService,
 } from "@agentvisor/agent-runtime";
 import { loadConfig, type BaseEnv } from "@agentvisor/config";
 
-import { AgentInvocationService } from "../../application/runtime/agent-invocation.service";
 import {
   InvokeAgentUseCase,
   type InvokeAgentOptions,
@@ -54,20 +54,21 @@ import {
   GetTaskUseCase,
   type TaskQueryOptions,
 } from "../../application/runtime/task.usecase";
-import { TaskExecutionService } from "../../application/runtime/task-execution.service";
-import { TaskPoller } from "../../application/runtime/task-poller";
+import { TaskExecutionService, TaskPoller } from "@agentvisor/task-runtime/application";
 import { PollingTaskDispatcher } from "../../application/runtime/task-dispatcher";
 import { AgentTaskCancellationDispatcher } from "../../application/runtime/task-cancellation.dispatcher";
 import { PlatformTaskSchedulerLogger } from "../../infrastructure/runtime/platform-task-scheduler.logger";
-import { PostgresCallRecordRepository } from "../../infrastructure/runtime/postgres-call-record.repository";
-import { PostgresInvocationTargetRepository } from "../../infrastructure/runtime/postgres-invocation-target.repository";
+import {
+  PostgresCallRecordRepository,
+  PostgresInvocationTargetRepository,
+  RedisInvocationCounter,
+} from "@agentvisor/agent-runtime/infrastructure";
 import {
   PostgresTaskRepository,
   PostgresTaskScopeResolver,
-} from "../../infrastructure/runtime/postgres-task.repository";
-import { RedisInvocationCounter } from "../../infrastructure/runtime/redis-invocation-counter";
-import { S3TaskResultStore } from "../../infrastructure/runtime/s3-task-result.store";
-import { TaskPollerScheduler } from "../../infrastructure/runtime/task-poller.scheduler";
+  S3TaskResultStore,
+  TaskPollerScheduler,
+} from "@agentvisor/task-runtime/infrastructure";
 import { InfrastructureModule } from "../../infrastructure/infrastructure.module";
 import { PostgresIdempotencyStore } from "../../infrastructure/registration/postgres-idempotency.store";
 import { PostgresTenantDirectoryRepository } from "@agentvisor/health/infrastructure";

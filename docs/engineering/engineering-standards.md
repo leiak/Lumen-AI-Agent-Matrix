@@ -66,6 +66,7 @@ agentvisor/
 │   ├── sdk-java/                          # Java SDK（调用方）
 │   ├── adapter-sdk/                       # Adapter 契约基类与归一化工具
 │   ├── agent-runtime/                     # 智能体调用运行时：出向 HTTP、签名、响应归一化（api 与 orchestrator 共用）
+│   ├── task-runtime/                      # 异步任务执行垂直切片：任务状态机、轮询器、执行器、结果外置（ES-95）
 │   ├── orchestration/                     # 编排 DSL 的类型与**静态**校验（结构 / 图算法 / 表达式结构级检查）
 │   ├── config/                            # 配置加载 + 必填校验（对应 config-env.md）
 │   ├── logger/                            # 结构化日志与脱敏
@@ -176,13 +177,15 @@ interface  ──依赖──▶  application  ──依赖──▶  domain
 | `retention`         | `protocol`、`db`、`tenancy`    | `health`、任何 `apps/*`                         |
 | `orchestration`     | `protocol`                     | `db`、`tenancy`、`agent-runtime`、任何 `apps/*` |
 | `agent-runtime`     | `protocol`、`db`、`tenancy`    | `orchestration`、`health`、任何 `apps/*`        |
+| `task-runtime`      | `protocol`、`db`、`tenancy`    | `agent-runtime`、`health`、任何 `apps/*`        |
+| `test-utils`        | `protocol`、`tenancy`          | `db`、任何业务包、任何 `apps/*`                 |
 | `sdk-*`             | `protocol`                     | `db`、`tenancy`、`adapter-sdk`、任何 `apps/*`   |
 
 > **规则 ES-13**：`sdk-*` 三个包之间**不得**互相依赖，也不依赖 `apps/*`；它们只依赖 `protocol`。
 >
 > **规则 ES-14（2026-12-24 修订，依据 C-127）**：本表把 `packages/` 分成两类，**依赖方向由类型决定**：
-> ① **横切底座**——`protocol`（契约）、`db`（数据访问）、`tenancy`（租户上下文）、`config`（配置）、`logger`（日志）：可以被 `apps/` 与 `packages/` **共同依赖**；
-> ② **垂直切片**——`health`、`agent-runtime`、`orchestration`、`adapter-sdk`、`telemetry`：**只允许被 `apps/` 依赖**，`packages/` 之间**禁止**互相依赖；
+> ① **横切底座**——`protocol`（契约）、`db`（数据访问）、`tenancy`（租户上下文）、`config`（配置）、`logger`（日志）、`test-utils`（测试夹具）：可以被 `apps/` 与 `packages/` **共同依赖**；
+> ② **垂直切片**——`health`、`agent-runtime`、`task-runtime`、`orchestration`、`adapter-sdk`、`telemetry`：**只允许被 `apps/` 依赖**，`packages/` 之间**禁止**互相依赖；
 > ③ `packages/protocol` 仍是最底层——它**不依赖**任何其他包；
 > ④ **新增**公共包前**必须**先论证"不能放进已有包"，论证的**判据**见 [§2.5](#25-新增公共包的判据能不能被-temporal-打包)。
 >
@@ -192,6 +195,10 @@ interface  ──依赖──▶  application  ──依赖──▶  domain
 >
 > **规则 ES-94**：`packages/retention` 是**保留期清理垂直切片**的唯一实现处（保留期策略 + 清理目标 + 清理审计的规则）。`apps/worker-cleanup` 只负责**装配与触发**——两份清理规则等于没有规则。
 > 本包**不依赖** `packages/health`：垂直切片之间禁止互相依赖（ES-14）。跨租户枚举租户的端口由本包**自己声明**（`RetentionTenantDirectory`），实现由应用提供（`PostgresTenantDirectoryRepository`，`packages/health` 的跨租户只读实现）。
+
+> **规则 ES-95**：`packages/task-runtime` 是**异步任务执行垂直切片**的唯一实现处（任务状态机 + 轮询器 + 执行器 + 结果外置的规则）。`apps/api`（**受理**侧）与 `apps/worker-task`（**执行**侧）**共享**它——两份状态机等于没有状态机（C-132）。
+> 本包**不依赖** `packages/agent-runtime`：垂直切片之间禁止互相依赖（ES-14）。执行侧需要的"出向调用"能力由本包**自己声明端口**（`TaskInvocationGateway`），由 `packages/agent-runtime` 的 `AgentInvocationService.invokeLocked()` **结构化满足**——端口是**形状**而不是引用，因此不需要包间依赖，也不需要适配器类。
+> 同理，`TaskGaugeCounter` 由 `RedisInvocationCounter.decrementGauge(scope)` 结构化满足：受理侧加的水位与执行侧减的水位**必须是同一个 Redis 键**（`tenant:{tenant_id}:project:{project_id}:inflight_tasks`，前缀 `RATE_LIMIT_REDIS_KEY_PREFIX`），否则受理时加的水位永远减不掉（RQ-19）。
 
 ### 2.2b 子路径导出与 `typesVersions`（node10 解析的硬约束）
 
@@ -531,8 +538,30 @@ pnpm --filter @agentvisor/console test
 | `packages/adapter-sdk`                                | ≥ 90%                | ≥ 85%                  | ≥ 85%                   | **是**       |
 | `packages/sdk-typescript` / `sdk-python` / `sdk-java` | ≥ 70%                | ≥ 60%                  | ≥ 60%                   | **是**       |
 | `packages/db` / `packages/tenancy`                    | ≥ 85%                | ≥ 80%                  | ≥ 80%                   | **是**       |
+| `packages/orchestration`                              | ≥ 90%                | ≥ 85%                  | ≥ 90%                   | **是**       |
 | `apps/*`                                              | ≥ 80%                | ≥ 75%                  | ≥ 70%                   | **是**       |
 | 每个新增/修改文件                                     | 不低于所在范围的门槛 | —                      | —                       | **是**       |
+
+> **尚未单列门槛的包**：`packages/health`、`packages/agent-runtime`、`packages/task-runtime`、
+> `packages/alert`、`packages/metrics`、`packages/retention`、`packages/test-utils`
+> **目前只受全局门槛约束**——它们的覆盖率**没有各自的硬底线**，
+> 只在全局聚合里被"顺带"守住。这不是本表的疏漏，而是**已知状态**：单列门槛要按里程碑走
+> （ES-42：先改里程碑再改本表与 `jest.config.ts`），因此留待对应里程碑的验收轮次统一处理。
+> 各包的**实测水位**（2026-12-25，语句 / 分支 / 函数 / 行）：
+>
+> | 包                       | 语句    | 分支    | 函数     | 行      |
+> | ------------------------ | ------- | ------- | -------- | ------- |
+> | `packages/health`        | 95.81 % | 83.33 % | 100.00 % | 95.79 % |
+> | `packages/agent-runtime` | 91.68 % | 74.23 % | 87.90 %  | 91.71 % |
+> | `packages/task-runtime`  | 90.03 % | 66.67 % | 85.53 %  | 90.63 % |
+> | `packages/alert`         | 97.80 % | 92.13 % | 92.77 %  | 97.71 % |
+> | `packages/metrics`       | 86.21 % | 61.90 % | 83.33 %  | 86.90 % |
+> | `packages/retention`     | 94.37 % | 88.46 % | 100.00 % | 94.33 % |
+> | `packages/test-utils`    | 98.15 % | 82.14 % | 100.00 % | 98.04 % |
+>
+> 其中 **`packages/task-runtime`（66.67 %）与 `packages/metrics`（61.90 %）的分支覆盖率低于全局门槛 75 %**——
+> 全局门槛是**跨全仓聚合**判定的，这两个包单看确实偏低。这是本表的**已知缺口**，不是通过；
+> 对应的补测在各自切片的验收轮次里跟进。
 
 ```ts
 // jest.config.ts（节选）
@@ -550,6 +579,7 @@ export default {
     global: { lines: 80, branches: 75, functions: 70, statements: 80 },
     "./packages/protocol/": { lines: 95, branches: 90, functions: 90, statements: 95 },
     "./packages/adapter-sdk/": { lines: 90, branches: 85, functions: 85, statements: 90 },
+    "./packages/orchestration/": { lines: 90, branches: 85, functions: 90, statements: 90 },
     "./packages/db/": { lines: 85, branches: 80, functions: 80, statements: 85 },
     "./packages/tenancy/": { lines: 85, branches: 80, functions: 80, statements: 85 },
   },

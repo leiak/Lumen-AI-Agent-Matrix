@@ -161,6 +161,9 @@ importers:
       '@agentvisor/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@agentvisor/task-runtime':
+        specifier: workspace:*
+        version: link:../../packages/task-runtime
       '@agentvisor/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
@@ -207,6 +210,9 @@ importers:
         specifier: ^7.8.1
         version: 7.8.2
     devDependencies:
+      '@agentvisor/test-utils':
+        specifier: workspace:*
+        version: link:../../packages/test-utils
       '@nestjs/testing':
         specifier: ^10.4.22
         version: 10.4.22(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)(@nestjs/platform-express@10.4.22)
@@ -560,18 +566,27 @@ importers:
 
   apps/worker-task:
     dependencies:
+      '@agentvisor/agent-runtime':
+        specifier: workspace:*
+        version: link:../../packages/agent-runtime
       '@agentvisor/config':
         specifier: workspace:*
         version: link:../../packages/config
       '@agentvisor/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@agentvisor/health':
+        specifier: workspace:*
+        version: link:../../packages/health
       '@agentvisor/logger':
         specifier: workspace:*
         version: link:../../packages/logger
       '@agentvisor/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@agentvisor/task-runtime':
+        specifier: workspace:*
+        version: link:../../packages/task-runtime
       '@agentvisor/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
@@ -587,6 +602,9 @@ importers:
       '@nestjs/platform-express':
         specifier: ^10.4.15
         version: 10.4.22(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -594,9 +612,15 @@ importers:
         specifier: ^7.8.1
         version: 7.8.2
     devDependencies:
+      '@nestjs/testing':
+        specifier: ^10.4.22
+        version: 10.4.22(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)(@nestjs/platform-express@10.4.22)
       '@types/node':
         specifier: ^22.10.5
         version: 22.20.8
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
@@ -631,7 +655,13 @@ importers:
       pg:
         specifier: ^8.13.1
         version: 8.23.1
+      redis:
+        specifier: ^4.7.1
+        version: 4.7.1
     devDependencies:
+      '@agentvisor/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
       '@types/node':
         specifier: ^22.10.5
         version: 22.20.8
@@ -817,6 +847,34 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
+  packages/task-runtime:
+    dependencies:
+      '@agentvisor/db':
+        specifier: workspace:*
+        version: link:../db
+      '@agentvisor/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@agentvisor/tenancy':
+        specifier: workspace:*
+        version: link:../tenancy
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
+    devDependencies:
+      '@agentvisor/test-utils':
+        specifier: workspace:*
+        version: link:../test-utils
+      '@types/node':
+        specifier: ^22.10.5
+        version: 22.20.8
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+
   packages/telemetry:
     dependencies:
       '@agentvisor/protocol':
@@ -854,10 +912,19 @@ importers:
       '@agentvisor/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@agentvisor/tenancy':
+        specifier: workspace:*
+        version: link:../tenancy
+      pg:
+        specifier: ^8.13.1
+        version: 8.23.1
     devDependencies:
       '@types/node':
         specifier: ^22.10.5
         version: 22.20.8
+      '@types/pg':
+        specifier: ^8.11.10
+        version: 8.23.1
       typescript:
         specifier: ^5.7.3
         version: 5.9.3

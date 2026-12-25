@@ -15,7 +15,11 @@
 
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 
-import { assertAgentOutput, parseAgentEnvelope, validateAgentOutput } from "../src/agent-response";
+import {
+  assertAgentOutput,
+  parseAgentEnvelope,
+  validateAgentOutput,
+} from "../src/domain/agent-response";
 
 /** 构造一个合法的智能体侧包络体。 */
 function envelope(overrides: Record<string, unknown> = {}): string {

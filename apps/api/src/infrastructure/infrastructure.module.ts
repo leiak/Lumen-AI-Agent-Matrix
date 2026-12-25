@@ -66,21 +66,19 @@ import { PostgresVersionLifecycleRepository } from "./lifecycle/postgres-version
 import { PostgresIdempotencyStore } from "./registration/postgres-idempotency.store";
 import { PostgresRegistrationRepository } from "./registration/postgres-registration.repository";
 import { PlatformTaskSchedulerLogger } from "./runtime/platform-task-scheduler.logger";
-import { LazyRedisCounterClient } from "./runtime/node-redis-counter.client";
 import {
+  LazyRedisCounterClient,
   PostgresCallRecordRepository,
   PostgresCallTraceScopeResolver,
-} from "./runtime/postgres-call-record.repository";
-import { PostgresInvocationTargetRepository } from "./runtime/postgres-invocation-target.repository";
+  PostgresInvocationTargetRepository,
+  RedisInvocationCounter,
+  type RedisCounterClient,
+} from "@agentvisor/agent-runtime/infrastructure";
 import {
   PostgresTaskRepository,
   PostgresTaskScopeResolver,
-} from "./runtime/postgres-task.repository";
-import {
-  RedisInvocationCounter,
-  type RedisCounterClient,
-} from "./runtime/redis-invocation-counter";
-import { S3TaskResultStore } from "./runtime/s3-task-result.store";
+  S3TaskResultStore,
+} from "@agentvisor/task-runtime/infrastructure";
 
 /** 连接池的注入令牌。 */
 export const DATABASE_POOL = "AGENTVISOR_DATABASE_POOL";

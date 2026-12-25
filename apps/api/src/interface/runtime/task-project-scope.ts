@@ -20,7 +20,7 @@
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { RequestContext } from "@agentvisor/tenancy";
 
-import type { TaskScopeResolver } from "../../application/runtime/task.repository";
+import type { TaskScopeResolver } from "@agentvisor/task-runtime/application";
 import type { ProjectScopeResolver } from "../http/project-scope";
 
 /** 任务归属反查器。 */

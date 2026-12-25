@@ -19,10 +19,16 @@
     "@agentvisor/logger": "workspace:*",
     "@agentvisor/telemetry": "workspace:*",
     "@agentvisor/db": "workspace:*",
-    "@agentvisor/tenancy": "workspace:*"
+    "@agentvisor/tenancy": "workspace:*",
+    "@agentvisor/agent-runtime": "workspace:*",
+    "@agentvisor/task-runtime": "workspace:*",
+    "@agentvisor/health": "workspace:*",
+    "pg": "^8.13.1"
   },
   "devDependencies": {
+    "@nestjs/testing": "^10.4.22",
     "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.10",
     "typescript": "^5.7.3"
   }
 }

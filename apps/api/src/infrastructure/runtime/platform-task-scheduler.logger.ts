@@ -16,7 +16,7 @@
 
 import { createLogger } from "@agentvisor/logger";
 
-import type { TaskSchedulerLogger } from "./task-poller.scheduler";
+import type { TaskSchedulerLogger } from "@agentvisor/task-runtime/infrastructure";
 
 /** 平台任务轮询日志适配器。 */
 export class PlatformTaskSchedulerLogger implements TaskSchedulerLogger {

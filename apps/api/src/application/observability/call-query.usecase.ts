@@ -35,8 +35,8 @@ import type {
   CallRecordFilters,
   CallRecordRepository,
   CallTraceScopeResolver,
-} from "../runtime/call-record.repository";
-import { CALL_KINDS, CALL_OUTCOMES } from "../runtime/call-record.repository";
+} from "@agentvisor/agent-runtime";
+import { CALL_KINDS, CALL_OUTCOMES } from "@agentvisor/agent-runtime";
 
 /**
  * 一条调用记录的**响应视图**（openapi `CallRecord`）。

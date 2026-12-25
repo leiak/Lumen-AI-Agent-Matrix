@@ -22,12 +22,12 @@
 
 import { ERROR_CODES } from "@agentvisor/protocol";
 
-import { AgentInvocationService } from "../../src/application/runtime/agent-invocation.service";
+import { AgentInvocationService } from "@agentvisor/agent-runtime";
 import {
   StreamInvokeAgentUseCase,
   type StreamMessage,
 } from "../../src/application/runtime/stream-invoke.usecase";
-import type { CapabilityDeclaration } from "../../src/application/runtime/invocation.repository";
+import type { CapabilityDeclaration } from "@agentvisor/agent-runtime";
 import { requestContext } from "../support/fakes";
 import {
   FakeCallRecordRepository,
@@ -36,7 +36,7 @@ import {
   FakeOutboundAgentClient,
   FakeOutboundCredentialResolver,
   invocationRoute,
-} from "../support/runtime-fakes";
+} from "@agentvisor/agent-runtime/testing";
 
 const CTX = requestContext();
 const ROUTE = invocationRoute();

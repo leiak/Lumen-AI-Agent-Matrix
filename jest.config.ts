@@ -25,6 +25,19 @@ const config: Config = {
     "^@agentvisor/protocol$": "<rootDir>/packages/protocol/src/index.ts",
     "^@agentvisor/orchestration$": "<rootDir>/packages/orchestration/src/index.ts",
     "^@agentvisor/agent-runtime$": "<rootDir>/packages/agent-runtime/src/index.ts",
+    "^@agentvisor/agent-runtime/domain$": "<rootDir>/packages/agent-runtime/src/domain/index.ts",
+    "^@agentvisor/agent-runtime/application$":
+      "<rootDir>/packages/agent-runtime/src/application/index.ts",
+    "^@agentvisor/agent-runtime/infrastructure$":
+      "<rootDir>/packages/agent-runtime/src/infrastructure/index.ts",
+    "^@agentvisor/agent-runtime/testing$": "<rootDir>/packages/agent-runtime/test/support/fakes.ts",
+    "^@agentvisor/task-runtime$": "<rootDir>/packages/task-runtime/src/index.ts",
+    "^@agentvisor/task-runtime/domain$": "<rootDir>/packages/task-runtime/src/domain/index.ts",
+    "^@agentvisor/task-runtime/application$":
+      "<rootDir>/packages/task-runtime/src/application/index.ts",
+    "^@agentvisor/task-runtime/infrastructure$":
+      "<rootDir>/packages/task-runtime/src/infrastructure/index.ts",
+    "^@agentvisor/task-runtime/testing$": "<rootDir>/packages/task-runtime/test/support/fakes.ts",
     "^@agentvisor/config$": "<rootDir>/packages/config/src/index.ts",
     "^@agentvisor/logger$": "<rootDir>/packages/logger/src/index.ts",
     "^@agentvisor/telemetry$": "<rootDir>/packages/telemetry/src/index.ts",
@@ -47,6 +60,7 @@ const config: Config = {
     "^@agentvisor/tenancy$": "<rootDir>/packages/tenancy/src/index.ts",
     "^@agentvisor/adapter-sdk$": "<rootDir>/packages/adapter-sdk/src/index.ts",
     "^@agentvisor/test-utils$": "<rootDir>/packages/test-utils/src/index.ts",
+    "^@agentvisor/test-utils/testing$": "<rootDir>/packages/test-utils/src/testing/index.ts",
     "^@agentvisor/sdk-typescript$": "<rootDir>/packages/sdk-typescript/src/index.ts",
   },
   transform: {

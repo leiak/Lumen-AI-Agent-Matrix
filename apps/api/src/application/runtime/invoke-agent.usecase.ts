@@ -39,11 +39,10 @@ import {
   evaluateRateLimitCounted,
   effectiveAgentQps,
 } from "../../domain/runtime/limits";
-import { measureResultBytes } from "../../domain/runtime/result-externality";
-import type { AgentInvocationService } from "./agent-invocation.service";
-import type { InvocationCounter } from "./invocation.repository";
+import { measureResultBytes } from "@agentvisor/task-runtime/domain";
+import type { AgentInvocationService, InvocationCounter } from "@agentvisor/agent-runtime";
 import type { IdempotencyStore } from "../registration/idempotency.store";
-import type { TaskDispatcher, TaskRepository } from "./task.repository";
+import type { TaskDispatcher, TaskRepository } from "@agentvisor/task-runtime/application";
 
 /** 能力名格式（OpenAPI `InvokeRequest.capability.pattern`）。 */
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;

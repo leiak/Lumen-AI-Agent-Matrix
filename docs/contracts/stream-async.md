@@ -508,3 +508,36 @@ traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 | `10007` | `PAYLOAD_TOO_LARGE`         | 413  | 请求体超过 `max_payload_bytes`                                                                           |
 | `10010` | `IDEMPOTENCY_KEY_CONFLICT`  | 409  | 相同幂等键用于不同请求体                                                                                 |
 | `50009` | `STORAGE_ERROR`             | 500  | 大结果外置时对象存储读写失败                                                                             |
+
+---
+
+## 12. 实现落点
+
+本契约描述的**异步受理与异步执行**分属**两个进程**，但**共享一份规则**。规则只有一份，所以它必须住在包里（ES-14）：受理侧（`apps/api`）与执行侧（`apps/worker-task`）都依赖 `packages/task-runtime`，谁都不许自己写一份状态机（C-132 / ES-95）。
+
+### 12.1 规则 → 落点
+
+| 关注点                       | 契约位置 | 落点                                                                   | 说明                                                                  |
+| ---------------------------- | -------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 状态机 / 终态不可转出        | §9.1     | `packages/task-runtime/src/domain/task-lifecycle.ts`                   | 纯 TypeScript（ES-10），无框架无 IO，可单独断言边界值                 |
+| 24 小时上限（任务级）        | §7       | `packages/task-runtime/src/domain/task-lifecycle.ts`                   | `pending` 也可转 `timeout`（C-105）；与调用级超时**分开**             |
+| 结果 > 256KB 外置            | §8       | `packages/task-runtime/src/domain/result-externality.ts`               | 门槛与对象键规则；写对象存储由基础设施层做                            |
+| 取消决策（可不可取消）       | §6.1     | `packages/task-runtime/src/domain/task-lifecycle.ts`                   | `decideCancel` 决定返回 `30011` 还是接受取消                          |
+| 轮询 / 执行 / 持久化         | §9 §10   | `packages/task-runtime/src/application`                                | 端口 + 用例；受理与执行共用同一份编排规则                             |
+| 任务的 SQL                   | §9.1     | `packages/task-runtime/src/infrastructure/postgres-task.repository.ts` | 唯一出现任务表 SQL 的地方（ES-12）                                    |
+| 结果外置的对象存储           | §8       | `packages/task-runtime/src/infrastructure/s3-task-result.store.ts`     | 签名 PUT / GET                                                        |
+| 出向调用（真正把任务跑起来） | §9 §10   | `packages/agent-runtime/src/application/agent-invocation.service.ts`   | 执行侧通过 `TaskInvocationGateway` **结构化满足**，不 import（ES-14） |
+| 受理入口（HTTP）             | §10      | `apps/api/src/interface/runtime/task.controller.ts`                    | 只做协议转换与鉴权，规则不在这里                                      |
+| 执行入口（进程）             | §9       | `apps/worker-task`                                                     | 独立 Deployment，**不监听 HTTP**；只装配并跑轮询器                    |
+
+### 12.2 三个容易被改错的地方
+
+| 项                           | 规则                                                                                                                                                                                                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **两份状态机等于没有状态机** | 受理侧判"能不能受理"，执行侧判"能不能执行"，两边对同一个 `status` 的解读**必须逐字一致**。因此状态机只允许有 `packages/task-runtime` 一份实现（ES-95）。                                                                                                  |
+| **没有 HTTP 表面**           | `apps/worker-task` **不提供任何 HTTP 端点**——它是被调度器驱动的工作进程，不是服务。想要"执行结果"只能通过 `tasks` 表的状态去读（§9.2 的查询接口在 `apps/api`）。                                                                                          |
+| **水位必须能减掉**           | 受理时加的水位与执行完成时减的水位**必须是同一个 Redis 键**：`tenant:{tenant_id}:project:{project_id}:inflight_tasks`（前缀 `RATE_LIMIT_REDIS_KEY_PREFIX`）。两侧键名逐字不同的话，受理时加的水位永远减不掉，在途额度会被**永久占死**（RQ-19 / CT-111）。 |
+
+> **规则 SA-01**：本契约的实现落点遵守 [工程规范 §2.2](../engineering/engineering-standards.md) 的包依赖表——`packages/task-runtime` 只依赖 `protocol`、`db`、`tenancy`，**不依赖** `packages/agent-runtime`。两个垂直切片之间的协作走**结构化类型**（端口是形状，不是引用），不需要适配器类，也不需要包间 import。
+>
+> **规则 SA-02**：受理侧（`apps/api`）与执行侧（`apps/worker-task`）的**轮询周期是同一个旋钮** `PLATFORM_TASK_POLL_INTERVAL_SEC`（默认 1 秒）。`PLATFORM_TASK_POLLER_ENABLED` **只管 api 进程内要不要轮询**（本地形态），管不到 `worker-task`。

@@ -25,10 +25,10 @@
 
 import { ERROR_CODES } from "@agentvisor/protocol";
 
-import { AgentInvocationService } from "../../src/application/runtime/agent-invocation.service";
-import { TaskExecutionService } from "../../src/application/runtime/task-execution.service";
+import { AgentInvocationService } from "@agentvisor/agent-runtime";
+import { TaskExecutionService } from "@agentvisor/task-runtime/application";
 import { CancelTaskUseCase, GetTaskUseCase } from "../../src/application/runtime/task.usecase";
-import type { CapabilityDeclaration } from "../../src/application/runtime/invocation.repository";
+import type { CapabilityDeclaration } from "@agentvisor/agent-runtime";
 import { requestContext } from "../support/fakes";
 import {
   FakeCallRecordRepository,
@@ -36,13 +36,15 @@ import {
   FakeInvocationTargetRepository,
   FakeOutboundAgentClient,
   FakeOutboundCredentialResolver,
+  invocationRoute,
+} from "@agentvisor/agent-runtime/testing";
+import {
   FakeTaskCancellationDispatcher,
   FakeTaskRepository,
   FakeTaskResultStore,
   FakeTaskScopeResolver,
-  invocationRoute,
   taskRecord,
-} from "../support/runtime-fakes";
+} from "@agentvisor/task-runtime/testing";
 
 const CTX = requestContext();
 
