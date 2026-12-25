@@ -40,6 +40,11 @@
       "@agentvisor/retention/infrastructure": ["packages/retention/src/infrastructure/index.ts"],
       "@agentvisor/tenancy": ["packages/tenancy/src/index.ts"],
       "@agentvisor/adapter-sdk": ["packages/adapter-sdk/src/index.ts"],
+      "@agentvisor/adapter-sdk/domain": ["packages/adapter-sdk/src/domain/index.ts"],
+      "@agentvisor/adapter-sdk/application": ["packages/adapter-sdk/src/application/index.ts"],
+      "@agentvisor/adapter-sdk/infrastructure": [
+        "packages/adapter-sdk/src/infrastructure/index.ts"
+      ],
       "@agentvisor/test-utils": ["packages/test-utils/src/index.ts"],
       "@agentvisor/test-utils/testing": ["packages/test-utils/src/testing/index.ts"],
       "@agentvisor/sdk-typescript": ["packages/sdk-typescript/src/index.ts"]

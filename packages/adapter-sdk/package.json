@@ -2,13 +2,38 @@
   "name": "@agentvisor/adapter-sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Adapter 契约基类与响应归一化工具（contract_mode=adapted）",
+  "description": "适配运行时切片：契约类型、注册表、错误翻译、能力闸门、超时、流式序列、参考 Profile 实现",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./domain": {
+      "types": "./dist/domain/index.d.ts",
+      "default": "./dist/domain/index.js"
+    },
+    "./application": {
+      "types": "./dist/application/index.d.ts",
+      "default": "./dist/application/index.js"
+    },
+    "./infrastructure": {
+      "types": "./dist/infrastructure/index.d.ts",
+      "default": "./dist/infrastructure/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "domain": [
+        "dist/domain/index.d.ts"
+      ],
+      "application": [
+        "dist/application/index.d.ts"
+      ],
+      "infrastructure": [
+        "dist/infrastructure/index.d.ts"
+      ]
     }
   },
   "files": [

@@ -38,6 +38,8 @@ import type { AuthorizationRepository } from "./authorization.repository";
 export interface RequestIdentity {
   readonly trace_id: string;
   readonly request_id: string;
+  /** W3C `traceparent`；缺省时下游不传播（不伪造）。 */
+  readonly traceparent?: string;
 }
 
 /** 装配出来的上下文 + 主体。 */
@@ -69,6 +71,7 @@ export class AuthorizationService {
       roles: [] as readonly Role[],
       trace_id: identity.trace_id,
       request_id: identity.request_id,
+      traceparent: identity.traceparent,
     };
 
     if (principal.principal_type !== "user") {

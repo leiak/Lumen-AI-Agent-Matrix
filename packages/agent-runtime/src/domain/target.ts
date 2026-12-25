@@ -61,12 +61,37 @@ export interface InvocationRoute {
   readonly instance_id: string | undefined;
   readonly environment_id: string;
   readonly environment_name: string;
+  /** Manifest `agent.name`（租户内唯一的智能体名）。 */
+  readonly agent_name: string;
+  /** Manifest `agent.version`（SemVer 串）。 */
+  readonly agent_version: string;
   /** Manifest `runtime.base_url`。 */
   readonly base_url: string;
   /** Manifest `runtime.invoke_path`。 */
   readonly invoke_path: string;
+  /** Manifest `runtime.health_path`。 */
+  readonly health_path: string;
+  /** Manifest `runtime.protocol`（`http` / `https` / `grpc` / `ws` / `mq`）。 */
+  readonly protocol: RuntimeProtocol;
+  /** Manifest `runtime.streaming`（能力级 `supports_stream` 的上界，C-28）。 */
+  readonly streaming: boolean;
+  /** Manifest `runtime.async_task`（能力级 `supports_async` 的上界）。 */
+  readonly async_task: boolean;
   /** Manifest `runtime.contract_mode`（`native` / `adapted`，C-03）。 */
   readonly contract_mode: string;
+  /**
+   * Manifest `runtime.adapter`（Profile 标识；`adapted` 模式必填）。
+   *
+   * `native` 模式恒为空串——没有适配器就没有 Profile。
+   */
+  readonly adapter_id: string;
+  /**
+   * Manifest `runtime.adapter_config`（Profile 私有配置，平台不做通用校验）。
+   *
+   * 缺省是**空对象**而不是 `undefined`：Profile 拿到的是"这条部署的私有配置"，
+   * 空对象与缺省在语义上等价（没有配置），而 `undefined` 会让下游多写一次判空。
+   */
+  readonly adapter_config: Record<string, unknown>;
   /** Manifest `runtime.timeout_ms`。 */
   readonly timeout_ms: number;
   /** Manifest `resources.max_concurrency`。 */
@@ -121,6 +146,12 @@ export const DEFAULT_ROUTE_TIMEOUT_MS = 30_000;
 /** 合法的出向认证类型（与 `auth.type` 的枚举一致）。 */
 const AUTH_TYPES: readonly OutboundAuthType[] = ["api_key", "oauth2", "mtls", "none"];
 
+/** 合法的上游传输协议（与 Manifest `runtime.protocol` 的枚举一致）。 */
+export type RuntimeProtocol = "http" | "https" | "grpc" | "ws" | "mq";
+
+/** 协议枚举（读 Manifest 时用它把非法值挡在外面）。 */
+const RUNTIME_PROTOCOLS: readonly RuntimeProtocol[] = ["http", "https", "grpc", "ws", "mq"];
+
 /** 翻译路由所需的**规范化**输入（各 app 的 SQL 行先映射到这里）。 */
 export interface InvocationRouteSource {
   readonly deployment_id: string;
@@ -142,6 +173,7 @@ export interface InvocationRouteSource {
  */
 export function readInvocationRoute(source: InvocationRouteSource): InvocationRoute {
   const runtime = readObject(source.manifest, "runtime");
+  const agent = readObject(source.manifest, "agent");
   const auth = readObject(source.manifest, "auth");
   const resources = readObject(source.manifest, "resources");
 
@@ -153,9 +185,17 @@ export function readInvocationRoute(source: InvocationRouteSource): InvocationRo
     instance_id: source.instance_id,
     environment_id: source.environment_id,
     environment_name: source.environment_name,
+    agent_name: readString(agent, "name") ?? "",
+    agent_version: readString(agent, "version") ?? "",
     base_url: readString(runtime, "base_url") ?? "",
     invoke_path: readString(runtime, "invoke_path") ?? "/v1/invoke",
+    health_path: readString(runtime, "health_path") ?? "/healthz",
+    protocol: readProtocol(runtime),
+    streaming: readBoolean(runtime, "streaming") ?? false,
+    async_task: readBoolean(runtime, "async_task") ?? false,
     contract_mode: readString(runtime, "contract_mode") ?? "native",
+    adapter_id: readString(runtime, "adapter") ?? "",
+    adapter_config: readObject(runtime, "adapter_config"),
     timeout_ms: readNumber(runtime, "timeout_ms") ?? DEFAULT_ROUTE_TIMEOUT_MS,
     max_concurrency: readNumber(resources, "max_concurrency") ?? 0,
     rate_limit_qps: readNumber(resources, "rate_limit_qps") ?? 0,
@@ -185,6 +225,21 @@ export function readString(source: Record<string, unknown>, key: string): string
 export function readNumber(source: Record<string, unknown>, key: string): number | undefined {
   const value = source[key];
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/** 读一个布尔字段。 */
+export function readBoolean(source: Record<string, unknown>, key: string): boolean | undefined {
+  const value = source[key];
+  return typeof value === "boolean" ? value : undefined;
+}
+
+/** 读 `runtime.protocol`，并把它约束在枚举内（Manifest 非法值不静默放行）。 */
+export function readProtocol(runtime: Record<string, unknown>): RuntimeProtocol {
+  const value = readString(runtime, "protocol");
+  if (value !== undefined && RUNTIME_PROTOCOLS.includes(value as RuntimeProtocol)) {
+    return value as RuntimeProtocol;
+  }
+  return "https";
 }
 
 /** 读 `auth.type`，并把它约束在枚举内（Manifest 非法值不静默放行）。 */

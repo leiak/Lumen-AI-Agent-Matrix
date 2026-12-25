@@ -406,6 +406,15 @@ effective_timeout = min(manifest.runtime.timeout_ms, options.timeout_ms, 部署�
 | 超时动作 | 中止上游请求（`AbortSignal`），构造 `30002 AGENT_TIMEOUT`；`details` 记 `timeout_ms` 与 `elapsed_ms` |
 | 流式超时 | 按**首字节超时**与**空闲超时**分别计时，均取同一 min 值                                              |
 
+> **与 ADR-0019 §七 的关系（只算一次）**：在 `adapted` 模式下，适配逻辑住在**独立进程**
+> `apps/adapter-runtime`，平台与宿主之间走**内部 RPC**。平台侧**先**算一次生效超时
+> （`effectiveCallTimeoutMs`），把它写进内部 RPC 的 `options.timeout_ms`；宿主**直接采用**
+> 它，**不再**与 `runtime.timeout_ms` 取 min。
+>
+> 本节的 `effectiveAdapterTimeoutMs` **仍然按 min 取**——这**不构成第二次计算**：
+> 平台算出的值已经 **≤** 另外两个候选（Manifest / 部署上限），再取一次 min 的结果
+> **逐字相同**。口径见[适配运行时内部 RPC 契约 §7](./adapter-runtime.md)。
+
 ### 7.3 取消信号透传
 
 | 项                | 约定                                                                                                                   |
@@ -443,15 +452,16 @@ effective_timeout = min(manifest.runtime.timeout_ms, options.timeout_ms, 部署�
 
 ## 8. 实现检查清单
 
-| #   | 检查项                                                                            | 依据                                   |
-| --- | --------------------------------------------------------------------------------- | -------------------------------------- |
-| 1   | Profile 标识匹配 `^[a-z][a-z0-9_-]{1,63}$`                                        | [术语表](../glossary.md) §9            |
-| 2   | `contract_mode=adapted` 必须声明 `runtime.adapter`                                | R-06                                   |
-| 3   | 失败包络 `data` 恒为 `null`，`details` 仅失败出现                                 | C-18                                   |
-| 4   | 平台侧失败必有非 2xx，`code → HTTP` 唯一确定                                      | C-12                                   |
-| 5   | 只有智能体→平台方向允许 `200 + 非 0 code`                                         | C-53                                   |
-| 6   | 凭证类错误只用 `20003` / `20004`，不新增码位                                      | C-13                                   |
-| 7   | 流式事件序列 `start → (delta \| ping)* → end \| error`，`delta.seq` 从 1 单调递增 | [openapi.yaml](./openapi.yaml)         |
-| 8   | 取消幂等、失败只告警不阻断                                                        | C-42                                   |
-| 9   | 新接入唯一允许 `native`                                                           | ADR-0007                               |
-| 10  | 错误码数值与常量名必须逐字等于 `error-codes.yaml`                                 | [error-codes.yaml](./error-codes.yaml) |
+| #   | 检查项                                                                                | 依据                                                                                                     |
+| --- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| 1   | Profile 标识匹配 `^[a-z][a-z0-9_-]{1,63}$`                                            | [术语表](../glossary.md) §9                                                                              |
+| 2   | `contract_mode=adapted` 必须声明 `runtime.adapter`                                    | R-06                                                                                                     |
+| 3   | 失败包络 `data` 恒为 `null`，`details` 仅失败出现                                     | C-18                                                                                                     |
+| 4   | 平台侧失败必有非 2xx，`code → HTTP` 唯一确定                                          | C-12                                                                                                     |
+| 5   | 只有智能体→平台方向允许 `200 + 非 0 code`                                             | C-53                                                                                                     |
+| 6   | 凭证类错误只用 `20003` / `20004`，不新增码位                                          | C-13                                                                                                     |
+| 7   | 流式事件序列 `start → (delta \| ping)* → end \| error`，`delta.seq` 从 1 单调递增     | [openapi.yaml](./openapi.yaml)                                                                           |
+| 8   | 取消幂等、失败只告警不阻断                                                            | C-42                                                                                                     |
+| 9   | 新接入唯一允许 `native`                                                               | ADR-0007                                                                                                 |
+| 10  | 错误码数值与常量名必须逐字等于 `error-codes.yaml`                                     | [error-codes.yaml](./error-codes.yaml)                                                                   |
+| 11  | `adapted` 模式的适配逻辑住在**独立进程** `apps/adapter-runtime`，平台与宿主走内部 RPC | [ADR-0019](../adr/0019-adapter-host-process-and-internal-rpc.md) · [内部 RPC 契约](./adapter-runtime.md) |

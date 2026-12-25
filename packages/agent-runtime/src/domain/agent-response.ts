@@ -12,13 +12,22 @@
  *
  * ## 与 `packages/adapter-sdk` 的分工
  *
- * `adapter-sdk` 的 `normalizeUpstreamResponse` 处理的是 **adapted 模式**：
- * 上游已经被解析成对象，只需要按状态码与 `code` 归一化成平台包络。
+ * ## 它管的是哪一段
  *
- * 本模块处理的是 **native 模式**（C-03：`native` 是新接入的唯一允许模式）：
- * 上游是**一段原始文本**，需要先判断它是不是合法 JSON、是不是合法的 6 字段包络、
- * 业务码是否在平台真源内，然后才谈归一化。`adapted` 模式的包络由 Adapter 自己造，
- * 不需要这一层检查。
+ * 本模块处理的是**平台侧收到的响应原文**：上游是**一段原始文本**，需要先判断
+ * 它是不是合法 JSON、是不是合法的 6 字段包络、业务码是否在平台真源内，
+ * 然后才谈归一化。
+ *
+ * 两种契约模式**共用**这一段：`native` 的响应体直接来自智能体；`adapted` 的
+ * 响应体来自适配器宿主（内部 RPC 的响应体，见
+ * `docs/contracts/adapter-runtime.md` §4）——宿主造出来的包络也是 6 字段平台包络，
+ * 所以归一化口径天然一致（C-53 / C-12）。
+ *
+ * `adapter-sdk` 那一侧负责的是**宿主与上游之间**的那一段
+ * （`translateUpstreamFailure` / `adapterSuccessEnvelope` /
+ * `adapterFailureEnvelope`）：把上游的原始响应翻译成平台包络。宿主造出来的
+ * 包络到了平台侧**还要再过一遍**本模块的校验——两层都查，因为中间隔了
+ * 一个进程，那是一条不能省的信任边界。
  *
  * 本文件是**纯 TypeScript**：不引 NestJS、不引数据库驱动（ES-10）。
  *

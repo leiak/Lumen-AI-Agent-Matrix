@@ -223,6 +223,24 @@ services:
         timeout: 5s,
         retries: 20,
       }
+  adapter-runtime:
+    image: agentvisor-adapter-runtime:dev
+    build: { context: ../.., dockerfile: apps/adapter-runtime/Dockerfile }
+    env_file: [".env"]
+    # 适配器宿主**不依赖**任何有状态依赖：它不碰数据库、不连 Redis，
+    # 只按平台侧传过来的快照出站（ADR-0019 §一 / §五）。
+    # 它**不映射宿主端口**——内部 RPC 是平台内部服务之间的通道，不对外暴露。
+    healthcheck:
+      {
+        test:
+          [
+            "CMD-SHELL",
+            'node -e "fetch(''http://127.0.0.1:8080/healthz'').then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))"',
+          ],
+        interval: 10s,
+        timeout: 5s,
+        retries: 20,
+      }
   worker-outbox:
     image: agentvisor-worker-outbox:dev
     build: { context: ../.., dockerfile: apps/worker-outbox/Dockerfile }

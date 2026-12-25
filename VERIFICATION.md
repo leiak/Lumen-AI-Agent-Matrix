@@ -2112,6 +2112,7 @@ AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh
 
 | **L-21** | ~~容量门禁（L-16）**因 M2 的 S3 必填配置而跑不起来**，且在默认门禁里**静默**~~ —— **已解除**（2026-12-19） | M2 把 `S3TaskResultStore` 挂进 DI 图，`resolveS3Config` 在构造期就要求 `S3_ACCESS_KEY_ID`；`capacity.live-check.ts` 起 API 子进程时没给 ⇒ 子进程启动即退出。L-16 由 `AGENTVISOR_RUN_CAPACITY=1` 单独打开，默认门禁**不含**它，所以失败是静默的 | 已无影响：容量脚本补上 S3 变量后 `CAP-LIVE-1 ~ CAP-LIVE-11` **11/11 PASS**（见 §21.5）；新增的实测数据已回填 [里程碑 §2.5](./docs/roadmap/milestones.md) | 已解除 |
 | **L-22** | 告警**评估引擎**已实现，但**实栈端到端闭环**未验证——平台**尚不会自己产生**告警实例 | [ADR-0018](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) 的**引擎本体**（`apps/worker-alert` + `packages/alert` + `packages/metrics`）已于 2026-12-24 落地，**194** 条编号用例逐格覆盖了降级矩阵（见 §31）；但「**写入真实指标 → 等待 60s 评估周期 → 断言 `alerts` 出现实例**」这条**跨进程**闭环**仍未在实栈跑过**——它依赖真 PostgreSQL + 真 Prometheus + 真 60s 周期 | 控制台的告警列表在闭环验证通过前**仍可能为空**——`alerts` 表当前只可能来自人工写入或数据导入。**不得**为了让界面「好看」而伪造实例（OI-06 的保守默认继续生效）；M3-6 的「**p99 < 60s**」时延指标因此**还不能宣称达标** | 跑通「写入指标 → 等待评估周期 → 断言 `alerts` 出现实例」的实栈自检（[ADR-0018](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md)「后续需要做的」第 11 项 / [OI-06](docs/open-issues.md) 解除条件 ④） |
+| **L-23** | **适配器宿主（`apps/adapter-runtime`）未跑实栈联调**——平台侧 `adapted` 调用与宿主之间的**真实 HTTP 内部 RPC** 只在**进程内**（supertest 打 Nest 应用）验证过 | 宿主进程的内部 RPC 端点已被 `TC-ADAPTER-RPC-*` / `TC-ADAPTER-REQ-*` 逐条断言，但**两个独立进程之间**的真实网络调用（令牌注入、超时在网络层的实际表现、宿主重启后的重连）**未在实栈跑过**；真栈演示链路（§21）走的仍是 `native` 模式 | `adapted` 模式在**真实上游**（非桩）上的协议转换与归一化**未被端到端验证**；M2-2 的 p99 50 ms 预算因此**还不能宣称达标** | 在真栈上把演示链路切到 `adapted` 模式跑一遍（平台 → `adapter-runtime` → 桩上游），补一条 `TC-ADAPTER-LIVE-*` 联调用例并并入 `run_all_gates.sh` |
 
 > **规则 VR-01**：本文件**只记录实际执行过的验证**。任何未执行的项一律进入 §19 限制表，**不允许**出现在 §0 结论摘要的 PASS 列中。
 
@@ -3626,17 +3627,108 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
-## 34. 相关文档
+## 34. V-34 适配器宿主切片（第 12 项落地 · adapter-runtime）
+
+### 34.1 这一轮做完了什么
+
+契约里一直写着「平台 Adapter」，却从没有人裁决它**在哪个进程里执行、平台怎么调到它、错误与凭证怎么算**——[C-133](./docs/conflict-ledger.md) 就是这条缺口。这一轮把 `adapted` 契约模式的适配逻辑从 `apps/api` 里搬出来，落成三个单元：
+
+| 单元           | 位置                                     | 承担什么                                                                                                      |
+| -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **共享领域包** | `packages/adapter-sdk`                   | 适配运行时切片：契约类型、错误翻译表、能力闸门、超时、流式序列、注册表 / 执行服务 / 流服务、参考 Profile 实现 |
+| **独立进程**   | `apps/adapter-runtime`                   | 适配器宿主：内部 RPC 端点、请求体校验、宿主用例、内部令牌守卫、统一异常过滤器                                 |
+| **共享领域包** | `packages/agent-runtime`（本轮**扩充**） | 平台侧出向：`AdapterRuntimeClient`、`adapted` 分流、SSE 转发                                                  |
+
+`packages/adapter-sdk` 同时被改造成**完整的分层切片**（ES-10 / ES-14）：新增 `src/domain`（纯 TS）、`src/application`（端口 + 用例）、`src/infrastructure`（出站 HTTP 客户端 + 参考 Profile），**根导出只含 domain + application**——只做包络校验、只注册 Profile 的进程**不会**因此加载 Node 的 `fetch` 实现；需要具体 Profile 的进程显式引用 `/infrastructure`。
+
+宿主进程**不查库**：它的 `package.json` 里 `@agentvisor/db` 与 `@agentvisor/tenancy` 两个依赖被**删掉**了——不是「暂时没用到」，而是**结构上不可能**去查库（CT-114）。
+
+### 34.2 为什么适配逻辑必须**独立进程**
+
+| 理由                   | 说明                                                                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| **适配是 CPU 密集的**  | 适配层做 JSON Schema 校验与响应归一化，与 api 同进程会直接吃掉路由 p99 的 50 ms 预算（M2-2）                                      |
+| **它是一跳内部调用**   | 平台 → 宿主是**平台内部**调用，**不走** Agent 契约（C-59）；把它塞进对外 OpenAPI 就等于把内部边界暴露出去                         |
+| **它是可关停的**       | 能力开关 `PLATFORM_FEATURES_ADAPTER` 关闭时，适配能力是**停用**（调用一律 `20015`），不是**故障**——这要求它有自己的进程与健康语义 |
+| **它的失败面是独立的** | 宿主挂了不该拖垮 api 的其他切片；反过来 api 挂了，宿主的健康与就绪状态仍可被采集                                                  |
+
+### 34.3 这一轮真正想钉死的五条纪律
+
+| 纪律                                           | 落地                                                                                                                                   | 用例                                      |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **`scope` 必填**（CT-114）                     | 内部 RPC 请求体必带租户 / 项目 / 环境 / 智能体身份五项，缺一即 `10001`；`details` 只回显**字段路径**；宿主**不查库、不反查租户、不猜** | `TC-ADAPTER-REQ-*` / `TC-ADAPTER-HOST-*`  |
+| **生效超时只算一次**（CT-115 / ADR-0019 §七）  | 平台侧算出的生效超时写进 `options.timeout_ms`，宿主**直接采用**、**不再**与 `runtime.timeout_ms` 取 min；缺失时才回退                  | `TC-ADAPTER-HOST-*` / `TC-ADAPTER-HTTP-*` |
+| **内部 RPC 不进对外 OpenAPI**（CT-116 / C-59） | 端点只经内部令牌可达；「没带令牌」与「令牌不匹配」对外**同口径**（`401` + `40002`），不泄露「令牌存不存在」                            | `TC-ADAPTER-AUTH-*` / `TC-ADAPTER-RPC-*`  |
+| **凭证明文不回显**（CT-117 / ES-61）           | 入参校验错误只回显**字段路径**，不回显**收到的值**；明文不进响应体、`details` 与日志                                                   | `TC-ADAPTER-FILTER-*`                     |
+| **开关关闭是「正常停用」**（CT-118）           | 调用一律 `20015`，而 `/healthz` 仍 `200`、`/readyz` `503`                                                                              | `TC-ADAPTER-MOD-*` / `TC-ADAPTER-SVC-*`   |
+
+**「超时只算一次」为什么不是「SDK 不再取 min」**：[适配器契约 §7.2](./docs/contracts/adapter-contract.md) 写着 SDK 按 `min(平台, 运行时, 适配器)` 取值，ADR-0019 §七 写着宿主不再算。两句话**同时成立**：平台算出的值**已经 ≤** 另外两个候选，所以 SDK 再取一次 min 的**结果逐字相同**——这不是第二次计算，是一次计算的**幂等表述**。
+
+### 34.4 用例与统计
+
+| 单元                     | 套件 | 用例    | 覆盖率（语句 / 分支 / 函数 / 行）         |
+| ------------------------ | ---- | ------- | ----------------------------------------- |
+| `packages/adapter-sdk`   | 5    | **303** | **96.65 % / 87.71 % / 89.31 % / 96.60 %** |
+| `apps/adapter-runtime`   | 7    | **87**  | **91.98 % / 90.41 % / 82.09 % / 94.95 %** |
+| `packages/agent-runtime` | 10   | **104** | **90.96 % / 75.22 % / 87.98 % / 91.03 %** |
+
+**编号用例 140 条**，落在 **17** 个 `TC-ADAPTER-*` 系列上
+（`RPC` 11 / `REQ` 18 / `HOST` 16 / `AUTH` 11 / `MOD` 8 / `FILTER` 17 / `ASM` 6 /
+`CLI` 8 / `SVC` 7 / `DOM` 8 / `BASE` 3 / `HTTP` 6 / `REF` 7 / `ROBUST` 6 /
+`REG` 2 / `EXEC` 4 / `STREAM` 2，**无重号**）。
+
+全仓：**200 套件 / 3,232 用例**全通过；覆盖率 **93.35 % / 81.23 % / 92.13 % / 93.43 %**（语句 / 分支 / 函数 / 行）；一键门禁 **26 项全 PASS**（`--skip-docker`）。
+
+> **这一族是唯一跨内部 RPC 边界的族**：其余 `TC-*` 族要么全在平台侧、要么全在智能体侧；`TC-ADAPTER-*` 在**内部 RPC 的两侧都有断言**——平台侧算超时、宿主侧不重算；平台侧不带令牌、宿主侧不泄露令牌存不存在。跨边界的族**只测一侧等于只测了半条链路**。
+
+### 34.5 这一轮**发现并修复**的实现缺陷
+
+| #   | 发现                                                                                                          | 后果                                                                                                             | 修复                                                                                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **`apps/adapter-runtime` 的分支覆盖率只有 65.97 %**，且**没有单列门槛**——只受全局 75 % 约束，等于「没人看着」 | 一条 CPU 密集的新进程带着三分之一未覆盖的分支进入主干                                                            | 补 `TC-ADAPTER-FILTER-*`（17 条）与 `TC-ADAPTER-ASM-*`（6 条），并给装配层开接缝（`assembleAdapterHost(enabled, adapters?)`）让「装载失败」这条分支**可达**；分支 **65.97 % → 90.41 %**；并**单列门槛**（M2-11，ES-42：先改里程碑，再改工程规范与 `jest.config.ts`） |
+| 2   | **五个测试文件的头注释声明的编号范围与实际用例不符**                                                          | 编号是契约（CT-18 / TS-24），头注释写错等于**契约写错**；`internal-rpc.contract.test.ts` 写 `1~9` 实为 **11** 条 | 逐个按 `describe(` / `it(` 的**实际条数**改正，并同步 `adapter-runtime.md` §9.2 与[契约测试 §13.2](./docs/engineering/testing/contract-testing.md)                                                                                                                   |
+| 3   | **`adapter-runtime.md` §9.2 登记了三个**幻影编号**（`REF-9` / `EXEC-6` / `STREAM-4`）**                       | 台账登记了**不存在**的用例——读的人以为还有三条没写                                                               | 删除三条幻影行，按实际登记                                                                                                                                                                                                                                           |
+| 4   | **`packages/adapter-sdk` 的根 barrel 直接导出实现细节**（契约类型与具体实现混在一起）                         | 任何 import 根入口的进程都会把**出站 HTTP 客户端**一起加载——纯包络校验的进程被迫背上 Node 的 `fetch`             | 根 barrel 改为**只导出 domain + application**，具体实现走 `/infrastructure` 子路径导出（`package.json` 的 `exports` + `typesVersions` 同步）                                                                                                                         |
+| 5   | **`apps/adapter-runtime` 依赖着 `@agentvisor/db` 与 `@agentvisor/tenancy`**                                   | 与「宿主**不查库、不反查租户**」（CT-114）**直接矛盾**——纪律写在文档里，依赖却在代码里给了它查库的可能           | 两个依赖**删除**；租户身份只能来自请求体里的 `scope`                                                                                                                                                                                                                 |
+| 6   | **`TC-STREAM-HTTP-3`（客户端断开 → 投递取消信号）偶发变红**                                                   | 固定 `sleep(100)` 等「断开事件异步到达」——负载高的 CI 机器上 100 ms 偶发不够                                     | 改成**轮询等待**（最多 5 s）到「取消信号已投递」为止；不再依赖固定时长                                                                                                                                                                                               |
+| 7   | **`packages/adapter-sdk` 的测试是一个大文件**（`adapter-sdk.test.ts`）                                        | 契约类型、注册表、错误翻译、参考实现混在一个文件里，改一处要通读全文                                             | 拆成 5 个文件（`adapter-domain` / `adapter-reference` / `adapter-runtime` / `adapter-robustness` / `adapter-infrastructure`），**编号一个没改**（CT-18）                                                                                                             |
+
+### 34.6 文档侧同步
+
+- [ADR-0019 适配器宿主进程与内部 RPC](./docs/adr/0019-adapter-host-process-and-internal-rpc.md) —— 新决策：三层落点 / 内部 RPC 的形状 / 凭证边界 / 能力闸门 / 与 Agent 契约的边界 / `native` 与 `adapted` 的分流点 / **超时的归属（§七）** / 参考 Profile 的落点 / 可核对断言。
+- [内部 RPC 契约](./docs/contracts/adapter-runtime.md) —— 新契约：请求体与包络、错误口径（§4.1 / §6 / §6.1）、配套系列表（§9.2）。
+- [冲突裁决台账](./docs/conflict-ledger.md) —— 新增 **C-133**（适配器的进程归属 / 平台怎么调它 / 错误与凭证边界），台账 **127** 条。
+- [契约测试 §11.22](./docs/engineering/testing/contract-testing.md) —— 新增「M2 适配器宿主切片的分层用例」：三个单元表 + 17 系列表 + **矩阵一：超时只算一次** / **矩阵二：凭证明文去哪** / **矩阵三：能力开关关闭时的宿主形态**；§13.1 域清单补 `ADAPTER`；§13.2 登记 17 个系列；§13.3 补落点；§15 补 **CT-114 ~ CT-118** 共 5 行，标题改为「`CT-01` ~ `CT-118`」。
+- [测试策略 §5.1 / §5.2](./docs/engineering/testing/test-strategy.md) —— 新增「适配器宿主」族（17 个系列 / 下限 **140**）；§2 覆盖率门槛表新增 `apps/adapter-runtime` 一行。
+- [工程规范 §5](./docs/engineering/engineering-standards.md) —— 覆盖率门槛表新增 `apps/adapter-runtime` 一行（**先**在[里程碑](./docs/roadmap/milestones.md) 立 M2-11，再改这里与 `jest.config.ts`，ES-42）；实测水位表补该进程一行。
+- [适配器契约 §7.2 / §8](./docs/contracts/adapter-contract.md) —— §7.2 补与 ADR-0019 §七 的调和说明（SDK 的 min 是**幂等**表述，不是第二次计算）；§8 检查清单补第 11 条。
+- [配置清单 §1](./docs/operations/config-env.md) —— 登记 `PLATFORM_FEATURES_ADAPTER`（默认 `true`）、`PLATFORM_ADAPTER_RUNTIME_URL`、`AUTH_INTERNAL_TOKEN`。
+- [部署拓扑 §3](./docs/engineering/deployment-topology.md) —— 新增适配器宿主进程的形态与旋钮；[compose](./deploy/compose/docker-compose.yml) 同步。
+- [根 README](./README.md) —— 当前状态、§2.1 交付清单、§2.2 标题与已实现条目同步（**15 个系列 / 115 条** → **17 个系列 / 140 条**）。
+
+### 34.7 复现
+
+```bash
+node node_modules/jest/bin/jest.js packages/adapter-sdk packages/agent-runtime apps/adapter-runtime
+node node_modules/jest/bin/jest.js --coverage        # 全仓覆盖率（子集跑的数字没有意义，见 §33.4）
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+---
+
+## 35. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 126 条冲突与唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 127 条冲突与唯一落点
 - [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）
+- [ADR-0019 适配器宿主进程与内部 RPC](docs/adr/0019-adapter-host-process-and-internal-rpc.md) —— 适配器的进程归属 / 内部 RPC 形状 / 超时只算一次
+- [内部 RPC 契约](docs/contracts/adapter-runtime.md) —— 适配器宿主的请求体、包络与错误口径（V-34 的契约真源）
 - [告警规则与告警实例](docs/platform/alert-rules.md) —— R-01 ~ R-48 与 §13 落地检查清单（V-31 的产品契约）
 - [版本化迁移链与 Runner（ADR-0016）](docs/adr/0016-versioned-migration-chain-and-runner.md) —— 迁移链、记账表与 runner 的决策
 - [Monorepo 与工具链（ADR-0012）](docs/adr/0012-monorepo-and-toolchain.md) —— 工作区结构与分层依赖

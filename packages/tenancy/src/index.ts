@@ -36,6 +36,14 @@ export interface RequestContext {
   readonly roles: readonly Role[];
   readonly trace_id: string;
   readonly request_id: string;
+  /**
+   * W3C `traceparent`（链路传播的唯一权威）。
+   *
+   * **可选**：不是所有入口都带得出它（如后台任务执行器没有入站请求头）。
+   * 缺省时下游**不得伪造**一个——伪造的 traceparent 会把两条链路接成一条，
+   * 排障时看到的是一条不存在的因果关系。缺省就是"这条链路没有 W3C 标识"。
+   */
+  readonly traceparent?: string;
 }
 
 /** 权限点（`docs/security/roles-permissions.md` §2 是唯一真源）。 */

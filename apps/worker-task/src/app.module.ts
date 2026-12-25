@@ -56,6 +56,7 @@ import {
   PostgresCallRecordRepository,
   PostgresInvocationTargetRepository,
   RedisInvocationCounter,
+  AdapterRuntimeClient,
   type RedisCounterClient,
 } from "@agentvisor/agent-runtime/infrastructure";
 import { loadConfig, resolveRedisUrl, resolveS3Config, type BaseEnv } from "@agentvisor/config";
@@ -102,6 +103,27 @@ function loadEnvOrThrow(): BaseEnv {
     throw new Error(`配置校验失败：\n${config.issues.join("\n")}`);
   }
   return config.env;
+}
+
+/**
+ * 装配"平台 → 适配器宿主"的内部 RPC 客户端。
+ *
+ * **fail fast（CF-02）**：内部令牌缺失就在启动时炸。
+ * 异步任务也可能按 `adapted` 部署执行（执行目标由受理时的路由决定），
+ * 令牌配错却拖到"某个任务跑起来才 401"是最难查的一种故障。
+ */
+function buildAdapterRuntimeClient(): AdapterRuntimeClient {
+  const env = loadEnvOrThrow();
+  const internalToken = env.AUTH_INTERNAL_TOKEN;
+  if (internalToken === undefined || internalToken.length === 0) {
+    throw new Error(
+      "缺少必填配置项 AUTH_INTERNAL_TOKEN（来源：密钥服务，见 docs/operations/config-env.md）",
+    );
+  }
+  return new AdapterRuntimeClient({
+    baseUrl: env.PLATFORM_ADAPTER_RUNTIME_URL,
+    internalToken,
+  });
 }
 
 /**
@@ -225,19 +247,25 @@ function buildSecretCipher(): SecretCipher {
     // ---- 出向调用切片的应用服务 ----
     // 它**结构化**地满足 `TaskInvocationGateway`（ES-14：垂直切片之间不互相依赖）。
     {
+      provide: AdapterRuntimeClient,
+      useFactory: (): AdapterRuntimeClient => buildAdapterRuntimeClient(),
+    },
+    {
       provide: AgentInvocationService,
       useFactory: (
         targets: PostgresInvocationTargetRepository,
         credentials: PostgresOutboundCredentialResolver,
         client: HttpOutboundAgentClient,
         callRecords: PostgresCallRecordRepository,
+        adapted: AdapterRuntimeClient,
       ): AgentInvocationService =>
-        new AgentInvocationService(targets, credentials, client, callRecords),
+        new AgentInvocationService(targets, credentials, client, callRecords, adapted),
       inject: [
         PostgresInvocationTargetRepository,
         PostgresOutboundCredentialResolver,
         HttpOutboundAgentClient,
         PostgresCallRecordRepository,
+        AdapterRuntimeClient,
       ],
     },
 

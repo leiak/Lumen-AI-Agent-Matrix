@@ -178,21 +178,25 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 
 ### 3.2 硬指标
 
-| 编号 | 硬指标                                                                                                              | 度量口径                                                |
-| ---- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| M2-1 | 同步调用端到端 **p99 < 500ms**（不含智能体自身业务耗时，只计平台开销）                                              | 平台侧 `duration_ms` 扣减智能体自报耗时的差值，7 天滚动 |
-| M2-2 | 平台路由开销 **p99 < 50ms**                                                                                         | 网关入站到转发出去的差值                                |
-| M2-3 | 灰度分流偏差 **≤ ±2%**（配置 80/20，实测落在 78~22）                                                                | `call_records.hit_weight` 加权统计，采样 ≥ 10000 次     |
-| M2-4 | 智能体侧 `HTTP 200 + 非 0 code` 被 Adapter **100% 归一化**为平台侧非 2xx（ADR-0008 / C-53）                         | Adapter 契约测试两套（native / adapted）全绿            |
-| M2-5 | 输出 schema 校验：`data` 不符合 `output_schema` → `30013`，**误判率 0**                                             | TC-ADAPT-OUTPUT-1                                       |
-| M2-6 | 统一包络字段集**恒为 6 项**：`code`/`message`/`data`/`trace_id`/`request_id`/`timestamp`；失败时 `data` 恒为 `null` | 包络 schema 校验 100% 通过                              |
-| M2-7 | 异步任务：受理返回 `task_id` + `poll_url`，**24h** 未完成置 `timeout` 并返回 `30009`                                | TC-ASYNC-1 / TC-ASYNC-2                                 |
-| M2-8 | 流式（SSE）事件序列 100% 满足：非 `start` 开头、`seq` 单调递增、以 `end` 或 `error` 收尾；违规 → `30015`            | TC-STREAM-1 ~ TC-STREAM-3                               |
-| M2-9 | 调用流水完整率 **100%**：每次调用都有 `call_records` 记录，且含 `version_id` / `hit_weight` / `tenant_id`           | 对账脚本：请求数 vs 落库数                              |
+| 编号  | 硬指标                                                                                                                                                       | 度量口径                                                                                             |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| M2-1  | 同步调用端到端 **p99 < 500ms**（不含智能体自身业务耗时，只计平台开销）                                                                                       | 平台侧 `duration_ms` 扣减智能体自报耗时的差值，7 天滚动                                              |
+| M2-2  | 平台路由开销 **p99 < 50ms**                                                                                                                                  | 网关入站到转发出去的差值                                                                             |
+| M2-3  | 灰度分流偏差 **≤ ±2%**（配置 80/20，实测落在 78~22）                                                                                                         | `call_records.hit_weight` 加权统计，采样 ≥ 10000 次                                                  |
+| M2-4  | 智能体侧 `HTTP 200 + 非 0 code` 被 Adapter **100% 归一化**为平台侧非 2xx（ADR-0008 / C-53）                                                                  | Adapter 契约测试两套（native / adapted）全绿                                                         |
+| M2-5  | 输出 schema 校验：`data` 不符合 `output_schema` → `30013`，**误判率 0**                                                                                      | TC-ADAPT-OUTPUT-1                                                                                    |
+| M2-6  | 统一包络字段集**恒为 6 项**：`code`/`message`/`data`/`trace_id`/`request_id`/`timestamp`；失败时 `data` 恒为 `null`                                          | 包络 schema 校验 100% 通过                                                                           |
+| M2-7  | 异步任务：受理返回 `task_id` + `poll_url`，**24h** 未完成置 `timeout` 并返回 `30009`                                                                         | TC-ASYNC-1 / TC-ASYNC-2                                                                              |
+| M2-8  | 流式（SSE）事件序列 100% 满足：非 `start` 开头、`seq` 单调递增、以 `end` 或 `error` 收尾；违规 → `30015`                                                     | TC-STREAM-1 ~ TC-STREAM-3                                                                            |
+| M2-9  | 调用流水完整率 **100%**：每次调用都有 `call_records` 记录，且含 `version_id` / `hit_weight` / `tenant_id`                                                    | 对账脚本：请求数 vs 落库数                                                                           |
+| M2-10 | `adapted` 模式的适配逻辑住在**独立进程** `apps/adapter-runtime`；内部 RPC 端点**不进对外 OpenAPI**、只经内部令牌可达；生效超时**平台侧算一次**（宿主不重算） | `TC-ADAPTER-RPC-1~11` + `TC-ADAPTER-SVC-1~7` 全绿；`openapi.yaml` 中**无** `/internal/**` 路径       |
+| M2-11 | 适配器宿主进程**单列覆盖率门槛**：行 ≥ 80% / 分支 ≥ 75% / 函数 ≥ 70% / 语句 ≥ 80%（`apps/adapter-runtime` 不再只受全局门槛约束）                             | `jest.config.ts` 的 `coverageThreshold` 含 `./apps/adapter-runtime/` 一项；`pnpm test:coverage` 通过 |
 
 ### 2.3 验收方式
 
 - Adapter 契约测试（native 与 adapted 各一套）全绿。
+- 适配器宿主的内部 RPC 契约测试（`TC-ADAPTER-RPC-*` / `TC-ADAPTER-SVC-*`）全绿，且对外 OpenAPI 中**没有**内部 RPC 路径。
+- 适配器宿主进程**单列覆盖率门槛**已生效（`jest.config.ts` 的 `./apps/adapter-runtime/` 一项）。
 - 灰度比例对账脚本执行 ≥ 10000 次调用后自动判定。
 - SSE 协议违规用例逐条注入。
 

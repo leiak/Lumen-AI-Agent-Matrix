@@ -74,6 +74,21 @@ export const baseEnvSchema = z.object({
    */
   PLATFORM_RETENTION_BATCH_SIZE: z.coerce.number().int().positive().default(10000),
 
+  /**
+   * 是否启用 `contract_mode=adapted`（ADR-0007 / ADR-0019）。
+   *
+   * 关闭后适配能力**整体**不可用：口径统一为 `20015 CONTRACT_MODE_UNSUPPORTED`，
+   * 而不是"每条部署各报各的"（ADR-0019 §四）。
+   */
+  PLATFORM_FEATURES_ADAPTER: BOOLEAN_ENV.default(true),
+  /**
+   * 适配器宿主（`apps/adapter-runtime`）的**内部**地址。
+   *
+   * 平台侧（`apps/api` / `apps/worker-task`）用它把 adapted 调用转成内部 RPC。
+   * 它是平台**内部**入口，租户永远看不到它（同 `PROMETHEUS_QUERY_URL` 的性质）。
+   */
+  PLATFORM_ADAPTER_RUNTIME_URL: z.string().min(1).default("http://adapter-runtime:8080"),
+
   // ---- 数据库（config-env.md §2）----
   /** 完整连接串；**优先于**分项变量。 */
   DATABASE_URL: z.string().min(1).optional(),
@@ -286,6 +301,15 @@ export const baseEnvSchema = z.object({
   AUTH_BOOTSTRAP_KEY_TTL_SEC: z.coerce.number().int().positive().default(86400),
   /** 凭证轮换双活窗口倍数；窗口 = 倍数 × `heartbeat_interval_sec`。 */
   AUTH_CREDENTIAL_GRACE_MULTIPLIER: z.coerce.number().int().positive().default(2),
+  /**
+   * 平台**内部**服务间令牌（不透明 Bearer）。
+   *
+   * 用于内部 RPC（`apps/adapter-runtime` 的 `/internal/adapter-runtime/v1/**`）。
+   * 它**不对外暴露**：不出现在 `openapi.yaml` 任何端点的 `security` 中（ADR-0014）。
+   *
+   * 缺省时**由使用方 fail fast**（配置层不强制，否则不调用宿主的进程也会被卡住）。
+   */
+  AUTH_INTERNAL_TOKEN: z.string().min(1).optional(),
 
   // ---- 编排引擎（config-env.md §4 / ADR-0004）----
   /**
@@ -456,6 +480,8 @@ export function loadConfig(options: LoadOptions = {}): LoadResult {
     PLATFORM_TASK_POLL_BATCH_SIZE: source["PLATFORM_TASK_POLL_BATCH_SIZE"],
     PLATFORM_TASK_POLL_INTERVAL_SEC: source["PLATFORM_TASK_POLL_INTERVAL_SEC"],
     PLATFORM_RETENTION_BATCH_SIZE: source["PLATFORM_RETENTION_BATCH_SIZE"],
+    PLATFORM_FEATURES_ADAPTER: source["PLATFORM_FEATURES_ADAPTER"],
+    PLATFORM_ADAPTER_RUNTIME_URL: source["PLATFORM_ADAPTER_RUNTIME_URL"],
 
     DATABASE_URL: source["DATABASE_URL"],
     DATABASE_HOST: source["DATABASE_HOST"],
@@ -547,6 +573,7 @@ export function loadConfig(options: LoadOptions = {}): LoadResult {
     AUTH_AGENT_KEY_TTL_SEC: source["AUTH_AGENT_KEY_TTL_SEC"],
     AUTH_BOOTSTRAP_KEY_TTL_SEC: source["AUTH_BOOTSTRAP_KEY_TTL_SEC"],
     AUTH_CREDENTIAL_GRACE_MULTIPLIER: source["AUTH_CREDENTIAL_GRACE_MULTIPLIER"],
+    AUTH_INTERNAL_TOKEN: source["AUTH_INTERNAL_TOKEN"],
   });
   if (parsed.success) {
     return { ok: true, env: parsed.data };

@@ -10,6 +10,7 @@ import type { Config } from "jest";
  *   packages/adapter-sdk     ≥ 90 / 85 / 85 / 90
  *   packages/db              ≥ 85 / 80 / 80 / 85
  *   packages/tenancy         ≥ 85 / 80 / 80 / 85
+ *   apps/adapter-runtime     ≥ 80 / 75 / 70 / 80
  *
  * 规则 ES-40：`packages/protocol/src/generated/` 不计入覆盖率（代码生成物）。
  */
@@ -59,6 +60,11 @@ const config: Config = {
       "<rootDir>/packages/retention/src/infrastructure/index.ts",
     "^@agentvisor/tenancy$": "<rootDir>/packages/tenancy/src/index.ts",
     "^@agentvisor/adapter-sdk$": "<rootDir>/packages/adapter-sdk/src/index.ts",
+    "^@agentvisor/adapter-sdk/domain$": "<rootDir>/packages/adapter-sdk/src/domain/index.ts",
+    "^@agentvisor/adapter-sdk/application$":
+      "<rootDir>/packages/adapter-sdk/src/application/index.ts",
+    "^@agentvisor/adapter-sdk/infrastructure$":
+      "<rootDir>/packages/adapter-sdk/src/infrastructure/index.ts",
     "^@agentvisor/test-utils$": "<rootDir>/packages/test-utils/src/index.ts",
     "^@agentvisor/test-utils/testing$": "<rootDir>/packages/test-utils/src/testing/index.ts",
     "^@agentvisor/sdk-typescript$": "<rootDir>/packages/sdk-typescript/src/index.ts",
@@ -86,6 +92,7 @@ const config: Config = {
     "./packages/sdk-typescript/": { lines: 70, branches: 60, functions: 60, statements: 70 },
     "./packages/db/": { lines: 85, branches: 80, functions: 80, statements: 85 },
     "./packages/tenancy/": { lines: 85, branches: 80, functions: 80, statements: 85 },
+    "./apps/adapter-runtime/": { lines: 80, branches: 75, functions: 70, statements: 80 },
     "./apps/": { lines: 80, branches: 75, functions: 70, statements: 80 },
   },
 };

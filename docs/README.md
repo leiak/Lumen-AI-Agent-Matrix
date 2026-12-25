@@ -2,15 +2,15 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：75 篇 Markdown（33,998 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,714 行）+ 27 个校验脚本 + 5 个生成器。
+**规模**：77 篇 Markdown（34,756 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,714 行）+ 27 个校验脚本 + 5 个生成器。
 
 ## 相关
 
 - [项目入口 README](../README.md) —— 项目定位、现状、按角色的阅读路径
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每一项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 124 条契约级冲突的唯一裁决落点
+- [冲突裁决台账](./conflict-ledger.md) —— 127 条契约级冲突的唯一裁决落点
 - [未决问题台账](./open-issues.md) —— 7 条登记条目，每条带阻塞对象与负责人
-- [ADR 索引](./adr/README.md) —— 18 篇架构决策记录
+- [ADR 索引](./adr/README.md) —— 19 篇架构决策记录
 
 ---
 
@@ -46,10 +46,10 @@
 docs/
 ├── README.md                 ← 本文件：索引 / 真源矩阵 / 变更流程
 ├── glossary.md               术语、枚举、ID 前缀、命名约定
-├── conflict-ledger.md        124 条冲突 → 唯一裁决落点（机检）
+├── conflict-ledger.md        127 条冲突 → 唯一裁决落点（机检）
 ├── open-issues.md            7 条登记条目（阻塞对象 + 负责人 + 截止）
-├── adr/                      18 篇 ADR + 索引
-├── contracts/                契约层：接口、Manifest、包络、错误码、Adapter、健康、流式异步、编排
+├── adr/                      19 篇 ADR + 索引
+├── contracts/                契约层：接口、Manifest、包络、错误码、Adapter、适配器宿主、健康、流式异步、编排
 ├── domain/                   领域层：模型、状态机、时序、租户隔离、生命周期与漂移
 ├── data/                     数据层：DDL、逐表注解、迁移指南
 ├── security/                 安全层：认证、权限、限流、密钥、威胁模型、留存脱敏
@@ -70,7 +70,8 @@ docs/
 | [agent-manifest.md](./contracts/agent-manifest.md)       | Manifest 字段语义、必填/条件必填、校验规则、版本化                             | 650  |
 | [response-envelope.md](./contracts/response-envelope.md) | 包络恒定字段集、错误形态、分页/异步/流式体                                     | 325  |
 | [error-codes.md](./contracts/error-codes.md)             | 错误码分区、命名规则、HTTP 映射原则、retryable、details 结构、如何新增         | 327  |
-| [adapter-contract.md](./contracts/adapter-contract.md)   | 双 `contract_mode`、6 类 Profile、错误翻译、插件注册                           | 457  |
+| [adapter-contract.md](./contracts/adapter-contract.md)   | 双 `contract_mode`、6 类 Profile、错误翻译、插件注册                           | 467  |
+| [adapter-runtime.md](./contracts/adapter-runtime.md)     | 适配器宿主的内部 RPC 契约：端点、请求体、认证、错误口径、超时归属、健康探针    | 352  |
 | [health-heartbeat.md](./contracts/health-heartbeat.md)   | 证据模型、Health Evaluator、探测参数、离线/降级                                | 583  |
 | [stream-async.md](./contracts/stream-async.md)           | SSE 事件状态机、seq 规则、断连、取消、24h 上限、结果外置                       | 543  |
 | [orchestration.md](./contracts/orchestration.md)         | DSL 语义、节点/边/表达式方言、并行、与 Temporal 的映射边界                     | 867  |
@@ -109,8 +110,8 @@ docs/
 | [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 424  |
 | [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1230 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 588  |
-| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 689  |
-| [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 630  |
+| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 692  |
+| [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 631  |
 | [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 531  |
 | [deployment-topology.md](./engineering/deployment-topology.md)                 | 部署形态、组件副本、HPA、迁移 Job、可用区与 RPO/RTO                  | 554  |
 | [observability-slo.md](./engineering/observability-slo.md)                     | SLI 定义、SLO 目标值、错误预算、告警规则名映射                       | 634  |
@@ -118,17 +119,17 @@ docs/
 | [release-rollout.md](./engineering/release-rollout.md)                         | 发布流程、版本号与制品、灰度开关、影子流量、回滚手册                 | 468  |
 | [secrets-management.md](./engineering/secrets-management.md)                   | KMS/Vault、KEK/DEK 轮换、证书签发、应急吊销                          | 443  |
 | [sdk-spec.md](./engineering/sdk-spec.md)                                       | SDK 功能矩阵、幂等/重试/超时/熔断、trace 注入、异常层级              | 389  |
-| [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 499  |
-| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 2969 |
+| [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 512  |
+| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 3098 |
 | [testing/acceptance-criteria.md](./engineering/testing/acceptance-criteria.md) | M0~M5 逐条验收：度量口径、执行方式、判据、证据形式                   | 273  |
 | [runbooks/onboarding-agent.md](./engineering/runbooks/onboarding-agent.md)     | 智能体接入的操作步骤与自检清单                                       | 690  |
 | [runbooks/troubleshooting.md](./engineering/runbooks/troubleshooting.md)       | 症状 → 排查路径索引                                                  | 494  |
 | [runbooks/incident-response.md](./engineering/runbooks/incident-response.md)   | 事故分级、止损手段、升级沟通、恢复验证、复盘与演练                   | 521  |
-| [operations/config-env.md](./operations/config-env.md)                         | 平台环境变量名、类型、默认值、必填性、来源与生效范围                 | 439  |
+| [operations/config-env.md](./operations/config-env.md)                         | 平台环境变量名、类型、默认值、必填性、来源与生效范围                 | 440  |
 
 ### 2.5 决策与路线 `docs/adr/` `docs/roadmap/`
 
-- [ADR 索引](./adr/README.md) —— 18 篇决策的一览表与状态定义
+- [ADR 索引](./adr/README.md) —— 19 篇决策的一览表与状态定义
 - [路线图](./roadmap/roadmap.md) —— 阶段 0~5 的目标、范围、交付物、退出标准、依赖
 - [里程碑](./roadmap/milestones.md) —— M0~M5 的**硬指标**（编号、口径、阈值）
 
@@ -138,7 +139,7 @@ docs/
 | ------------------------------------------ | ---------------------------------------------------------- | --------------------------- |
 | [README.md](./README.md)                   | 本文件：索引、真源矩阵、变更流程、门禁不变量               | —（本文件，行数随编辑变动） |
 | [glossary.md](./glossary.md)               | 术语、枚举、ID 前缀、命名约定                              | 204                         |
-| [conflict-ledger.md](./conflict-ledger.md) | 124 条冲突 → 唯一裁决落点（机检）                          | 194                         |
+| [conflict-ledger.md](./conflict-ledger.md) | 127 条冲突 → 唯一裁决落点（机检）                          | 195                         |
 | [open-issues.md](./open-issues.md)         | 7 条未决问题（阻塞对象 + 负责人 + 截止 + 保守默认）        | 242                         |
 | [_archive/README.md](./_archive/README.md) | 归档说明与《迁移映射表》（旧文一级章节 → 现行文档）        | 155                         |
 | [_archive/ 5 篇原文](./_archive/)          | 原始设计的**逐字节**快照（只读、豁免区；不再作为裁决依据） | 2,625                       |
@@ -179,6 +180,7 @@ docs/
 | 平台指标目录与能力名语义                  | [`platform/observability.md`](./platform/observability.md)                                   |
 | 告警规则、PromQL 语义、告警实例生命周期   | [`platform/alert-rules.md`](./platform/alert-rules.md)                                       |
 | 审计动作枚举与事件 schema                 | [`platform/audit-events.md`](./platform/audit-events.md)                                     |
+| 适配器宿主的内部 RPC 契约                 | [`contracts/adapter-runtime.md`](./contracts/adapter-runtime.md)                             |
 | 控制台**字段**契约                        | [`platform/console-views.md`](./platform/console-views.md)                                   |
 | 控制台**视觉**契约                        | [`platform/console-visual-spec.md`](./platform/console-visual-spec.md)                       |
 | SLI / SLO / 错误预算                      | [`engineering/observability-slo.md`](./engineering/observability-slo.md)                     |
@@ -214,6 +216,7 @@ docs/
 | [ADR-0016](./adr/0016-versioned-migration-chain-and-runner.md)           | 版本化迁移链与迁移 Runner（记账、只前滚不修改、门禁实跑）             |
 | [ADR-0017](./adr/0017-orchestration-dsl-version-and-workflow-pinning.md) | 编排 DSL 版本即 workflow 版本（一个版本一份实现，`patched()` 收敛口） |
 | [ADR-0018](./adr/0018-alert-engine-evaluation-loop-and-metric-source.md) | 告警引擎的评估循环与指标数据源（独立进程、平台查询路径、失败≠不满足） |
+| [ADR-0019](./adr/0019-adapter-host-process-and-internal-rpc.md)          | 适配器宿主是独立进程 + 内部 RPC 通道（超时只算一次、scope 必填）      |
 
 ---
 
@@ -339,7 +342,7 @@ flowchart TD
 | ------ | ----------------------------------- | ------------------------------------------- |
 | **L0** | 代码围栏配平                        | Markdown 结构被截断                         |
 | **L1** | 相对链接全部可解析                  | 有悬空引用，读者会点空                      |
-| **L2** | ADR 编号连续（0001~0018）且状态合法 | 决策记录有缺号或状态非法                    |
+| **L2** | ADR 编号连续（0001~0019）且状态合法 | 决策记录有缺号或状态非法                    |
 | **L3** | 规则编号前缀**唯一**                | 两个文档都在定义同一前缀的规则，权威性不明  |
 | **L4** | 单篇内规则编号不重复                | 同一条规则被定义两次                        |
 | **L5** | 旧路径字面量清零（26 条）           | 旧的 `/v1/agents/{agent_id}/...` 形态仍散落 |
@@ -369,7 +372,7 @@ flowchart TD
 
 - [项目入口 README](../README.md) —— 定位、现状、按角色的阅读路径、决策摘要
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 124 条冲突的唯一落点
+- [冲突裁决台账](./conflict-ledger.md) —— 127 条冲突的唯一落点
 - [未决问题台账](./open-issues.md) —— 7 条未决问题
 - [ADR-0002 契约冻结与单一真源](./adr/0002-contract-freeze-and-single-source-of-truth.md) —— 冻结机制
 - [归档说明](./_archive/README.md) —— 原始 5 篇的迁移映射表

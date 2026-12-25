@@ -25,6 +25,8 @@ describe("agentvisor-api", () => {
     //
     // pepper 必须 ≥ 32 字节（`Argon2AgentKeyIssuer` 的构造期校验）。
     process.env.NODE_ENV = "test";
+    // 平台内部服务间令牌（api / worker-task 装配宿主客户端时必填）。
+    process.env.AUTH_INTERNAL_TOKEN ??= "test-internal-token";
     process.env.DATABASE_URL ??= "postgresql://visor_app:test@127.0.0.1:5432/agentvisor_test";
     process.env.AUTH_AGENT_KEY_PEPPER ??= "test-pepper-0123456789abcdef0123456789abcdef";
     // 信封加密器在**装配期**就要校验 KMS 配置（CF-02：fail fast）。

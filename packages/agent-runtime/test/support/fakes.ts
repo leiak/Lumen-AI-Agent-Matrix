@@ -46,6 +46,11 @@ import type {
   InvocationRoute,
   InvocationTargetRepository,
 } from "../../src/application/invocation.repository";
+import type {
+  AdaptedAgentInvoker,
+  AdaptedInvokeRequest,
+  AdaptedInvokeResponse,
+} from "../../src/application/adapted-agent-invoker";
 import type { OutboundAuthType } from "../../src/domain/outbound-auth";
 
 /** 一条路由候选的默认构造。 */
@@ -58,6 +63,14 @@ export function invocationRoute(overrides: Partial<InvocationRoute> = {}): Invoc
     instance_id: "inst_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
     environment_id: "env_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
     environment_name: "dev",
+    agent_name: "reviewer",
+    agent_version: "1.0.0",
+    health_path: "/healthz",
+    protocol: "http",
+    streaming: false,
+    async_task: false,
+    adapter_id: "",
+    adapter_config: {},
     base_url: "http://agent.internal.example.com",
     invoke_path: "/v1/invoke",
     contract_mode: "native",
@@ -70,6 +83,21 @@ export function invocationRoute(overrides: Partial<InvocationRoute> = {}): Invoc
     config: {},
     ...overrides,
   };
+}
+
+/**
+ * 一条 `adapted` 契约模式的路由候选。
+ *
+ * `contract_mode` 为 `adapted` 且声明了 `runtime.adapter`（Profile 标识）——
+ * Manifest 校验期就要求这两项，测试里必须一致，否则走的不是同一条路径。
+ */
+export function adaptedRoute(overrides: Partial<InvocationRoute> = {}): InvocationRoute {
+  return invocationRoute({
+    contract_mode: "adapted",
+    adapter_id: "openai-compatible",
+    streaming: true,
+    ...overrides,
+  });
 }
 
 /** 能力声明表的默认构造（`version_id` → 能力名 → 声明）。 */
@@ -292,6 +320,63 @@ export class FakeOutboundAgentClient implements OutboundAgentClient {
   }): Promise<boolean> {
     this.canceledStreams.push(request);
     return this.cancelResult;
+  }
+}
+
+/**
+ * `adapted` 模式的出向调用端口替身（平台 → 适配器宿主）。
+ *
+ * 它**记录完整请求体**——内部 RPC 的请求体就是契约 §3 的形状，
+ * 替身把形状原样存下来，测试才能断言"平台发出去的确实长那样"。
+ */
+export class FakeAdaptedAgentInvoker implements AdaptedAgentInvoker {
+  /** 同步调用的响应。 */
+  response: AdaptedInvokeResponse = {
+    status: 200,
+    body: JSON.stringify({
+      code: 0,
+      message: "success",
+      data: { ok: true },
+      trace_id: "tr_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
+      request_id: "req_2K8QF3M5T7X9B1C3D5F7H9J2M4",
+      timestamp: "2026-12-25T10:00:00Z",
+    }),
+    elapsed_ms: 9,
+  };
+
+  /** 同步调用抛出的异常（`null` 表示不抛）。 */
+  failure: Error | null = null;
+
+  /** 流式事件序列。 */
+  streamEvents: OutboundStreamEvent[] = [];
+
+  /** 流式调用抛出的异常。 */
+  streamFailure: Error | null = null;
+
+  /** 收到的请求轨迹（**完整请求体**）。 */
+  readonly requests: AdaptedInvokeRequest[] = [];
+
+  async invoke(request: AdaptedInvokeRequest): Promise<AdaptedInvokeResponse> {
+    this.requests.push(request);
+    if (this.failure !== null) {
+      throw this.failure;
+    }
+    return this.response;
+  }
+
+  async openStream(request: AdaptedInvokeRequest): Promise<AsyncIterable<OutboundStreamEvent>> {
+    this.requests.push(request);
+    if (this.streamFailure !== null) {
+      throw this.streamFailure;
+    }
+    const events = this.streamEvents;
+    return {
+      async *[Symbol.asyncIterator]() {
+        for (const event of events) {
+          yield event;
+        }
+      },
+    };
   }
 }
 

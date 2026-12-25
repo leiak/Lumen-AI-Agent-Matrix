@@ -125,6 +125,8 @@ export class AuthGuard implements CanActivate {
     const identity = {
       trace_id: request.requestMeta?.trace_id ?? "",
       request_id: request.requestMeta?.request_id ?? "",
+      // W3C traceparent 是链路传播的唯一权威；中间件没带就不传（不伪造）。
+      traceparent: request.requestMeta?.traceparent,
     };
 
     // C 类路径：路径里没有 `project_id`，但鉴权需要项目维度——
@@ -157,7 +159,11 @@ export class AuthGuard implements CanActivate {
     context: ExecutionContext,
     request: AuthenticatedRequest,
     principal: AuthenticatedPrincipal,
-    identity: { readonly trace_id: string; readonly request_id: string },
+    identity: {
+      readonly trace_id: string;
+      readonly request_id: string;
+      readonly traceparent?: string;
+    },
   ): Promise<string> {
     const token = Reflect.getMetadata(PROJECT_SCOPE_RESOLVER_METADATA_KEY, context.getHandler()) as
       string | undefined;
@@ -174,6 +180,7 @@ export class AuthGuard implements CanActivate {
       roles: [],
       trace_id: identity.trace_id,
       request_id: identity.request_id,
+      traceparent: identity.traceparent,
     };
     return this.scopes.resolve(token, bootstrap, request.params ?? {});
   }

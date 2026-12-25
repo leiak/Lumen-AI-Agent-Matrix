@@ -120,8 +120,8 @@ agentvisor/
 | `apps/api`                  | `agentvisor-api`（**内含 `metric_query` 模块**） | Deployment，12 副本                                                                   | `api`（`8080:8080`）        |
 | `apps/console`              | `agentvisor-console`                             | Deployment + nginx 静态托管，3 副本                                                   | 无（开发服务器）            |
 | `apps/orchestrator-service` | `agentvisor-orchestration-worker`                | Deployment，3 副本                                                                    | `orchestration-worker`      |
-| `apps/adapter-runtime`      | `agentvisor-adapter-runtime`                     | Deployment，4 副本                                                                    | 无独立服务                  |
-| `apps/worker-health`        | `agentvisor-worker-health`                       | Deployment，2 副本                                                                    | 无独立服务                  |
+| `apps/adapter-runtime`      | `agentvisor-adapter-runtime`                     | Deployment，4 副本                                                                    | `adapter-runtime`（仅内部） |
+| `apps/worker-health`        | `agentvisor-worker-health`                       | Deployment，2 副本                                                                    | `worker-health`             |
 | `apps/worker-alert`         | `agentvisor-worker-alert`                        | Deployment，2 副本                                                                    | 无独立服务                  |
 | `apps/worker-outbox`        | `agentvisor-worker-outbox`                       | Deployment，2 副本                                                                    | `worker-outbox`             |
 | `apps/worker-task`          | `agentvisor-worker-task`                         | Deployment，2 副本                                                                    | 无独立服务                  |
@@ -133,7 +133,7 @@ agentvisor/
 
 1. **`metric_query` 不是独立进程**——它是 `apps/api` 内的模块（与 C-30 一致；[部署拓扑 §1](./deployment-topology.md) 明确"`metric-query` **不作为独立 Deployment**"）。拆分条件是 Prometheus 查询 p99 连续 10 分钟超过 api 的 25 ms 预算；真要拆开，必须同时改本表与部署拓扑 §1。
 2. **`apps/migrate` 是非常驻的一次性 Job 镜像**，不是 Node 进程：它的构建单元是 `psql` 客户端 + `docs/data/migrations/*.sql`（[部署拓扑 §6.1](./deployment-topology.md)）。仓库保留 `apps/migrate/` 目录，是为了让 ES-01 的"每个 `apps/` 目录都有独立构建单元"这一条在**机器检查下**没有例外项。
-3. **本地 compose 的 15 个服务是部署拓扑的子集**：本地只有 `api` / `worker-outbox` / `worker-health` / `orchestration-worker` / `agent-demo` 五个平台进程，其余 worker 与 api 共用进程（[部署拓扑 §1](./deployment-topology.md) 注）。**本地形态不得发明新服务名**（规则 DT-01）。
+3. **本地 compose 的 16 个服务是部署拓扑的子集**：本地只有 `api` / `adapter-runtime` / `worker-outbox` / `worker-health` / `orchestration-worker` / `agent-demo` 6 个平台进程，其余 worker 与 api 共用进程（[部署拓扑 §1](./deployment-topology.md) 注）。**本地形态不得发明新服务名**（规则 DT-01）。
 
 ---
 
@@ -539,6 +539,7 @@ pnpm --filter @agentvisor/console test
 | `packages/sdk-typescript` / `sdk-python` / `sdk-java` | ≥ 70%                | ≥ 60%                  | ≥ 60%                   | **是**       |
 | `packages/db` / `packages/tenancy`                    | ≥ 85%                | ≥ 80%                  | ≥ 80%                   | **是**       |
 | `packages/orchestration`                              | ≥ 90%                | ≥ 85%                  | ≥ 90%                   | **是**       |
+| `apps/adapter-runtime`                                | ≥ 80%                | ≥ 75%                  | ≥ 70%                   | **是**       |
 | `apps/*`                                              | ≥ 80%                | ≥ 75%                  | ≥ 70%                   | **是**       |
 | 每个新增/修改文件                                     | 不低于所在范围的门槛 | —                      | —                       | **是**       |
 
@@ -552,12 +553,13 @@ pnpm --filter @agentvisor/console test
 > | 包                       | 语句    | 分支    | 函数     | 行      |
 > | ------------------------ | ------- | ------- | -------- | ------- |
 > | `packages/health`        | 95.81 % | 83.33 % | 100.00 % | 95.79 % |
-> | `packages/agent-runtime` | 91.68 % | 74.23 % | 87.90 %  | 91.71 % |
-> | `packages/task-runtime`  | 90.03 % | 66.67 % | 85.53 %  | 90.63 % |
+> | `packages/agent-runtime` | 90.96 % | 75.22 % | 87.98 %  | 91.03 % |
+> | `packages/task-runtime`  | 90.03 % | 66.67 % | 85.53 %  | 90.53 % |
 > | `packages/alert`         | 97.80 % | 92.13 % | 92.77 %  | 97.71 % |
 > | `packages/metrics`       | 86.21 % | 61.90 % | 83.33 %  | 86.90 % |
 > | `packages/retention`     | 94.37 % | 88.46 % | 100.00 % | 94.33 % |
 > | `packages/test-utils`    | 98.15 % | 82.14 % | 100.00 % | 98.04 % |
+> | `apps/adapter-runtime`   | 91.98 % | 90.41 % | 82.09 %  | 94.95 % |
 >
 > 其中 **`packages/task-runtime`（66.67 %）与 `packages/metrics`（61.90 %）的分支覆盖率低于全局门槛 75 %**——
 > 全局门槛是**跨全仓聚合**判定的，这两个包单看确实偏低。这是本表的**已知缺口**，不是通过；
@@ -582,6 +584,7 @@ export default {
     "./packages/orchestration/": { lines: 90, branches: 85, functions: 90, statements: 90 },
     "./packages/db/": { lines: 85, branches: 80, functions: 80, statements: 85 },
     "./packages/tenancy/": { lines: 85, branches: 80, functions: 80, statements: 85 },
+    "./apps/adapter-runtime/": { lines: 80, branches: 75, functions: 70, statements: 80 },
   },
 };
 ```

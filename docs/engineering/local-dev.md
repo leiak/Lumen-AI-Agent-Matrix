@@ -29,25 +29,26 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 
 ## 1. 服务清单
 
-| 服务名                 | 镜像                                                                                      | 端口（宿主:容器）                 | 用途                                                 | 健康检查                 |
-| ---------------------- | ----------------------------------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- | ------------------------ |
-| `postgres`             | `postgres:16-alpine`                                                                      | 5432:5432                         | 业务库（PostgreSQL 16 + RLS 多租户）                 | 有：`pg_isready`         |
-| `redis`                | `redis:7-alpine`                                                                          | 6379:6379                         | 限流计数、缓存（fail-closed）                        | 有：`redis-cli ping`     |
-| `nats`                 | `nats:2.10-alpine`                                                                        | 4222:4222 / 8222:8222             | 事件总线传输层（JetStream）                          | 有：`/healthz`           |
-| `temporal`             | `temporalio/auto-setup:1.25`                                                              | 7233:7233                         | 编排引擎 Frontend（ADR-0004）                        | 有：TCP 7233 探活        |
-| `temporal-ui`          | `temporalio/ui:2.26.2`                                                                    | 8233:8080                         | 编排执行可视化（UI Server 2.x，与 Server 1.25 配套） | 无（只读页面）           |
-| `keycloak`             | `quay.io/keycloak/keycloak:25.0.2`                                                        | 8081:8080                         | 外部 IdP（OIDC）；平台不建 users 表（C-46）          | 有：TCP 8080 探活        |
-| `minio`                | `cgr.dev/chainguard/minio`（锁定摘要，见 `.env`）                                         | 9000:9000 / 9001:9001             | 对象存储（大结果外置，C-56）                         | 有：`/minio/health/live` |
-| `otel-collector`       | `otel/opentelemetry-collector-contrib:0.104.0`                                            | 4317:4317 / 4318:4318 / 8888:8888 | OTLP 接收与转发                                      | 无（镜像为 distroless）  |
-| `prometheus`           | `prom/prometheus:v2.54.1`                                                                 | 9090:9090                         | 指标存储（remote-write 落点）                        | 有：`/-/healthy`         |
-| `loki`                 | `grafana/loki:3.1.1`                                                                      | 3100:3100                         | 日志存储                                             | 有：`/ready`             |
-| `api`                  | `agentvisor-api:dev`（本地构建，`apps/api/Dockerfile`）                                   | 8080:8080                         | 平台 API，唯一对外入口                               | 有：`/healthz`           |
-| `worker-outbox`        | `agentvisor-worker-outbox:dev`（本地构建，`apps/worker-outbox/Dockerfile`）               | —                                 | `event_outbox` 投递（at-least-once，ES-74）          | 无（无对外端口）         |
-| `worker-health`        | `agentvisor-worker-health:dev`（本地构建，`apps/worker-health/Dockerfile`）               | —                                 | 健康裁决 + 主动探测（10 秒周期，C-08 单一裁决器）    | 无（无对外端口）         |
-| `orchestration-worker` | `agentvisor-orchestration-worker:dev`（本地构建，`apps/orchestrator-service/Dockerfile`） | —                                 | Temporal workflow / activity 执行器（ADR-0004）      | 无（无对外端口）         |
-| `agent-demo`           | `agentvisor-agent-demo:dev`（本地构建，`apps/agent-demo/Dockerfile`）                     | 9091:8080                         | 演示智能体（demo agent）                             | 有：`/healthz`           |
+| 服务名                 | 镜像                                                                                      | 端口（宿主:容器）                 | 用途                                                               | 健康检查                 |
+| ---------------------- | ----------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------ | ------------------------ |
+| `postgres`             | `postgres:16-alpine`                                                                      | 5432:5432                         | 业务库（PostgreSQL 16 + RLS 多租户）                               | 有：`pg_isready`         |
+| `redis`                | `redis:7-alpine`                                                                          | 6379:6379                         | 限流计数、缓存（fail-closed）                                      | 有：`redis-cli ping`     |
+| `nats`                 | `nats:2.10-alpine`                                                                        | 4222:4222 / 8222:8222             | 事件总线传输层（JetStream）                                        | 有：`/healthz`           |
+| `temporal`             | `temporalio/auto-setup:1.25`                                                              | 7233:7233                         | 编排引擎 Frontend（ADR-0004）                                      | 有：TCP 7233 探活        |
+| `temporal-ui`          | `temporalio/ui:2.26.2`                                                                    | 8233:8080                         | 编排执行可视化（UI Server 2.x，与 Server 1.25 配套）               | 无（只读页面）           |
+| `keycloak`             | `quay.io/keycloak/keycloak:25.0.2`                                                        | 8081:8080                         | 外部 IdP（OIDC）；平台不建 users 表（C-46）                        | 有：TCP 8080 探活        |
+| `minio`                | `cgr.dev/chainguard/minio`（锁定摘要，见 `.env`）                                         | 9000:9000 / 9001:9001             | 对象存储（大结果外置，C-56）                                       | 有：`/minio/health/live` |
+| `otel-collector`       | `otel/opentelemetry-collector-contrib:0.104.0`                                            | 4317:4317 / 4318:4318 / 8888:8888 | OTLP 接收与转发                                                    | 无（镜像为 distroless）  |
+| `prometheus`           | `prom/prometheus:v2.54.1`                                                                 | 9090:9090                         | 指标存储（remote-write 落点）                                      | 有：`/-/healthy`         |
+| `loki`                 | `grafana/loki:3.1.1`                                                                      | 3100:3100                         | 日志存储                                                           | 有：`/ready`             |
+| `api`                  | `agentvisor-api:dev`（本地构建，`apps/api/Dockerfile`）                                   | 8080:8080                         | 平台 API，唯一对外入口                                             | 有：`/healthz`           |
+| `adapter-runtime`      | `agentvisor-adapter-runtime:dev`（本地构建，`apps/adapter-runtime/Dockerfile`）           | —                                 | 适配器宿主：`contract_mode=adapted` 的协议转换与归一化（ADR-0019） | 有：`/healthz`           |
+| `worker-outbox`        | `agentvisor-worker-outbox:dev`（本地构建，`apps/worker-outbox/Dockerfile`）               | —                                 | `event_outbox` 投递（at-least-once，ES-74）                        | 无（无对外端口）         |
+| `worker-health`        | `agentvisor-worker-health:dev`（本地构建，`apps/worker-health/Dockerfile`）               | —                                 | 健康裁决 + 主动探测（10 秒周期，C-08 单一裁决器）                  | 无（无对外端口）         |
+| `orchestration-worker` | `agentvisor-orchestration-worker:dev`（本地构建，`apps/orchestrator-service/Dockerfile`） | —                                 | Temporal workflow / activity 执行器（ADR-0004）                    | 无（无对外端口）         |
+| `agent-demo`           | `agentvisor-agent-demo:dev`（本地构建，`apps/agent-demo/Dockerfile`）                     | 9091:8080                         | 演示智能体（demo agent）                                           | 有：`/healthz`           |
 
-> **本表共 15 个服务**，与 §2 的 compose 定义**逐项一致**：10 个有状态依赖（`postgres` / `redis` / `nats` / `temporal` / `temporal-ui` / `keycloak` / `minio` / `otel-collector` / `prometheus` / `loki`）+ 5 个平台进程（`api` / `worker-outbox` / `worker-health` / `orchestration-worker` / `agent-demo`）。新增服务必须**先改本表**再改 compose（见 [部署拓扑](./deployment-topology.md) 的 DT-01）。
+> **本表共 16 个服务**，与 §2 的 compose 定义**逐项一致**：10 个有状态依赖（`postgres` / `redis` / `nats` / `temporal` / `temporal-ui` / `keycloak` / `minio` / `otel-collector` / `prometheus` / `loki`）+ 6 个平台进程（`api` / `adapter-runtime` / `worker-outbox` / `worker-health` / `orchestration-worker` / `agent-demo`）。新增服务必须**先改本表**再改 compose（见 [部署拓扑](./deployment-topology.md) 的 DT-01）。
 
 > **`minio` 的镜像为什么不是 `minio/minio`**：MinIO 官方已把 Docker Hub 上的
 > `minio/minio` 仓库**整体删除**（历史 tag 一并没了），现在任何机器都拉不到；
@@ -82,7 +83,7 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 
 | 产物            | 路径                                            | 用途                                                                                                 |
 | --------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| compose 编排    | `deploy/compose/docker-compose.yml`             | 15 个服务的编排定义（§1 服务清单逐项落地）                                                           |
+| compose 编排    | `deploy/compose/docker-compose.yml`             | 16 个服务的编排定义（§1 服务清单逐项落地）                                                           |
 | 环境变量样例    | `deploy/compose/.env.example`                   | 本地覆盖值（§3）                                                                                     |
 | OTel 采集配置   | `deploy/compose/otel-collector-config.yaml`     | OTLP 接收 → Prometheus remote-write + Loki                                                           |
 | Prometheus 配置 | `deploy/compose/prometheus.yml`                 | 抓取目标（prometheus / otel-collector）                                                              |

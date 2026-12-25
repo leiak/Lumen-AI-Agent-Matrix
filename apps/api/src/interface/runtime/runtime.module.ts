@@ -62,6 +62,7 @@ import {
   PostgresCallRecordRepository,
   PostgresInvocationTargetRepository,
   RedisInvocationCounter,
+  AdapterRuntimeClient,
 } from "@agentvisor/agent-runtime/infrastructure";
 import {
   PostgresTaskRepository,
@@ -135,6 +136,29 @@ function taskOptions(env: BaseEnv): TaskQueryOptions {
   };
 }
 
+/**
+ * 装配"平台 → 适配器宿主"的内部 RPC 客户端。
+ *
+ * **fail fast（CF-02）**：内部令牌缺失就在启动时炸，而不是等到第一次
+ * `adapted` 调用才 401——那会让"平台起不来"与"令牌配错了"两件事混在一起。
+ *
+ * 令牌在 `docs/operations/config-env.md` 里是"⛔ 必填 / 全进程"——
+ * 它是平台内部服务之间的令牌，不是某个端点的凭据。
+ */
+function buildAdapterRuntimeClient(): AdapterRuntimeClient {
+  const env = loadEnvOrThrow();
+  const internalToken = env.AUTH_INTERNAL_TOKEN;
+  if (internalToken === undefined || internalToken.length === 0) {
+    throw new Error(
+      "缺少必填配置项 AUTH_INTERNAL_TOKEN（来源：密钥服务，见 docs/operations/config-env.md）",
+    );
+  }
+  return new AdapterRuntimeClient({
+    baseUrl: env.PLATFORM_ADAPTER_RUNTIME_URL,
+    internalToken,
+  });
+}
+
 @Module({
   // `ProjectScopeModule` 是 `@Global()`：反查注册表全进程一个实例。
   // `AgentsModule` 提供共享的认证 / 授权装配。
@@ -143,19 +167,25 @@ function taskOptions(env: BaseEnv): TaskQueryOptions {
   providers: [
     // ---- 出向调用的应用服务 ----
     {
+      provide: AdapterRuntimeClient,
+      useFactory: (): AdapterRuntimeClient => buildAdapterRuntimeClient(),
+    },
+    {
       provide: AgentInvocationService,
       useFactory: (
         targets: PostgresInvocationTargetRepository,
         credentials: PostgresOutboundCredentialResolver,
         client: HttpOutboundAgentClient,
         callRecords: PostgresCallRecordRepository,
+        adapted: AdapterRuntimeClient,
       ): AgentInvocationService =>
-        new AgentInvocationService(targets, credentials, client, callRecords),
+        new AgentInvocationService(targets, credentials, client, callRecords, adapted),
       inject: [
         PostgresInvocationTargetRepository,
         PostgresOutboundCredentialResolver,
         HttpOutboundAgentClient,
         PostgresCallRecordRepository,
+        AdapterRuntimeClient,
       ],
     },
 

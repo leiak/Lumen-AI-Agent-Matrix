@@ -50,6 +50,8 @@ const fakeLogger: TaskSchedulerLogger = {
  */
 function useTestEnv(): void {
   process.env.NODE_ENV = "test";
+  // 平台内部服务间令牌（api / worker-task 装配宿主客户端时必填）。
+  process.env.AUTH_INTERNAL_TOKEN ??= "test-internal-token";
   process.env.DATABASE_URL ??= "postgresql://visor_app:test@127.0.0.1:5432/agentvisor_test";
   process.env.KMS_PROVIDER ??= "local";
   process.env.KMS_LOCAL_MASTER_KEY_FILE ??= "/tmp/agentvisor-test-kek.hex";

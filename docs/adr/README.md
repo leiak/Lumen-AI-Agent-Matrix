@@ -32,6 +32,7 @@ ADR 本身也是契约的一部分：它规定了什么事实算契约、变更�
 | [ADR-0016](./0016-versioned-migration-chain-and-runner.md)           | 版本化迁移链与迁移 Runner         | Accepted | 迁移链目录 `docs/data/migrations/`、`0001_baseline.sql` 为基线迁移、`schema_migrations` 记账、单版本单事务、**只前滚不修改**（校验和比对）、600 秒超时；门禁实跑建库。                                           |
 | [ADR-0017](./0017-orchestration-dsl-version-and-workflow-pinning.md) | 编排 DSL 版本演进与 workflow 固定 | Accepted | 一个 DSL 版本 = 一个 workflow type = 一份独立实现；同版本内的行为变更收敛到 Temporal `patched()`；已保存的 DSL **不可修改**（O-07），要改就新建编排。                                                            |
 | [ADR-0018](./0018-alert-engine-evaluation-loop-and-metric-source.md) | 告警引擎的评估循环与指标数据源    | Accepted | 引擎经**平台指标查询路径**取数、跑在独立进程 `apps/worker-alert`（周期 60s）；**查询失败 ≠ 条件不满足**；去抖计数挂在规则一侧（`strike_count` / `recovery_count`）。                                             |
+| [ADR-0019](./0019-adapter-host-process-and-internal-rpc.md)          | 适配器宿主进程与内部 RPC 通道     | Accepted | 适配器宿主是独立进程 `apps/adapter-runtime`，适配逻辑只有一份、落在 `packages/adapter-sdk`；平台与宿主之间走内部 HTTP + `internalToken`，端点不进对外 OpenAPI，错误沿用同一份平台码空间。                        |
 
 ---
 
@@ -42,7 +43,7 @@ ADR 的状态只允许五种取值：
 | 状态         | 含义                                       | 何时使用                                           |
 | ------------ | ------------------------------------------ | -------------------------------------------------- |
 | `Proposed`   | 已提出，尚未决策                           | 讨论中；有争议、结论未定时使用                     |
-| `Accepted`   | 已决策并生效                               | 本批 18 篇全部为此状态                             |
+| `Accepted`   | 已决策并生效                               | 本批 19 篇全部为此状态                             |
 | `Rejected`   | 已讨论并否决                               | 方案被否决且不打算重开                             |
 | `Deprecated` | 曾生效，现已不再推荐，但历史决策仍解释现状 | 例如某项技术选型被更好的方案取代，但代码尚未迁移完 |
 | `Superseded` | 已被新的 ADR 取代                          | 必须指向取代它的新 ADR 编号                        |

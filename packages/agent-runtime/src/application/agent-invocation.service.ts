@@ -6,8 +6,11 @@
  *   - `docs/contracts/response-envelope.md` §2 / §3（包络恒定 6 字段）；
  *   - `docs/conflict-ledger.md` C-12（平台侧失败必有非 2xx）、
  *     C-21（灰度命中记 `version_id` + `hit_weight`）、C-22（`call_records` 补字段）、
- *     C-53（**只有智能体 → 平台方向**允许 200 + 非 0 code）、C-107（候选集按能力收窄）；
- *   - `docs/security/auth-security.md` §6.3（平台 → 智能体的请求头）。
+ *     C-53（**只有智能体 → 平台方向**允许 200 + 非 0 code）、C-107（候选集按能力收窄）、
+ *     C-133（适配器宿主形态与内部 RPC 通道）；
+ *   - `docs/security/auth-security.md` §6.3（平台 → 智能体的请求头）；
+ *   - `docs/contracts/adapter-runtime.md`（内部 RPC 的请求体与响应）；
+ *   - `docs/adr/0019-adapter-host-process-and-internal-rpc.md` §六（分流点）。
  *
  * 本文件属于 `application` 层：**不含** SQL、不含 NestJS 装饰器、
  * 不含 HTTP 客户端（工程规范 ES-10 / ES-11 / ES-12）。
@@ -32,6 +35,11 @@ import type {
   OutboundStreamEvent,
 } from "./outbound-agent.client";
 import type { OutboundAuth, OutboundCredentialResolver } from "./outbound-credential";
+import type {
+  AdaptedAgentInvoker,
+  AdaptedCredential,
+  AdaptedInvokeRequest,
+} from "./adapted-agent-invoker";
 import type {
   CapabilityDeclaration,
   InvocationRoute,
@@ -115,6 +123,14 @@ export class AgentInvocationService {
     private readonly credentials: OutboundCredentialResolver,
     private readonly client: OutboundAgentClient,
     private readonly callRecords: CallRecordRepository,
+    /**
+     * `adapted` 模式的出向调用端口（平台 → 适配器宿主）。
+     *
+     * **可选**：没有装配它时，`adapted` 部署的调用一律 `20015`——
+     * 这比"装配了但连不上"更早失败，也让没有 adapted 存量的部署
+     * （绝大多数）不必引入这条依赖。
+     */
+    private readonly adapted?: AdaptedAgentInvoker,
   ) {}
 
   /**
@@ -247,9 +263,9 @@ export class AgentInvocationService {
     const callId = newId("call");
     const startedAt = new Date();
 
-    let request: OutboundInvokeRequest;
+    let attempt: PreparedAttempt;
     try {
-      request = await this.prepare(ctx, resolved, payload);
+      attempt = await this.prepareAttempt(ctx, resolved, payload);
     } catch (error) {
       const platformError = toPlatformError(error);
       await this.writeRecord(ctx, {
@@ -265,11 +281,11 @@ export class AgentInvocationService {
       });
       throw platformError;
     }
-    const body = request.body;
+    const inputBytes = attempt.input_bytes;
 
-    let response;
+    let response: OutboundResponse;
     try {
-      response = await this.client.invoke(request);
+      response = await attempt.send();
     } catch (error) {
       const platformError = toPlatformError(error, route, resolved.timeout_ms);
       await this.writeRecord(ctx, {
@@ -281,7 +297,7 @@ export class AgentInvocationService {
         errorMessage: platformError.message,
         startedAt,
         finishedAt: new Date(),
-        inputBytes: byteLength(body),
+        inputBytes: inputBytes,
       });
       throw platformError;
     }
@@ -299,7 +315,7 @@ export class AgentInvocationService {
         startedAt,
         finishedAt: new Date(),
         upstreamStatus: response.status,
-        inputBytes: byteLength(body),
+        inputBytes: inputBytes,
         rawExcerpt: outcome.raw_excerpt,
       });
       throw new PlatformError(ERROR_CODES.AGENT_BAD_RESPONSE, "智能体返回非法", {
@@ -320,7 +336,7 @@ export class AgentInvocationService {
         startedAt,
         finishedAt: new Date(),
         elapsedMs: response.elapsed_ms,
-        inputBytes: byteLength(body),
+        inputBytes: inputBytes,
       });
       // C-53 / C-12：智能体侧的业务错误，在平台侧**必须**是非 2xx。
       throw new PlatformError(outcome.code, outcome.message, {
@@ -347,7 +363,7 @@ export class AgentInvocationService {
         startedAt,
         finishedAt: new Date(),
         upstreamStatus: response.status,
-        inputBytes: byteLength(body),
+        inputBytes: inputBytes,
       });
       throw platformError;
     }
@@ -361,7 +377,7 @@ export class AgentInvocationService {
       startedAt,
       finishedAt: new Date(),
       elapsedMs: response.elapsed_ms,
-      inputBytes: byteLength(body),
+      inputBytes: inputBytes,
       outputBytes: response.body.length,
     });
 
@@ -447,6 +463,16 @@ export class AgentInvocationService {
     resolved: ResolvedInvocation,
     payload: InvocationInput,
   ): Promise<AsyncIterable<OutboundStreamEvent>> {
+    if (resolved.route.contract_mode === "adapted") {
+      // 凭证解析失败要**原样**抛出（`20003`），不能被翻译成 `50002`——
+      // 所以组装放在 try 外面，与 `native` 分支的 `prepare` 位置一致。
+      const request = await this.buildAdaptedRequest(ctx, resolved, payload, true);
+      try {
+        return await this.requireAdaptedInvoker().openStream(request);
+      } catch (error) {
+        throw toPlatformError(error, resolved.route, resolved.timeout_ms);
+      }
+    }
     const request = await this.prepare(ctx, resolved, payload);
     try {
       return await this.client.openStream(request);
@@ -512,6 +538,138 @@ export class AgentInvocationService {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * 按接入模式准备一次出站尝试（`native` 直连 / `adapted` 走内部 RPC）。
+   *
+   * 分流点只有**这一处**（ADR-0019 §六）：两种模式的差异被压缩到
+   * "用哪个发送器"，其余（归一化、输出校验、落记录）完全共用。
+   *
+   * 为什么不做成两个 `execute`：`adapted` 与 `native` 的**记录语义**必须
+   * 完全一样（同样写 `call_records`、同样做输出 schema 校验）——
+   * 抄一份就会出现"直调记了调用、适配没记"这类不对称。
+   */
+  private async prepareAttempt(
+    ctx: RequestContext,
+    resolved: ResolvedInvocation,
+    payload: InvocationInput,
+  ): Promise<PreparedAttempt> {
+    if (resolved.route.contract_mode === "adapted") {
+      return this.prepareAdapted(ctx, resolved, payload);
+    }
+    const request = await this.prepare(ctx, resolved, payload);
+    return {
+      input_bytes: byteLength(request.body),
+      send: async () => {
+        const response = await this.client.invoke(request);
+        return {
+          status: response.status,
+          body: response.body,
+          elapsed_ms: response.elapsed_ms,
+        };
+      },
+    };
+  }
+
+  /** `adapted` 模式的出站尝试（内部 RPC）。 */
+  private async prepareAdapted(
+    ctx: RequestContext,
+    resolved: ResolvedInvocation,
+    payload: InvocationInput,
+  ): Promise<PreparedAttempt> {
+    const invoker = this.requireAdaptedInvoker();
+    const request = await this.buildAdaptedRequest(ctx, resolved, payload, false);
+    return {
+      input_bytes: byteLength(JSON.stringify(request)),
+      send: async () => {
+        const response = await invoker.invoke(request);
+        return {
+          status: response.status,
+          body: response.body,
+          elapsed_ms: response.elapsed_ms,
+        };
+      },
+    };
+  }
+
+  /**
+   * 组装内部 RPC 的请求体（`docs/contracts/adapter-runtime.md` §3）。
+   *
+   * **它携带的是 Manifest `runtime` 段的快照**，不是 Manifest 本身——
+   * 宿主只按这份快照出站，不理解 Manifest（契约 §3.2）。
+   *
+   * **超时在这里定稿**：`options.timeout_ms` 带的是 `resolved.timeout_ms`
+   * （平台侧已算好的生效超时），不是 `payload.timeout_ms`（调用方原始的选项）。
+   * 宿主把 `options.timeout_ms` 当唯一真源，两侧的超时口径因此**必然一致**——
+   * 否则平台记的 `call_records.duration_ms` 会和宿主实际掐表的时间对不上。
+   */
+  private async buildAdaptedRequest(
+    ctx: RequestContext,
+    resolved: ResolvedInvocation,
+    payload: InvocationInput,
+    stream: boolean,
+  ): Promise<AdaptedInvokeRequest> {
+    const route = resolved.route;
+    if (route.adapter_id === "") {
+      // Manifest 校验期已经要求 `adapted` 必须声明 `runtime.adapter`；
+      // 走到这里是数据被绕过了——报 `20015` 而不是让宿主去拒绝。
+      throw new PlatformError(
+        ERROR_CODES.CONTRACT_MODE_UNSUPPORTED,
+        "adapted 模式未声明 runtime.adapter",
+        { agent_id: route.agent_id },
+      );
+    }
+    const auth = await this.resolveAuth(ctx, route);
+    return {
+      adapter: route.adapter_id,
+      version: undefined,
+      capability: payload.capability,
+      input: payload.input,
+      options: {
+        stream,
+        async: payload.call_kind === "async",
+        // **生效超时由平台侧算好**（`resolved.timeout_ms` 已经把 Manifest、
+        // 请求选项、部署配置三者取了 min）。宿主把它当唯一真源，不再自己算一遍。
+        timeout_ms: resolved.timeout_ms,
+      },
+      runtime: {
+        protocol: route.protocol,
+        base_url: route.base_url,
+        invoke_path: route.invoke_path,
+        health_path: route.health_path,
+        streaming: route.streaming,
+        async_task: route.async_task,
+        timeout_ms: route.timeout_ms,
+      },
+      adapter_config: route.adapter_config,
+      credential: toAdaptedCredential(auth),
+      scope: {
+        tenant_id: ctx.tenant_id,
+        project_id: ctx.project_id,
+        environment: route.environment_name,
+        agent_name: route.agent_name,
+        agent_version: route.agent_version,
+      },
+      trace: {
+        trace_id: ctx.trace_id,
+        request_id: ctx.request_id,
+        traceparent: ctx.traceparent,
+      },
+      cancel_key: payload.cancel_key,
+    };
+  }
+
+  /** 取适配器宿主端口；没装配 → `20015`。 */
+  private requireAdaptedInvoker(): AdaptedAgentInvoker {
+    if (this.adapted === undefined) {
+      throw new PlatformError(
+        ERROR_CODES.CONTRACT_MODE_UNSUPPORTED,
+        "adapted 模式未接入适配器宿主",
+        { contract_mode: "adapted" },
+      );
+    }
+    return this.adapted;
   }
 
   /** 解析出向凭证。`auth.type=none` 不需要凭证；其余类型缺凭证 → `20003`。 */
@@ -631,6 +789,44 @@ export class AgentInvocationService {
       meta,
     });
   }
+}
+
+/**
+ * 一次出站尝试（**两种模式共用**）。
+ *
+ * 把"组装"与"发送"拆开，是因为二者的失败口径不同：
+ * 组装失败 = **平台侧**的问题（凭证不可用 → `20003`），记 `rejected`；
+ * 发送失败 = **传输层**的问题（超时 / 不可达），记 `timeout` / `platform_error`。
+ */
+interface PreparedAttempt {
+  /** 请求体字节数（写 `call_records.input_size`）。 */
+  readonly input_bytes: number;
+  /** 真正发出去。 */
+  readonly send: () => Promise<OutboundResponse>;
+}
+
+/** 出站响应（两种模式归一后的**同一份**形状）。 */
+interface OutboundResponse {
+  readonly status: number;
+  readonly body: string;
+  readonly elapsed_ms: number;
+}
+
+/**
+ * 把出向凭证翻译成内部 RPC 的凭证片段。
+ *
+ * 明文**只在这一次函数调用的栈上**存在：不进日志、不进审计、不进错误详情
+ * （ES-61 / A-14 / SC-11）。
+ */
+function toAdaptedCredential(auth: OutboundAuth): AdaptedCredential {
+  if (auth.type === "none") {
+    return { type: "none" };
+  }
+  if (auth.type === "mtls") {
+    // 客户端证书由**传输层**使用，不落请求头（adapter-sdk §凭证注入）。
+    return { type: "mtls", value: auth.secret };
+  }
+  return { type: auth.type, header: auth.header_name, value: auth.secret };
 }
 
 /** 字符串的 UTF-8 字节数（`call_records.input_size` / `output_size` 是**字节**）。 */

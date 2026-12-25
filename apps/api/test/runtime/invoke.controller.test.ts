@@ -454,8 +454,13 @@ describe("调用端点", () => {
         client.end(JSON.stringify({ capability: "review", input: {} }));
       });
 
-      // 断开事件是异步到达的，稍等一拍再断言。
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      // 断开事件是异步到达的——**轮询等待**而不是死等一拍：
+      // 固定 100 ms 在负载高的 CI 机器上会偶发不够（那正是这条用例偶发变红的原因）。
+      // 轮询到"取消信号已投递"为止，最多等 5 s。
+      const deadline = Date.now() + 5_000;
+      while (streamUseCase.cancelCount === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
       expect(streamUseCase.cancelCount).toBeGreaterThan(0);
     });
   });

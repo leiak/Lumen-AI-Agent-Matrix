@@ -78,12 +78,12 @@ importers:
 
   apps/adapter-runtime:
     dependencies:
+      '@agentvisor/adapter-sdk':
+        specifier: workspace:*
+        version: link:../../packages/adapter-sdk
       '@agentvisor/config':
         specifier: workspace:*
         version: link:../../packages/config
-      '@agentvisor/db':
-        specifier: workspace:*
-        version: link:../../packages/db
       '@agentvisor/logger':
         specifier: workspace:*
         version: link:../../packages/logger
@@ -93,9 +93,6 @@ importers:
       '@agentvisor/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
-      '@agentvisor/tenancy':
-        specifier: workspace:*
-        version: link:../../packages/tenancy
       '@nestjs/common':
         specifier: ^10.4.15
         version: 10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -105,6 +102,9 @@ importers:
       '@nestjs/platform-express':
         specifier: ^10.4.15
         version: 10.4.22(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)
+      express:
+        specifier: ^4.21.2
+        version: 4.22.1
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
@@ -112,9 +112,21 @@ importers:
         specifier: ^7.8.1
         version: 7.8.2
     devDependencies:
+      '@nestjs/testing':
+        specifier: ^10.4.22
+        version: 10.4.22(@nestjs/common@10.4.22(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)(@nestjs/platform-express@10.4.22)
+      '@types/express':
+        specifier: ^4.17.25
+        version: 4.17.25
       '@types/node':
         specifier: ^22.10.5
         version: 22.20.8
+      '@types/supertest':
+        specifier: ^6.0.3
+        version: 6.0.3
+      supertest:
+        specifier: ^7.3.2
+        version: 7.3.2
       typescript:
         specifier: ^5.7.3
         version: 5.9.3
