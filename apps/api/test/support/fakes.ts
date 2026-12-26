@@ -165,6 +165,19 @@ export class FakeAuthorizationRepository implements AuthorizationRepository {
     return this.roles;
   }
 
+  /**
+   * 租户作用域的角色集合（RP-15 ③）。
+   *
+   * 假实现里"项目内角色"与"租户内角色并集"用同一份数据——
+   * 两者的差别在**真实实现**里（后者要跨项目 JOIN），
+   * 单元测试关心的是"角色集合非空 / 为空"这个分支。
+   */
+  async findTenantRoles(ctx: RequestContext, userId: string): Promise<readonly Role[]> {
+    void ctx;
+    void userId;
+    return this.roles;
+  }
+
   async findProjectTenant(ctx: RequestContext, projectId: string): Promise<string | null> {
     void ctx;
     void projectId;

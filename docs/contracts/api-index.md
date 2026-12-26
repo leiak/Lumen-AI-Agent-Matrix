@@ -15,7 +15,7 @@
 
 ## 相关
 
-- [OpenAPI 契约](./openapi.yaml) —— 端点形状真源（49 路径 / 52 schema / 65 operation）
+- [OpenAPI 契约](./openapi.yaml) —— 端点形状真源（49 路径 / 54 schema / 65 operation）
 - [统一响应包络](./response-envelope.md) —— 所有端点的响应结构
 - [错误码](./error-codes.md) —— 码号与 HTTP 映射
 - [认证与安全](../security/auth-security.md) —— 5 类认证主体
@@ -32,7 +32,7 @@
 | ------------ | ------ | ------------------------- |
 | 路径（path） | **49** | OpenAPI `paths` 键数      |
 | operation    | **65** | 路径 × 方法的展开数       |
-| schema       | **52** | `components.schemas` 键数 |
+| schema       | **54** | `components.schemas` 键数 |
 
 > **规则 AI-01**：本文档 §4 的清单必须**恰好 65 行**，与 OpenAPI operation 数、
 > [roles-permissions.md §3](../security/roles-permissions.md#3-全量权限矩阵每个-action-一行) 的矩阵行数三者相等。
@@ -46,11 +46,34 @@
 
 平台接口只有三种形态，没有第四种：
 
-| 形态              | 模板                            | 用于                                          | 例                                                   |
-| ----------------- | ------------------------------- | --------------------------------------------- | ---------------------------------------------------- |
-| **A. 项目域**     | `/v1/projects/{project_id}/...` | 受项目边界约束的治理与目录资源                | `/v1/projects/{project_id}/agents/{agent_id}/invoke` |
-| **B. 智能体自持** | `/v1/agents/{agent_id}/...`     | 智能体自己发起的请求（心跳 / 上报 / 拉配置）  | `/v1/agents/{agent_id}/heartbeat`                    |
-| **C. 全局资源**   | `/v1/<资源>/{id}[/...]`         | ID 本身全局唯一、服务端可反查归属的短路径资源 | `/v1/tasks/{task_id}`                                |
+| 形态              | 模板                              | 用于                                          | 例                                                   |
+| ----------------- | --------------------------------- | --------------------------------------------- | ---------------------------------------------------- |
+| **A. 项目域**     | `/v1/projects[/{project_id}]/...` | 受项目边界约束的治理与目录资源                | `/v1/projects/{project_id}/agents/{agent_id}/invoke` |
+| **B. 智能体自持** | `/v1/agents/{agent_id}/...`       | 智能体自己发起的请求（心跳 / 上报 / 拉配置）  | `/v1/agents/{agent_id}/heartbeat`                    |
+| **C. 全局资源**   | `/v1/<资源>/{id}[/...]`           | ID 本身全局唯一、服务端可反查归属的短路径资源 | `/v1/tasks/{task_id}`                                |
+
+**A 类的两种落点**（共 56 个 operation）：
+
+| 落点                          | operation 数 | 路径形态                        | `ctx.project_id`    |
+| ----------------------------- | ------------ | ------------------------------- | ------------------- |
+| **集合根**（租户作用域）      | 2            | `/v1/projects`                  | **恒为空串 `""`**   |
+| **项目内**（带 `project_id`） | 54           | `/v1/projects/{project_id}/...` | 恒为路径里的项目 id |
+
+集合根的两个 operation 是 `createProject` 与 `listProjects`——它们操作的
+**就是"租户下的项目集合本身"**，既没有项目，也**反查不出**归属项目。
+这类端点叫**租户作用域端点**，规则见 **AI-25**。
+
+> **规则 AI-25**（租户作用域路径形态）：
+> ① **租户作用域端点** = A 类路径中落在**集合根**、路径里**没有** `project_id` 的
+> **用户主体**端点（当前 2 个：`createProject` / `listProjects`）；
+> ② 它们的 `ctx.project_id` **恒为空串 `""`**（与 AI-24 同一 fail-closed 约定），
+> **不做** `40001 PROJECT_FORBIDDEN` 的项目边界校验——没有项目可校验；
+> ③ 角色集合取**租户作用域**：用户在本租户下**全部**项目的成员行角色**并集**
+> （RBAC 的真源是项目级的 `project_members`，见
+> [roles-permissions.md RP-15](../security/roles-permissions.md)）；
+> ④ **租户自举**：本租户下尚无任何项目时，`createProject` **不要求**角色——
+> 创建者自动成为首个项目的 `project_owner`；租户一旦有了项目，就回到常规 RBAC 判定；
+> ⑤ 数据范围仍由各自的仓储收紧——`listProjects` 只返回**当前用户作为成员**的项目。
 
 **B 类路径清单**（共 5 个 operation）：
 

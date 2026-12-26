@@ -96,6 +96,45 @@ export class AuthorizationService {
   }
 
   /**
+   * 装配**租户作用域**的请求上下文（规则 RP-15）。
+   *
+   * 与 `authorize` 的差别只有一处，但那一处很关键：
+   *
+   *   ① `project_id` 恒为空串 `""`——这类端点没有项目（AI-25 / AS-33）；
+   *   ② 角色集合取自**租户作用域**：用户在本租户下**全部**项目的成员行并集；
+   *   ③ **不**因为角色为空而抛 `40001`——空角色意味着"在本租户内没有身份"，
+   *      由权限点判定（`TenantScopeGuard`）给出 `40004`，
+   *      而不是由项目边界校验给出 `40001`。
+   *
+   * 第 ③ 条是"租户里一个项目都没有"与"这个用户不属于任何项目"两种情况的分界：
+   * 前者要留给租户自举（RP-15 ④），后者要拒绝。
+   */
+  async authorizeTenant(
+    principal: AuthenticatedPrincipal,
+    identity: RequestIdentity,
+  ): Promise<AuthorizedRequest> {
+    const base = {
+      tenant_id: principal.tenant_id,
+      // 租户作用域端点没有项目——空串是 fail-closed 的默认值（AS-33）。
+      project_id: "",
+      subject: principal.subject,
+      principal_type: principal.principal_type,
+      roles: [] as readonly Role[],
+      trace_id: identity.trace_id,
+      request_id: identity.request_id,
+      traceparent: identity.traceparent,
+    };
+
+    if (principal.principal_type !== "user") {
+      // 非 user 主体不走 RBAC（RP-03）：它们的权限来自持有的凭证。
+      return { principal, ctx: base };
+    }
+
+    const roles = await this.repository.findTenantRoles(base, principal.subject);
+    return { principal, ctx: { ...base, roles } };
+  }
+
+  /**
    * 权限点判定（Step 3）。
    *
    * 失败写审计 `authorization.denied`（RP-12）由调用方负责——本方法只做判定，

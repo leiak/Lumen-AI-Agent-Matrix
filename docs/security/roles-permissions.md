@@ -52,8 +52,12 @@
 | `env:update`            | 改环境（`display_name` / `config`） | —                                       |
 | `env:delete`            | 删环境                              | 环境内有 `enabled` 部署时返回 `20012`   |
 | `member:read`           | 读成员与角色                        | 返回 `user_id`（OIDC `sub`）与 `role`   |
-| `member:write`          | 添加 / 更新成员角色                 | 目标角色不得高于操作者自身角色（RP-06） |
+| `member:write`          | 添加 / 更新成员角色                 | 目标角色不得高于操作者自身角色（RP-10） |
 | `member:delete`         | 移除成员                            | 移除最后一个 `project_owner` 时拒绝     |
+
+> **`project:create` / `project:read` 覆盖两类端点**：带 `project_id` 的项目内端点，
+> 以及**租户作用域**端点（`POST /v1/projects` / `GET /v1/projects`）。
+> 后者的判定规则见 [RP-15](#51-判定流程)。
 
 ### 2.2 智能体与版本
 
@@ -146,20 +150,20 @@
 
 ### 3.1 项目 / 环境 / 成员（12 个 operation）
 
-| #   | operationId         | METHOD + 路径                                 | 所需权限点       | 允许的角色                       | 数据范围 / 附加约束                                          |
-| --- | ------------------- | --------------------------------------------- | ---------------- | -------------------------------- | ------------------------------------------------------------ |
-| 1   | `createProject`     | `POST /v1/projects`                           | `project:create` | `project_owner`, `project_admin` | 新项目 `owner_id` = `ctx.subject`；自动建 4 个内置环境       |
-| 2   | `listProjects`      | `GET /v1/projects`                            | `project:read`   | 全部 6 角色                      | 仅返回本人为成员的项目                                       |
-| 3   | `getProject`        | `GET /v1/projects/{project_id}`               | `project:read`   | 全部 6 角色                      | `project_members` 命中                                       |
-| 4   | `updateProject`     | `PATCH /v1/projects/{project_id}`             | `project:update` | `project_owner`, `project_admin` | 写审计 `project.update`                                      |
-| 5   | `deleteProject`     | `DELETE /v1/projects/{project_id}`            | `project:delete` | `project_owner`                  | 软删除；写审计 `project.delete`                              |
-| 6   | `listEnvironments`  | `GET /v1/projects/{project_id}/environments`  | `env:read`       | 全部 6 角色                      | —                                                            |
-| 7   | `createEnvironment` | `POST /v1/projects/{project_id}/environments` | `env:create`     | `project_owner`, `project_admin` | 名称 `^[a-z][a-z0-9_-]{1,31}$`，项目内唯一                   |
-| 8   | `updateEnvironment` | `PATCH .../environments/{env_id}`             | `env:update`     | `project_owner`, `project_admin` | 写审计 `environment.update`                                  |
-| 9   | `deleteEnvironment` | `DELETE .../environments/{env_id}`            | `env:delete`     | `project_owner`, `project_admin` | 有 `enabled` 部署 → `20012`                                  |
-| 10  | `listMembers`       | `GET /v1/projects/{project_id}/members`       | `member:read`    | `project_owner`, `project_admin` | 返回 `user_id`（OIDC `sub`）+ `role`                         |
-| 11  | `upsertMember`      | `PUT .../members/{user_id}`                   | `member:write`   | `project_owner`, `project_admin` | 目标角色不得高于操作者（RP-06）；写审计 `member.role_change` |
-| 12  | `removeMember`      | `DELETE .../members/{user_id}`                | `member:delete`  | `project_owner`, `project_admin` | 写审计 `member.remove`                                       |
+| #   | operationId         | METHOD + 路径                                 | 所需权限点       | 允许的角色                       | 数据范围 / 附加约束                                                                                                                 |
+| --- | ------------------- | --------------------------------------------- | ---------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `createProject`     | `POST /v1/projects`                           | `project:create` | `project_owner`, `project_admin` | **租户作用域**（RP-15）：角色取租户内并集，租户零项目时自举放行；新项目 `owner_id` = `ctx.subject`；自动建 4 个内置环境             |
+| 2   | `listProjects`      | `GET /v1/projects`                            | `project:read`   | 全部 6 角色                      | **租户作用域**（RP-15）；仅返回本人为成员的项目                                                                                     |
+| 3   | `getProject`        | `GET /v1/projects/{project_id}`               | `project:read`   | 全部 6 角色                      | `project_members` 命中                                                                                                              |
+| 4   | `updateProject`     | `PATCH /v1/projects/{project_id}`             | `project:update` | `project_owner`, `project_admin` | 写审计 `project.update`                                                                                                             |
+| 5   | `deleteProject`     | `DELETE /v1/projects/{project_id}`            | `project:delete` | `project_owner`                  | 软删除；写审计 `project.delete`                                                                                                     |
+| 6   | `listEnvironments`  | `GET /v1/projects/{project_id}/environments`  | `env:read`       | 全部 6 角色                      | —                                                                                                                                   |
+| 7   | `createEnvironment` | `POST /v1/projects/{project_id}/environments` | `env:create`     | `project_owner`, `project_admin` | 名称 `^[a-z][a-z0-9_-]{1,31}$`，项目内唯一                                                                                          |
+| 8   | `updateEnvironment` | `PATCH .../environments/{env_id}`             | `env:update`     | `project_owner`, `project_admin` | 写审计 `environment.update`                                                                                                         |
+| 9   | `deleteEnvironment` | `DELETE .../environments/{env_id}`            | `env:delete`     | `project_owner`, `project_admin` | 物理删除（无 `deleted_at`）；有部署 / 调用记录 / 编排引用 → `20012`                                                                 |
+| 10  | `listMembers`       | `GET /v1/projects/{project_id}/members`       | `member:read`    | `project_owner`, `project_admin` | 返回 `user_id`（OIDC `sub`）+ `role`                                                                                                |
+| 11  | `upsertMember`      | `PUT .../members/{user_id}`                   | `member:write`   | `project_owner`, `project_admin` | 目标角色不得高于操作者（RP-10）；不得授予 `project_owner`；降级最后一个 owner → `10005`；写审计 `member.add` / `member.role_change` |
+| 12  | `removeMember`      | `DELETE .../members/{user_id}`                | `member:delete`  | `project_owner`, `project_admin` | 移除最后一个 owner → `10005`；写审计 `member.remove`                                                                                |
 
 ### 3.2 注册与生命周期（17 个 operation）
 
@@ -298,6 +302,16 @@ SELECT * FROM call_records
 > `project_owner` > `project_admin` > `developer` > `operator` > `invoker` > `viewer`
 >
 > `project_admin` **不能**把自己提升为 `project_owner`，也不能把他人提升为 `project_owner`。唯一的 `project_owner` 变更路径是平台运营通道（`internal` 主体 + 全量审计）。
+>
+> **补充（`project_owner` 是 `member:write` 的绝对禁区）**：**任何**角色——包括操作者
+> 自己就是 `project_owner`——都不能经 `member:write` 把成员设为 `project_owner`。
+> 也就是说 `member:write` 的可授予角色只有 5 个（`project_admin` / `developer` /
+> `operator` / `invoker` / `viewer`）。想**授予** `project_owner`，只有平台运营通道一条路。
+>
+> **降级方向不受这条限制**：把已有的 `project_owner` 降成 `project_admin` 之类是**允许**的
+> （这是 owner 的主动移交）。唯一的硬约束是**不变量**「项目至少留一个 owner」：
+> 降级**最后一个** owner → `10005 CONFLICT`；经 `member:delete` 移除**最后一个** owner
+> → 同样 `10005`。
 
 ---
 
@@ -338,6 +352,28 @@ Step 6  租户边界
         资源 tenant_id != ctx.tenantId → 40003 TENANT_FORBIDDEN + 写审计
 ```
 
+> **规则 RP-15**（**租户作用域端点**的授权）：A 类路径中落在**集合根**、路径里**没有**
+> `project_id` 的**用户主体**端点（当前 2 个：`createProject` / `listProjects`）
+> 走一套**独立**的判定：
+>
+> ① **`ctx.project_id` 恒为空串 `""`**——这类端点操作的**就是「租户下的项目集合本身」**，
+> 既没有项目，也**反查不出**归属项目（对比 [AI-02](./../contracts/api-index.md)：
+> C 类路径才能反查 `project_id`）。因此**不做** Step 1 的 `40001 PROJECT_FORBIDDEN`
+> 项目边界校验——没有项目可校验。
+> ② **角色集合 = 用户在本租户下**全部**项目的成员行角色**并集**。RBAC 的真源仍然是
+> `project_members`（AS-11），只是判定时把租户内的多行合成一个集合；集合为**空**
+> 表示"该用户在本租户内没有任何身份"。
+> ③ **租户自举**：本租户下**尚无任何项目**时，`project:create` 与 `project:read`
+> **不要求**角色——创建者自动成为首个项目的 `project_owner`（见 `createProject`
+> 的开荒流程）。这是新租户唯一的入口，必须能走通。
+> ④ 租户一旦**有了**项目，就回到常规 RBAC 判定：按 ② 的角色并集判定 `project:create`
+> / `project:read`，不满足 → `40004 ROLE_FORBIDDEN`。
+> ⑤ **数据范围不因自举放宽**：`listProjects` 始终只返回**当前用户作为成员**的项目；
+> 租户里没有项目时返回空列表（`items` 为空 + 分页元数据），**不是**错误。
+>
+> 租户自举**只**放宽「有没有角色」这一步，**不放宽**租户边界（Step 6）、
+> **不放宽**输入校验（CT-31），也**不放宽**「项目必须至少留一个 owner」这类不变量。
+
 ### 5.2 失败语义
 
 | 判定失败点         | 错误码                        | HTTP | `details`                                     |
@@ -348,6 +384,13 @@ Step 6  租户边界
 | Step 3             | `40004 ROLE_FORBIDDEN`        | 403  | `required_action`（必带）、`role`             |
 | Step 5             | `40005 ENV_FORBIDDEN`         | 403  | `environment`                                 |
 | Step 6             | `40003 TENANT_FORBIDDEN`      | 403  | `tenant_id`                                   |
+
+**租户作用域端点**（[RP-15](#51-判定流程)）没有 Step 1 的 `40001`——它没有项目可校验；
+角色不足时直接落到 Step 3：
+
+| 判定失败点                                 | 错误码                 | HTTP | `details`                         |
+| ------------------------------------------ | ---------------------- | ---- | --------------------------------- |
+| 租户作用域，角色并集为空且租户**已有**项目 | `40004 ROLE_FORBIDDEN` | 403  | `required_action`（必带）、`role` |
 
 > **规则 RP-11**：`40004` **只**表达 RBAC 判定失败。配额超限用 `40007`（429），限流用 `10006`（429），不得复用 `40004`（C-01 裁决）。
 >
@@ -497,5 +540,9 @@ Step 6  租户边界
 - [ ] `invoker` 的 `call:read` / `task:read` 服务端强制 `caller_id` 过滤，且不可被客户端参数覆盖（RP-06）
 - [ ] `invoker` 无 `call:trace_read`（RP-07）
 - [ ] `member:write` 不能提升到高于操作者的角色（RP-10）
+- [ ] `member:write` 不能授予 `project_owner`，且降级 / 移除最后一个 owner 被拒（RP-10）
 - [ ] 权限判定失败写审计 `authorization.denied`，`detail` 带 `required_permission`（RP-12）
 - [ ] `40004` 未被用于表达配额或限流超限（RP-11）
+- [ ] 租户作用域端点（`POST /v1/projects` / `GET /v1/projects`）的 `ctx.project_id` 恒为空串，不做 `40001`（RP-15）
+- [ ] 租户作用域端点的角色取**租户内并集**；租户零项目时 `project:create` / `project:read` 自举放行（RP-15）
+- [ ] `listProjects` 始终只返回本人为成员的项目，租户零项目时返回**空列表**而不是错误（RP-15）

@@ -18,7 +18,7 @@ import { Test } from "@nestjs/testing";
 import request from "supertest";
 import type { NextFunction, Request, Response } from "express";
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
-import type { RequestContext } from "@agentvisor/tenancy";
+import type { RequestContext, Role } from "@agentvisor/tenancy";
 
 import { AuthorizationService } from "../../src/application/authorization/authorization.service";
 import type { AuthorizationRepository } from "../../src/application/authorization/authorization.repository";
@@ -91,6 +91,12 @@ class SpyAuthorizationRepository implements AuthorizationRepository {
 
   async findProjectRoles(ctx: RequestContext): Promise<never[]> {
     void ctx;
+    return [];
+  }
+
+  async findTenantRoles(ctx: RequestContext, userId: string): Promise<readonly Role[]> {
+    void ctx;
+    void userId;
     return [];
   }
 

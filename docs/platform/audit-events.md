@@ -122,6 +122,7 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `project.delete`            | user                  | project       | 是                        | 365 天 |
 | `environment.create`        | user / system         | environment   | 是                        | 365 天 |
 | `environment.update`        | user                  | environment   | 是                        | 365 天 |
+| `environment.delete`        | user                  | environment   | 是                        | 365 天 |
 | `member.add`                | user                  | member        | 是                        | 365 天 |
 | `member.remove`             | user                  | member        | 是                        | 365 天 |
 | `member.role_change`        | user                  | member        | 是                        | 365 天 |
@@ -207,6 +208,8 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `agent_version.create`                             | `agent_id`、`version`、`version_id`、`old_manifest_hash`、`new_manifest_hash`、`breaking`、`allow_breaking`、`breaking_reasons`（破坏性差异清单）                     |
 | `agent_version.deprecate` / `agent_version.retire` | `agent_id`、`version`、`from_status`、`to_status`、`trigger`（`manual` / `lifecycle_date` / `new_version`）、`outcome`（`applied` / `blocked`）、`reason`（阻塞原因） |
 | `*.delete` / `*.archive` / `*.disable`             | `reason`（可选）、`cascade`（被级联影响的对象计数）                                                                                                                   |
+| `member.add` / `member.remove`                     | `user_id`、`role`                                                                                                                                                     |
+| `member.role_change`                               | `user_id`、`from_role`、`to_role`                                                                                                                                     |
 | `deployment.enable` / `deployment.disable`         | `from_status`、`to_status`、`reason`（可选）                                                                                                                          |
 | `agent.offline` / `agent.online`                   | `reason`（可选）                                                                                                                                                      |
 | `credential.*`                                     | `credential_type`、`direction`、`key_prefix`、`rotated_from`                                                                                                          |
@@ -249,6 +252,18 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 - `deployment.enable` / `deployment.disable` 记录**部署期望态**迁移：`from_status` 是迁移前的期望态，`to_status` 是迁移后的期望态（`enabled` / `disabled`）。这一组键**优先于** `*.disable` 通配组（`reason` 仍是可选键），因为迁移类动作必须能回答"从什么态迁到了什么态"。**目标态幂等命中时不写审计**（状态没变就没有状态变更事件）。
 - 部署期望态迁移的审计 `resource_type = deployment`、`resource_id = deployment_id`（**不是** `agent_id`）——灰度期一个智能体有多条部署，按智能体聚合会丢失粒度。
 - `agent.offline` / `agent.online` 是**观测侧**的人工覆盖动作（对应 `offlineAgent` / `onlineAgent`），**不改期望态**。它们与 `deployment.enable` / `deployment.disable` 是两回事：`deployment.*` 记录期望态迁移，`agent.offline` / `agent.online` 记录人工干预的观测证据。
+
+**成员动作的语义**：
+
+- `member.add` / `member.role_change` / `member.remove` 三个动作对应 `project_members` 一行的**新增 / 改角色 / 移除**。三者的 `resource_type` 恒为 `member`，`resource_id` 是**成员行的 id**（不是 `user_id`——同一个人在不同项目有不同的成员行）。
+- `detail.user_id` 是被改动那个用户的 OIDC `sub`；`detail.role` 是该用户**此刻**的角色——`member.add` 是新角色，`member.remove` 是**被移除前**的角色（移除后这行就没了，角色得留在审计里）。
+- `member.role_change` 的 `from_role` 与 `to_role` **成对出现**——只写新角色就答不出"从什么变成什么"，审计检索会退化成按当前角色猜。
+- 角色**没变**时**不写审计**（`member.role_change` 都不写），与 `deployment.update` 同一口径：没有变更就没有变更事件。
+
+**环境删除的语义**：
+
+- `environment.delete` 是**物理删除**——`environments` 表没有 `deleted_at`，删了就是删了。
+- `detail.cascade` 恒为 `0`：三处外键（`agent_deployments` / `call_records` / `orchestrations`）都**没有** `ON DELETE CASCADE`，删环境**不会**连带删掉任何东西。正是因为如此，**有**引用的环境根本删不掉——会被 `20012 DEPLOYMENT_STATE_INVALID` 先拦下，`details.current_state` 说明被什么挡住。所以"能删成功"本身就等价于"没有任何引用"。
 
 **保留期清理动作的语义**（C-131）：
 
@@ -395,3 +410,5 @@ stateDiagram-v2
 - [ ] outbox 与业务写同事务提交，`dedupe_key` 全局唯一。
 - [ ] 消费者按 `event_id` 幂等；平台不承诺 exactly-once。
 - [ ] `dead_lettered` 有告警与人工介入路径。
+- [ ] `member.*` 的 `detail` 键集合与 §6 一致（`user_id` / `role` / `from_role` / `to_role`）。
+- [ ] `environment.delete` 的 `detail.cascade` 恒为 `0`（外键无 `ON DELETE CASCADE`）。

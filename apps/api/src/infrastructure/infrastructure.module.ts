@@ -65,6 +65,16 @@ import { PostgresDeploymentRepository } from "./lifecycle/postgres-deployment.re
 import { PostgresVersionLifecycleRepository } from "./lifecycle/postgres-version-lifecycle.repository";
 import { PostgresIdempotencyStore } from "./registration/postgres-idempotency.store";
 import { PostgresRegistrationRepository } from "./registration/postgres-registration.repository";
+import {
+  PostgresEnvironmentReferenceCounter,
+  PostgresEnvironmentRepository,
+} from "./projects/postgres-environment.repository";
+import { PostgresMemberRepository } from "./projects/postgres-member.repository";
+import {
+  PostgresPlatformSettingsReader,
+  PostgresProjectProvisioner,
+  PostgresProjectRepository,
+} from "./projects/postgres-project.repository";
 import { PlatformTaskSchedulerLogger } from "./runtime/platform-task-scheduler.logger";
 import {
   LazyRedisCounterClient,
@@ -474,6 +484,41 @@ function buildSecretCipher(): SecretCipher {
       provide: PlatformTaskSchedulerLogger,
       useFactory: (): PlatformTaskSchedulerLogger => new PlatformTaskSchedulerLogger(),
     },
+
+    // ---- 项目 / 环境 / 成员 ----
+    {
+      provide: PostgresProjectRepository,
+      useFactory: (pool: Pool): PostgresProjectRepository => new PostgresProjectRepository(pool),
+      inject: [DATABASE_POOL],
+    },
+    {
+      provide: PostgresPlatformSettingsReader,
+      useFactory: (pool: Pool): PostgresPlatformSettingsReader =>
+        new PostgresPlatformSettingsReader(pool),
+      inject: [DATABASE_POOL],
+    },
+    {
+      provide: PostgresProjectProvisioner,
+      useFactory: (pool: Pool): PostgresProjectProvisioner => new PostgresProjectProvisioner(pool),
+      inject: [DATABASE_POOL],
+    },
+    {
+      provide: PostgresEnvironmentRepository,
+      useFactory: (pool: Pool): PostgresEnvironmentRepository =>
+        new PostgresEnvironmentRepository(pool),
+      inject: [DATABASE_POOL],
+    },
+    {
+      provide: PostgresEnvironmentReferenceCounter,
+      useFactory: (pool: Pool): PostgresEnvironmentReferenceCounter =>
+        new PostgresEnvironmentReferenceCounter(pool),
+      inject: [DATABASE_POOL],
+    },
+    {
+      provide: PostgresMemberRepository,
+      useFactory: (pool: Pool): PostgresMemberRepository => new PostgresMemberRepository(pool),
+      inject: [DATABASE_POOL],
+    },
   ],
   exports: [
     DATABASE_POOL,
@@ -519,6 +564,12 @@ function buildSecretCipher(): SecretCipher {
     REDIS_COUNTER_CLIENT,
     RedisInvocationCounter,
     PlatformTaskSchedulerLogger,
+    PostgresProjectRepository,
+    PostgresPlatformSettingsReader,
+    PostgresProjectProvisioner,
+    PostgresEnvironmentRepository,
+    PostgresEnvironmentReferenceCounter,
+    PostgresMemberRepository,
   ],
 })
 export class InfrastructureModule {}

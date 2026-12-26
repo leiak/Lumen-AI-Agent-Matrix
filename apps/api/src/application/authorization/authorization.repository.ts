@@ -27,6 +27,17 @@ export interface AuthorizationRepository {
   findProjectRoles(ctx: RequestContext, userId: string): Promise<readonly Role[]>;
 
   /**
+   * 取用户在**本租户下全部项目**里的角色集合（规则 RP-15）。
+   *
+   * 租户作用域端点（`POST /v1/projects` / `GET /v1/projects`）没有项目，
+   * 而 RBAC 的真源是**项目级**的 `project_members`——所以只能把用户在本租户里
+   * 的所有成员行并起来。
+   *
+   * 空数组意味着"这个用户在本租户内没有任何项目身份"。
+   */
+  findTenantRoles(ctx: RequestContext, userId: string): Promise<readonly Role[]>;
+
+  /**
    * 查项目所属租户。
    *
    * 返回 `null` 表示项目不存在（或不在该租户下——RLS 会把别的租户的行藏起来，

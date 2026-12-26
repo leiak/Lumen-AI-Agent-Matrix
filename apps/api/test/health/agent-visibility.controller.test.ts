@@ -113,6 +113,7 @@ describe("人工下线 / 重新上线端点", () => {
           provide: AuthorizationService,
           useValue: new AuthorizationService({
             findProjectRoles: async () => roles,
+            findTenantRoles: async () => roles,
             findProjectTenant: async () => FIXTURE.tenant_id,
           }),
         },

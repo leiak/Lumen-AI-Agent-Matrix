@@ -3716,14 +3716,141 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
-## 35. 相关文档
+## 35. V-35 项目 / 环境 / 成员切片（第 13 项落地 · M4 项目治理）
+
+### 35.1 这一轮做完了什么
+
+契约与 DDL 里一直有「项目 / 环境 / 成员」三张表，但**没有任何一条端点真的可调**——而
+`project_members` 正是 RBAC 的真源（AS-11），它当时只存在于文档里。这一轮把它们落成
+`apps/api` 里**第一个完全自足**的纵向切片：
+
+| 单元                       | 位置                                    | 承担什么                                             |
+| -------------------------- | --------------------------------------- | ---------------------------------------------------- |
+| **领域（纯 TS）**          | `apps/api/src/domain/projects/`         | 项目名 / 环境名校验、角色等级序、授予方向判定        |
+| **应用（用例 + 端口）**    | `apps/api/src/application/projects/`    | 十二个操作的开荒、审计写入、删除前置判定、成员增删改 |
+| **基础设施（PostgreSQL）** | `apps/api/src/infrastructure/projects/` | 四个仓储的 SQL 与行映射                              |
+| **接口（HTTP 表面）**      | `apps/api/src/interface/projects/`      | 三个控制器、入参校验、租户作用域守卫                 |
+
+十二个端点（`operationId` 与 [API 索引 §2.1](./docs/contracts/api-index.md) 逐条对应）：
+
+| operation           | 端点                                                     |
+| ------------------- | -------------------------------------------------------- |
+| `createProject`     | `POST /v1/projects`                                      |
+| `listProjects`      | `GET /v1/projects`                                       |
+| `getProject`        | `GET /v1/projects/{project_id}`                          |
+| `updateProject`     | `PATCH /v1/projects/{project_id}`                        |
+| `deleteProject`     | `DELETE /v1/projects/{project_id}`                       |
+| `listEnvironments`  | `GET /v1/projects/{project_id}/environments`             |
+| `createEnvironment` | `POST /v1/projects/{project_id}/environments`            |
+| `updateEnvironment` | `PATCH /v1/projects/{project_id}/environments/{env_id}`  |
+| `deleteEnvironment` | `DELETE /v1/projects/{project_id}/environments/{env_id}` |
+| `listMembers`       | `GET /v1/projects/{project_id}/members`                  |
+| `upsertMember`      | `PUT /v1/projects/{project_id}/members/{user_id}`        |
+| `removeMember`      | `DELETE /v1/projects/{project_id}/members/{user_id}`     |
+
+### 35.2 这一族真正想钉死的五条纪律
+
+| 纪律                               | 落地                                                                                                                                                                                          | 用例                              |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| **A 类路径有两种落点**（CT-119）   | 集合根（`createProject` / `listProjects`）的 `ctx.project_id` **恒为空串**、角色取**本租户内全部项目的成员行角色并集**；项目内（其余 **10** 个）恒为路径里的项目 id 并做 `40001` 项目边界校验 | `TC-PROJ-HTTP-*` / `TC-PROJECT-*` |
+| **租户自举**（CT-119 / RP-15）     | 本租户**尚无任何项目**时 `project:create` 与 `project:read` **不要求角色**；创建者自动成为首个项目的 `project_owner`；列表返**空数组**而不是 403                                              | `TC-PROJ-HTTP-8 ~ 10`             |
+| **项目至少留一个 owner**（CT-120） | 降级或移除**最后一个** `project_owner` → `10005`；`member:write` **不能**授予 `project_owner`——哪怕操作者自己就是 owner（RP-10）                                                              | `TC-MEMBER-*` / `TC-PROJDOMAIN-*` |
+| **删环境先数引用再删**（CT-121）   | 四类引用任一存在 → `20012` + `current_state` / `attempted_action` / `allowed_actions`；无引用才**物理删除**（`environments` **没有** `deleted_at`）                                           | `TC-ENV-*` / `TC-PROJ-REPO-16`    |
+| **仓储层的 SQL 纪律**（CT-123）    | 显式列清单（不写 `SELECT *`，ES-54）、恒带 `tenant_id`、跨表 JOIN **必须**带 `tenant_id`（ES-56）、占位符与参数**一一对应**、软删与物理删**分开写**、开荒**一个事务四张表**                   | `TC-PROJ-REPO-*`                  |
+
+### 35.3 「租户自举」为什么是这一族最要紧的一条
+
+[角色与权限 §5.1](./docs/security/roles-permissions.md) 的判定流程从 Step 1 开始——Step 1 要在
+`project_members` 里查操作者的角色，**命中 0 条就 `40001`**。而 `project:create` 的调用者按定义
+**还没有任何项目**，也就**没有任何成员行**——于是 Step 1 必然落空，`project:create` 永远 403，
+**新租户的第一个人根本进不来**。
+
+RP-15 ③ 给出的解法是：**本租户一个项目都没有时**，`project:create` 与 `project:read`
+**不要求角色**——创建者自动成为首个项目的 `project_owner`；租户**一旦有了项目**就立刻回到常规
+RBAC 判定（RP-15 ④），自举**不会**变成长期后门。
+
+这一条必须落在**两个不同的层**：守卫层（`tenant-scope.guard.ts`）决定"能不能进用例"，仓储层
+（`countTenantProjects`）决定"这个租户是不是真的一个项目都没有"——**不能**拿缓存的 claim 里的
+项目数当判据（claim 是缓存，表才是真源，AS-11），也不能拿 `projects.owner_id` 代替成员行。
+
+### 35.4 「删环境先数引用」为什么不能靠数据库报错兜底
+
+`environments` 表**没有** `deleted_at`（所以删除是**物理删除**），而引用它的三张表——
+`agent_deployments` / `call_records` / `orchestrations`——的外键**都没有** `ON DELETE` 动作。
+"直接删"会撞外键约束，而外键报错的**文案与错误码都不是平台的**（PG 的 FK 违例是 `23503`，
+不在平台码表里；ES-50 不允许硬编码）。
+
+所以删除前**必须先数四类引用**：
+
+| 引用来源                                                   | `current_state`             | 结果                                                      |
+| ---------------------------------------------------------- | --------------------------- | --------------------------------------------------------- |
+| `agent_deployments.environment_id`（`status = 'enabled'`） | `enabled_deployment_exists` | `20012`（HTTP 409）                                       |
+| `agent_deployments.environment_id`（已停用）               | `deployment_exists`         | `20012`                                                   |
+| `call_records.environment_id`                              | `call_records_exist`        | `20012`                                                   |
+| `orchestrations.environment_id`                            | `orchestrations_exist`      | `20012`                                                   |
+| **无引用**                                                 | —                           | **物理删除** + `environment.delete` 审计（`cascade = 0`） |
+
+"先数再删"还有一条更硬的理由：**不能**从"影响 0 行"反推"不存在"（ES-57）——RLS 会**静默过滤**掉
+不可见的行，"影响 0 行"既可能是"确实没有"，也可能是"存在但你看不见"。
+
+### 35.5 用例与统计
+
+| 层                     | 套件  | 用例   | 覆盖率（语句 / 分支 / 函数 / 行）             |
+| ---------------------- | ----- | ------ | --------------------------------------------- |
+| 领域（纯 TS）          | 1     | **18** | **100.00 % / 100.00 % / 100.00 % / 100.00 %** |
+| 应用（用例 + 端口）    | 3     | **39** | **94.55 % / 86.11 % / 100.00 % / 94.53 %**    |
+| 基础设施（PostgreSQL） | 1     | **21** | **84.68 % / 53.12 % / 85.19 % / 84.68 %**     |
+| 接口（HTTP 表面）      | 1     | **21** | **95.59 % / 63.78 % / 100.00 % / 95.41 %**    |
+| **合计**               | **6** | **99** | **92.93 % / 68.98 % / 93.70 % / 92.82 %**     |
+
+编号用例 **99** 条，落在 **6** 个系列上（`PROJECT` 15 / `ENV` 12 / `MEMBER` 12 / `PROJDOMAIN` 18 /
+`PROJ-HTTP` 21 / `PROJ-REPO` 21，**无重号**）。
+
+全仓：**206 套件 / 3,331 用例**全通过；覆盖率 **93.31 % / 80.40 % / 92.14 % / 93.38 %**
+（语句 / 分支 / 函数 / 行）。
+
+`apps/api` 单看：**92.51 % / 76.36 % / 94.27 % / 92.45 %**——**分支只剩 1.36 个百分点**的余量
+（`apps/*` 门槛 75 %）。这个应用同时承载编排、部署、凭证、告警与治理五条切片，分支多、
+失败路径多，是下一轮补测的重点。
+
+### 35.6 这一轮**发现并修复**的实现缺陷
+
+| #   | 发现                                                                            | 后果                                                                                                                       | 修复                                                                                                                                   |
+| --- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **代码里 23 处把"租户作用域端点的授权"标成 `RP-13`**                            | `RP-13` 在文档里是「映射表与 §3 矩阵双向一致」——文档改过编号，代码注释没跟着改；按注释回查会查到一条**不相干**的规则       | 逐处改为 `RP-15`（含 `②` / `③` / `④` 的子条款引用）；文档侧不动（`RP-13` 的定义本来就对）                                              |
+| 2   | **三个 PostgreSQL 仓储几乎是"裸奔"**（语句 18 % ~ 20 %、**分支 0 %**）          | 四个仓储的 SQL——`tenant_id` 条件、显式列清单、软删与物理删的差别、引用计数——**一行都没被断言**；这类缺陷往往到真实库里才炸 | 补 `TC-PROJ-REPO-1` ~ `21`（SQL 纪律用例）；仓储层语句 **18 % → 84.68 %**、分支 **0 % → 53.12 %**                                      |
+| 3   | **新测试文件的头注释声明的编号范围与实际用例不符**（写 `1~20`，实为 **21** 条） | 编号是契约（CT-18 / TS-24），头注释写错等于**契约写错**                                                                    | 按实际条数改正                                                                                                                         |
+| 4   | **`apps/api` 的分支覆盖率只剩 1.36 个百分点**                                   | 再落一条分支没测到的路径，整个应用就会跌破 `apps/*` 的 75 % 门槛                                                           | 本轮补仓储层（**+1.18** 个百分点）；余量登记在[工程规范 §5](./docs/engineering/engineering-standards.md)的**已知缺口**里，下一轮继续跟 |
+
+### 35.7 文档侧同步
+
+- [契约测试 §11.23](./docs/engineering/testing/contract-testing.md) —— 新增「项目 / 环境 / 成员切片的分层用例」：四层单元表 + **6** 个系列表 + **矩阵一：A 类路径的两种落点** / **矩阵二：租户自举** / **矩阵三：删环境的四类引用**；§13.1 域清单补 `PROJ` / `PROJECT` / `ENV` / `MEMBER` / `PROJDOMAIN`；§13.2 登记 **6** 个系列；§13.3 补落点；§15 补 **CT-119 ~ CT-123** 共 5 行，标题改为「`CT-01` ~ `CT-123`」。
+- [测试策略 §5.1 / §5.2](./docs/engineering/testing/test-strategy.md) —— 「项目与成员治理」族的族前缀补 `TC-PROJ-REPO-*`，下限 **78 → 99**；§5.2 补里程碑归属（**M4-5** 审计覆盖率 **100%** + **M4-6** 配置继承的 project / environment 两层）。
+- [角色与权限 §5.1](./docs/security/roles-permissions.md) —— 新增 **RP-15**（租户作用域端点的授权与自举）；§3 矩阵补两行租户作用域标注。
+- [审计事件 §5 / §6](./docs/platform/audit-events.md) —— 补 `project.create` / `update` / `delete`、`environment.create` / `update` / `delete`、`member.add` / `remove` / `role_change` 的 detail 键组。
+- [API 索引 §2.1](./docs/contracts/api-index.md) —— 十二个 operation 的**落地状态**与 A 类路径的两种落点。
+- [冲突裁决台账](./docs/conflict-ledger.md) —— 台账 **134** 条（编号范围 `C-01 ~ C-140`）。
+- [工程规范 §5](./docs/engineering/engineering-standards.md) —— 补 `apps/api` 的**实测水位**与项目治理仓储层的**已知缺口**（按 ES-42，本轮**不动**任何门槛）。
+- [根 README](./README.md) —— §2.1 新增「M4 项目治理切片」一行；§2.2 标题与已实现条目同步（第 **13** 项）；「尚未实现」段落改为剩余 **7 个 API 操作**。
+
+### 35.8 复现
+
+```bash
+node node_modules/jest/bin/jest.js apps/api/test/projects apps/api/test/domain/project-rules.test.ts apps/api/test/infrastructure/postgres-project-governance.repositories.test.ts
+node node_modules/jest/bin/jest.js --coverage        # 全仓覆盖率（子集跑的数字没有意义，见 §33.4）
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+---
+
+## 36. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 127 条冲突与唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 134 条冲突与唯一落点
 - [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）
@@ -3734,5 +3861,7 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 - [Monorepo 与工具链（ADR-0012）](docs/adr/0012-monorepo-and-toolchain.md) —— 工作区结构与分层依赖
 - [ADR-0015 旧设计文档的单一副本与完整性基线](docs/adr/0015-single-copy-archived-originals.md) —— OI-04 的裁决落点
 - [门禁脚本目录](tools/contract-check/) —— 本文件引用的全部校验脚本
+- [项目与成员治理（V-35）](./docs/contracts/api-index.md) —— 十二个 operation 的落点与 A 类路径的两种落点
+- [角色与权限 RP-15](./docs/security/roles-permissions.md) —— 租户作用域端点的授权与租户自举（V-35 的授权真源）
 - [控制台视图字段契约](docs/platform/console-views.md) —— V-01 ~ V-13 每个字段的来源接口（V-26 的视图真源）
 - [控制台视觉规范](docs/platform/console-visual-spec.md) —— 配色 / 图表选型 / 空错载三态（V-26 组件实现的真源）

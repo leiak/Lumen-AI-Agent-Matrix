@@ -1253,7 +1253,7 @@ components:
         settings: { type: object }
     Environment:
       type: object
-      required: [id, project_id, name, is_default, created_at]
+      required: [id, project_id, name, is_default, created_at, updated_at]
       properties:
         id: { type: string }
         project_id: { type: string }
@@ -1262,6 +1262,7 @@ components:
         is_default: { type: boolean }
         config: { type: object }
         created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     EnvironmentCreate:
       type: object
       required: [name]
@@ -2141,7 +2142,12 @@ paths:
           description: 成功
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Envelope' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Project' }
         "400": { $ref: '#/components/responses/BadRequest' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
@@ -2152,12 +2158,25 @@ paths:
       tags: [projects]
       operationId: deleteProject
       summary: 删除项目（软删除）
+      description: |
+        软删除：置 `projects.deleted_at` 与 `status='deleted'`，**不**物理删行。
+        `data.project_id` 是被删项目的 id，`data.status` 恒为 `deleted`。
       responses:
         "200":
           description: 成功
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Envelope' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [project_id, status]
+                        properties:
+                          project_id: { type: string }
+                          status: { type: string, enum: [deleted] }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
 
@@ -2240,7 +2259,12 @@ paths:
           description: 成功
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Envelope' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/Environment' }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
@@ -2250,13 +2274,38 @@ paths:
       tags: [projects]
       operationId: deleteEnvironment
       summary: 删除环境
-      description: 环境内有 enabled 部署时拒绝删除，返回 `20012`。
+      description: |
+        **物理删除**——`environments` 表没有 `deleted_at`，删了就是删了。
+
+        三张表引用 `environments.id`，外键都**没有** `ON DELETE`：
+        `agent_deployments` / `call_records` / `orchestrations`。
+        只要有**任何**一行引用它，就拒绝删除并返回 `20012 DEPLOYMENT_STATE_INVALID`
+        （HTTP 409），`details.current_state` 说明被什么挡住：
+
+        | `current_state`             | 含义                       | `allowed_actions`                    |
+        | --------------------------- | -------------------------- | ------------------------------------ |
+        | `enabled_deployment_exists` | 有**已启用**的部署         | `disable_deployment` / `delete_deployment` |
+        | `deployment_exists`         | 有其它状态的部署           | `delete_deployment`                  |
+        | `call_records_exist`        | 有调用记录                 | （空）                               |
+        | `orchestrations_exist`      | 有编排                     | （空）                               |
+
+        删除成功后 `data` 带被删环境的 `id` 与所属 `project_id`。
       responses:
         "200":
           description: 成功
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Envelope' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [id, project_id]
+                        properties:
+                          id: { type: string }
+                          project_id: { type: string }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
         "409": { $ref: '#/components/responses/Conflict' }
@@ -2291,6 +2340,10 @@ paths:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/Member' }
+                          page: { type: integer }
+                          page_size: { type: integer }
+                          total: { type: integer }
+                          has_next: { type: boolean }
         "403": { $ref: '#/components/responses/Forbidden' }
 
         "500": { $ref: '#/components/responses/InternalError' }
@@ -2306,7 +2359,13 @@ paths:
       tags: [projects]
       operationId: upsertMember
       summary: 添加或更新成员角色
-      description: 无邀请态。成员由 IdP 侧同步后直接写入本表。
+      description: |
+        无邀请态。成员由 IdP 侧同步后直接写入本表。
+
+        - 角色**不在**闭集里 → `10001`；
+        - 目标角色**高于**操作者自己的角色 → `40004`（RP-10：角色只能往下派）；
+        - 授予 `project_owner` 一律拒绝 → `40004`（owner 只能经平台运营通道授予）；
+        - 降级**最后一个** owner → `10005`（项目必须至少留一个 owner）。
       requestBody:
         required: true
         content:
@@ -2323,7 +2382,9 @@ paths:
                   - type: object
                     properties:
                       data: { $ref: '#/components/schemas/Member' }
+        "400": { $ref: '#/components/responses/BadRequest' }
         "403": { $ref: '#/components/responses/Forbidden' }
+        "409": { $ref: '#/components/responses/Conflict' }
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
         "415": { $ref: '#/components/responses/UnsupportedMediaType' }
         "500": { $ref: '#/components/responses/InternalError' }
@@ -2331,14 +2392,29 @@ paths:
       tags: [projects]
       operationId: removeMember
       summary: 移除成员
+      description: |
+        移除**最后一个** owner → `10005`（项目必须至少留一个 owner）。
+        成功时 `data` 带被移除成员行的 `id`、所属 `project_id` 与 `user_id`。
       responses:
         "200":
           description: 成功
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Envelope' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [id, project_id, user_id]
+                        properties:
+                          id: { type: string }
+                          project_id: { type: string }
+                          user_id: { type: string, description: OIDC sub }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
 
         "500": { $ref: '#/components/responses/InternalError' }
   # -------------------------------------------------------------------

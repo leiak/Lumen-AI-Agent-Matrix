@@ -51,6 +51,35 @@ export class PostgresAuthorizationRepository
     });
   }
 
+  /**
+   * 取用户在**本租户下全部项目**里的角色集合（规则 RP-15）。
+   *
+   * JOIN 两侧都带 `tenant_id`（ES-56）：`project_members.tenant_id` 与
+   * `projects.tenant_id` 都与 `ctx.tenant_id` 绑定。
+   *
+   * `projects.deleted_at IS NULL` —— 已软删除的项目**不再**贡献角色：
+   * 项目删了，它上面的成员关系也就没有意义了。
+   *
+   * `DISTINCT` —— 同一个人可能在多个项目里持有同一个角色，
+   * 并集语义下重复的角色没有意义。
+   */
+  async findTenantRoles(ctx: RequestContext, userId: string): Promise<readonly Role[]> {
+    return this.tenantQuery(ctx, async (client) => {
+      const result = await client.query<{ role: string }>(
+        `SELECT DISTINCT pm.role
+           FROM project_members pm
+           JOIN projects p
+             ON p.id = pm.project_id
+            AND p.tenant_id = pm.tenant_id
+          WHERE pm.tenant_id = $1
+            AND pm.user_id = $2
+            AND p.deleted_at IS NULL`,
+        [ctx.tenant_id, userId],
+      );
+      return result.rows.map((row) => row.role as Role);
+    });
+  }
+
   /** 查项目所属租户。 */
   async findProjectTenant(ctx: RequestContext, projectId: string): Promise<string | null> {
     return this.tenantQuery(ctx, async (client) => {

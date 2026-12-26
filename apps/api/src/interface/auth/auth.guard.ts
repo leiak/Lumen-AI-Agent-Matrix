@@ -35,6 +35,7 @@ import {
   PROJECT_SCOPE_RESOLVER_METADATA_KEY,
   ProjectScopeResolverRegistry,
 } from "../http/project-scope";
+import { isTenantScoped } from "../http/tenant-scope";
 import type { RequestMeta } from "../http/request-meta";
 import { PRINCIPAL_RESOLVER, type PrincipalResolver } from "./principal-resolver";
 
@@ -129,22 +130,33 @@ export class AuthGuard implements CanActivate {
       traceparent: request.requestMeta?.traceparent,
     };
 
+    // 租户作用域端点（`POST /v1/projects` / `GET /v1/projects`）：
+    // 路径里**没有** `project_id`，而且也**反查不出来**——它们就是"租户下的项目集合"。
+    // 它们的 `ctx.project_id` 恒为空串，角色集合按**租户作用域**取（RP-15）。
+    const tenantScoped = isTenantScoped(context.getHandler());
+
     // C 类路径：路径里没有 `project_id`，但鉴权需要项目维度——
     // 反查资源归属，拿反查出来的项目去装配 ctx（AI-02）。
     const projectId =
       pathProjectId.length > 0
         ? pathProjectId
-        : await this.resolveProjectScope(context, request, principal, identity);
+        : tenantScoped
+          ? ""
+          : await this.resolveProjectScope(context, request, principal, identity);
 
-    if (projectId.length === 0 && principal.principal_type === "user") {
+    if (projectId.length === 0 && principal.principal_type === "user" && !tenantScoped) {
       // `user` 主体必须带项目上下文：角色、权限点、数据范围都挂在项目上。
+      // 租户作用域端点是**唯一**的例外（RP-15 ②）——它没有项目可校验。
       throw new PlatformError(ERROR_CODES.INVALID_PARAM, "缺少 project_id", {
         field: "project_id",
         reason: "路径参数缺失",
       });
     }
 
-    const authorized = await this.authorization.authorize(principal, projectId, identity);
+    const authorized =
+      tenantScoped && projectId.length === 0
+        ? await this.authorization.authorizeTenant(principal, identity)
+        : await this.authorization.authorize(principal, projectId, identity);
     request.auth = authorized;
     return true;
   }

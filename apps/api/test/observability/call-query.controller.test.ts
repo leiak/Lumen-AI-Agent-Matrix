@@ -142,6 +142,12 @@ class RecordingAuthorizationRepository implements AuthorizationRepository {
     return this.roles;
   }
 
+  async findTenantRoles(ctx: RequestContext, userId: string): Promise<readonly Role[]> {
+    void ctx;
+    void userId;
+    return this.roles;
+  }
+
   async findProjectTenant(ctx: RequestContext, projectId: string): Promise<string | null> {
     void ctx;
     void projectId;
