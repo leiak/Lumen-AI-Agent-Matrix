@@ -1790,6 +1790,15 @@ components:
     TopologyNode:
       type: object
       required: [id, type, label]
+      description: |
+        拓扑节点。`type` 是**闭集**（C-142）：
+          - `project`：项目根节点，恒有且仅有一个；
+          - `environment`：项目下的环境；
+          - `agent`：**在当前作用域内**有部署的智能体；
+          - `capability`：作用域内部署所用版本上声明的能力；
+          - `dependency`：出现在依赖图里、但**不在作用域内**的智能体（外部依赖）。
+        `status` 是观测态徽章（智能体节点取作用域内**最坏**的 `runtime_status`）；
+        `metrics` 是自由形状（悬浮卡片的内容）。
       properties:
         id: { type: string }
         type:
@@ -1802,6 +1811,16 @@ components:
     TopologyEdge:
       type: object
       required: [id, source, target, kind]
+      description: |
+        拓扑边。`kind` 是**闭集**（C-142）：
+          - `deploys`：部署关系（project → environment → agent → capability）；
+          - `depends_on`：**声明依赖**（`agent_dependencies.kind='business_dep'`，
+            `source='manifest'`，由 Manifest 声明）；
+          - `invokes`：**观测依赖**（`agent_dependencies.kind='runtime_dep'`，
+            `source='observed'`，由调用链自动反填）。
+        两类依赖落在**不同的** `kind` 上，**不得**互相覆盖或合并（TC-TOPO-3）。
+        依赖边的 `source` / `target` 都是**智能体** id，能力名写在 `label` 里
+        （`源能力 → 目标能力`）。
       properties:
         id: { type: string }
         source: { type: string }
@@ -1816,18 +1835,38 @@ components:
         edges: { type: array, items: { $ref: '#/components/schemas/TopologyEdge' } }
     Overview:
       type: object
+      description: |
+        项目概览的九张指标卡（C-143）。**全部取自同一个统计窗口**：UTC 自然日
+        （零点起）。九张卡在同一个事务里读出，是**同一时刻**的快照。
+        没有数据时相关字段**整体省略**（不是 0）——「成功率 0%」与「今天还没有调用」
+        是两件事（console-views CV-06）。
       properties:
-        project_name: { type: string }
-        environment_count: { type: integer }
-        agent_count: { type: integer }
-        online_count: { type: integer }
-        offline_count: { type: integer }
-        today_calls: { type: integer }
-        success_rate: { type: number }
-        p99_latency_ms: { type: integer }
-        alert_count: { type: integer }
+        project_name:
+          type: string
+          description: 项目显示名；`projects.display_name` 为空时回落 `projects.name`；都没有时**省略**。
+        environment_count: { type: integer, description: 项目下的环境数。 }
+        agent_count: { type: integer, description: 项目内**有部署**的智能体数（去重到智能体）。 }
+        online_count:
+          type: integer
+          description: 其中**至少有一个部署** `runtime_status='online'` 的智能体数（与 `agent_count` 同底）。
+        offline_count:
+          type: integer
+          description: 其中**没有任何在线部署**、且**存在** `runtime_status='offline'` 的智能体数。
+        today_calls:
+          type: integer
+          description: UTC 自然日内的调用数（**排除** `call_kind='debug'`）。
+        success_rate:
+          type: number
+          description: |
+            同期调用中 `result='success'` 的占比，**百分数**（0 ~ 100，两位小数）。
+            同期**没有调用**时**省略**该字段（不是 0）。
+        p99_latency_ms:
+          type: integer
+          description: 同期 `duration_ms` 的 p99（取整到毫秒）；没有样本时**省略**该字段。
+        alert_count: { type: integer, description: 未确认告警数（`alerts.status='firing'`）。 }
         top_errors:
           type: array
+          description: 同期失败调用按 `biz_code` 聚合的前 10 条（按次数降序）；码表里没有的码**原样返回**。
           items:
             type: object
             properties:
@@ -3896,14 +3935,36 @@ paths:
       description: |
         节点：project / environment / agent / capability / dependency。
         边：deploys / invokes / depends_on。
-        `depends_on` 边来自 `agent_dependencies` 表（business_dep 由 Manifest 声明，
-        runtime_dep 由调用链自动反填）。
+
+        两类依赖落在**不同的边类型**上（C-142 / TC-TOPO-3，不得互相覆盖或合并）：
+
+        | 边类型       | 来源                                                                              |
+        | ------------ | --------------------------------------------------------------------------------- |
+        | `depends_on` | `agent_dependencies` 表 `kind='business_dep'`（`source='manifest'`，Manifest 声明） |
+        | `invokes`    | `agent_dependencies` 表 `kind='runtime_dep'`（`source='observed'`，调用链反填）     |
+
+        依赖边的两端都是**智能体** id，能力名写在 `label` 里（`源能力 → 目标能力`）。
+
+        `environment` 只收窄**部署维度**（环境节点 + 部署边 + 由部署展开的智能体 / 能力节点），
+        **不裁**依赖边——依赖是项目级事实，按环境过滤会漏报；依赖端点不在作用域内时，
+        该端点按 `dependency` 节点渲染。
+
+        `node_type` 只保留该类节点，并**连带去掉端点已消失的边**（不留悬空边）。
+
+        未知查询参数一律 → `10001 INVALID_PARAM`（不静默忽略）。
       parameters:
         - name: environment
           in: query
-          schema: { type: string }
+          description: |
+            只看某一个**环境**（**环境 id**，不是环境名——环境名只在项目内唯一，
+            而拓扑是项目内的图，用名字会指向别的项目的环境）。
+            不给表示全部环境。格式非法 → `10001 INVALID_PARAM` + `details.field = "environment"`。
+          schema:
+            type: string
+            pattern: '^env_[0-9A-HJKMNP-TV-Z]{26}$'
         - name: node_type
           in: query
+          description: 只保留这一类节点；不给表示全部。
           schema:
             type: string
             enum: [project, environment, agent, capability, dependency]
@@ -3920,6 +3981,12 @@ paths:
                       data: { $ref: '#/components/schemas/Topology' }
         "403": { $ref: '#/components/responses/Forbidden' }
 
+        "404":
+          description: 项目不存在（`10004 NOT_FOUND`）——不返回空图
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
         "500": { $ref: '#/components/responses/InternalError' }
   /v1/projects/{project_id}/overview:
     parameters:
@@ -3928,6 +3995,23 @@ paths:
       tags: [observability]
       operationId: getProjectOverview
       summary: 项目概览
+      description: |
+        九张指标卡，**全部取自同一个统计窗口**：UTC 自然日（零点起，C-143）。
+        本端点**没有查询参数**——九张卡共用一个窗口，一旦开放「自定义时间范围」，
+        就会出现「今日调用数」配「上周成功率」这种自相矛盾的画面。
+        需要按时间范围看指标，走指标 / SLO 读侧端点。
+
+        口径要点：
+
+        - `success_rate` 是**百分数**（0 ~ 100，两位小数）；同期**没有调用**时
+          **省略该字段**（不是 0）；
+        - `today_calls` / `success_rate` / `p99_latency_ms` **排除** `call_kind='debug'`；
+        - `online_count` / `offline_count` **按智能体**计数，与 `agent_count` **同底**；
+        - `alert_count` 只数 `alerts.status='firing'`；
+        - `top_errors` 按 `biz_code` 聚合失败调用、按次数降序、**限 10 条**，
+          不在码表里的码**原样返回**。
+
+        九张卡在**同一个事务**里读出，是**同一时刻**的快照。
       responses:
         "200":
           description: 成功

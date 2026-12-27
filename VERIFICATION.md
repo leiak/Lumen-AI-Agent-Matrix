@@ -3967,14 +3967,150 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
-## 37. 相关文档
+## 37. V-37 拓扑与概览读模型切片（第 15 项落地 · `getTopology` / `getProjectOverview`）
+
+### 37.1 这一轮做完了什么
+
+剩余 **7** 个 API 操作里的**第二、三个**：`getTopology`
+（`GET /v1/projects/{project_id}/topology`）与 `getProjectOverview`
+（`GET /v1/projects/{project_id}/overview`）。
+
+两个都是**纯读**端点：没有请求体、没有副作用、没有幂等键、**不写审计**。
+但它们是观测读侧**仅此两个**的端点——控制台的「项目概览页」（V-01）与
+「拓扑图页」（V-04）全靠它们。
+
+这一轮真正做的不是「把接口写出来」，而是**把两处从来没人裁决的口径裁决掉**：
+
+| 口径     | 裁决                                                                                                                                                | 编号      |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| **拓扑** | 两类依赖 → **不同的边类型**；依赖边落在**智能体层**；`environment` 只收窄**部署维度**；`node_type` **连带**去掉端点已消失的边；项目不存在 → `10004` | **C-142** |
+| **概览** | 窗口是 **UTC 自然日**；`success_rate` 是**百分数**；**0 与缺失必须可区分**；在线 / 离线与 `agent_count` **同底**；九张卡是**同一时刻**的快照        | **C-143** |
+
+### 37.2 「拓扑的两类依赖」为什么必须落在不同的边类型上
+
+`agent_dependencies` 表里有两类依赖：`business_dep`（Manifest `dependencies[]` 声明的）
+与 `runtime_dep`（调用链自动反填的）。而 openapi 的边类型闭集只有三个：
+`deploys` / `invokes` / `depends_on`。**两类依赖各落哪一种边，从来没人裁决过**——
+实现时于是出现三种**各自自洽**的形态：
+
+1. **都**映射成 `depends_on`，只靠 `label` 区分——TC-TOPO-3 的「二者不得互相覆盖或合并」
+   落空，控制台也画不出「实线 = 声明、虚线 = 观测」（CV-16 / CV-18）；
+2. 映射成**能力级**边——但 `agent_dependencies` 是**项目级**的（无环境维度、无版本维度），
+   而能力挂在**版本**上（`capabilities.agent_version_id`），同一智能体在一个项目里
+   同时部署多个版本时「(智能体, 能力名)」会**一对多**地落到多条 `capabilities` 行上，
+   边的端点**无从唯一确定**；
+3. `environment` 过滤把依赖边**一起裁掉**——依赖是项目级事实，按环境过滤会**漏报**依赖，
+   而漏报的依赖恰恰是最该被看见的那一类。
+
+裁决（C-142）：
+
+- `business_dep`（`source='manifest'`，Manifest 声明）→ **`depends_on`**（实线）；
+  `runtime_dep`（`source='observed'`，调用链反填）→ **`invokes`**（虚线）；
+- 依赖边落在**智能体层**（`source` / `target` 都是 `agents.id`），能力名写进边的 `label`
+  （`源能力 → 目标能力`）；
+- `environment` **只**收窄**部署维度**（环境节点 + 部署边 + 由部署展开的智能体 / 能力节点），
+  **不裁**依赖边；依赖端点不在作用域内时按 **`dependency` 节点**渲染；
+- `node_type` 过滤**连带**去掉端点已消失的边（**不留悬空边**）；
+- 智能体节点的 `status` 取作用域内**最坏**的 `runtime_status`（徽章是「有没有问题」的信号）；
+- 项目不存在 → `10004 NOT_FOUND`（**不**返回空图——空图与「真的没有部署」不可区分）；
+- `environment` 取**环境 id**（`env_` + 26 位 ULID；格式非法 → `10001` + `details.field`），
+  **不是环境名**（环境名只在项目内唯一，拓扑是项目内的图，用名字会指向别的项目的环境）。
+
+### 37.3 「概览的九张卡」为什么必须有一份裁决
+
+控制台概览页要显示九张卡，而九张卡的口径里**有八个从来没人写过**：
+
+| 卡片                | 口径                                             | 没有数据时           |
+| ------------------- | ------------------------------------------------ | -------------------- |
+| `project_name`      | `display_name` 优先，回落 `name`                 | **省略**（不是空串） |
+| `environment_count` | 项目下的环境数                                   | `0`                  |
+| `agent_count`       | 项目内**有部署**的智能体数（去重到智能体）       | `0`                  |
+| `online_count`      | 其中**至少一个部署在线**的智能体数（**同底**）   | `0`                  |
+| `offline_count`     | 其中**无在线部署**、但**存在离线部署**的智能体数 | `0`                  |
+| `today_calls`       | UTC 自然日内的调用数（**排除** `debug`）         | `0`                  |
+| `success_rate`      | 同期成功率，**百分数**（两位小数）               | **省略**（不是 `0`） |
+| `p99_latency_ms`    | 同期 `duration_ms` 的 p99（整数毫秒）            | **省略**（不是 `0`） |
+| `alert_count`       | `alerts.status='firing'` 的条数                  | `0`                  |
+| `top_errors[]`      | 按 `biz_code` 聚合、按次数降序、**限 10 条**     | **空数组**           |
+
+三条最容易出错的：
+
+- **`success_rate` 是百分数还是比例**：返回 `0.9975` 还是 `99.75`？——契约写的是
+  **百分数**（前端直接加 `%` 号就行）。而且**分母为零时整个字段不出现**——
+  「今天还没调用」与「成功率 0 %」在控制台上必须**长得不一样**（CV-06）；
+- **在线 / 离线的分母**：按**部署**算的话，一个部署了三份的智能体会让在线占比
+  **超过 100 %**——所以先 `GROUP BY agent_id` 折叠到智能体粒度，
+  与 `agent_count` **同底**；
+- **九张卡是不是同一时刻**：分六次查询读，卡与卡之间会**漂**（部署刚下线，
+  `agent_count` 还是 3、`online_count` 已经按 3 个算了）。所以六组聚合在
+  **同一个事务**里读出。
+
+另外，概览**没有查询参数**：九张卡共用一个 UTC 自然日窗口。开放「自定义时间范围」
+会出现「今日调用数」配「上周成功率」这种自相矛盾的画面——所以**根本没有这个参数**。
+
+### 37.4 落点
+
+| 单元                   | 位置                                                                                                                   | 承担什么                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| **应用（拓扑用例）**   | `apps/api/src/application/observability/topology.usecase.ts`                                                           | 五类节点、三类边、两类依赖映射、过滤、状态取最坏   |
+| **应用（概览用例）**   | `apps/api/src/application/observability/project-overview.usecase.ts`                                                   | 比例 → 百分数、缺失 vs 0、UTC 自然日窗口、同底计数 |
+| **端口**               | `apps/api/src/application/observability/topology.repository.ts`、`project-overview.repository.ts`                      | 仓储接口与行类型（纯 TS，无基础设施依赖）          |
+| **仓储（PostgreSQL）** | `apps/api/src/infrastructure/observability/postgres-topology.repository.ts`、`postgres-project-overview.repository.ts` | ES-56 租户纪律、显式列清单、六组聚合同事务         |
+| **接口（HTTP 表面）**  | `apps/api/src/interface/observability/topology.controller.ts`、`project-overview.controller.ts`                        | CT-31 入参校验、权限点、错误映射                   |
+| **装配**               | `apps/api/src/interface/observability/observability.module.ts`                                                         | 注册控制器与用例                                   |
+
+### 37.5 用例与统计
+
+| 层                   | 套件  | 用例   | 覆盖率（语句 / 分支 / 函数 / 行）             |
+| -------------------- | ----- | ------ | --------------------------------------------- |
+| 应用（拓扑用例）     | 1     | **12** | **98.73 % / 93.55 % / 100.00 % / 98.70 %**    |
+| 应用（概览用例）     | 1     | **9**  | **100.00 % / 100.00 % / 100.00 % / 100.00 %** |
+| 接口（HTTP 表面）    | 2     | **20** | **100.00 % / 74.17 % / 100.00 % / 100.00 %**  |
+| 仓储（PostgreSQL）   | 1     | **19** | **100.00 % / 88.26 % / 100.00 % / 100.00 %**  |
+| **合计（编号用例）** | **5** | **60** | —                                             |
+
+两个控制器的分支缺口是 `emitDecoratorMetadata` 生成的**装饰器元数据分支**，
+不是业务分支；`topology.usecase.ts` 剩下的一个分支是**防御性**的
+「外部依赖端点已经在节点表里」（真实仓储用 `= ANY($2)` 取行，不会出现这种行）。
+
+### 37.6 文档侧同步
+
+- [冲突裁决台账](./docs/conflict-ledger.md) —— 新增 **C-142**（拓扑的节点与边的语义）与
+  **C-143**（概览的九个数字的口径）；台账 **137** 条（编号范围 `C-01 ~ C-143`）。
+- [API 索引 §4.3](./docs/contracts/api-index.md) —— 新增「拓扑与概览端点的专属规则」：
+  **AI-29**（拓扑边的种类映射）/ **AI-30**（拓扑的过滤参数）/ **AI-31**（概览口径）。
+- [OpenAPI](./docs/contracts/openapi.yaml) —— `TopologyNode` / `TopologyEdge` / `Overview`
+  补 `description`；`getTopology` 补 404 响应；`environment` 补 ULID 格式。
+- [控制台视图 §3 / §6](./docs/platform/console-views.md) —— V-01 的权限点改为
+  `project:overview_read`、V-04 改为 `topology:read`；补统计窗口、过滤参数、
+  节点 / 边枚举与线型；新增 **CV-49** / **CV-50**。
+- [契约测试 §11.25](./docs/engineering/testing/contract-testing.md) —— 新增「拓扑与概览读模型的
+  切片用例」：四单元表 + **5** 个系列表 + 三张矩阵；新增 **CT-125**；
+  §13.2 登记 **5** 个系列；§15 改为 `CT-01` ~ `CT-125`；§12 台账行数改为 **137**。
+- [测试策略 §5.1 / §5.2](./docs/engineering/testing/test-strategy.md) —— 场景族表新增
+  「拓扑与概览读模型」一行（**下限 60**），「拓扑依赖」收窄为契约级 `TC-TOPO-1~3`，
+  §5.2 补里程碑归属。
+- [工程规范 §5](./docs/engineering/engineering-standards.md) —— 补本切片的**实测水位**
+  （按 ES-42，本轮**不动**任何门槛）。
+
+### 37.7 复现
+
+```bash
+node node_modules/jest/bin/jest.js --testPathPattern='(topology|project-overview|project-view)'
+node node_modules/jest/bin/jest.js --coverage        # 全仓覆盖率（子集跑的数字没有意义，见 §33.4）
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+---
+
+## 38. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 134 条冲突与唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 137 条冲突与唯一落点
 - [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）

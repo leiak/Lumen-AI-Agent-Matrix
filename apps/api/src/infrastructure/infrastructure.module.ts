@@ -58,6 +58,8 @@ import {
 } from "./alerting/postgres-alert-rule.repository";
 import { PostgresAuditEventQueryRepository } from "./observability/postgres-audit-event.repository";
 import { PostgresAgentCapabilityScopeRepository } from "./observability/postgres-agent-capability-scope.repository";
+import { PostgresProjectOverviewRepository } from "./observability/postgres-project-overview.repository";
+import { PostgresTopologyRepository } from "./observability/postgres-topology.repository";
 import { LokiLogQuery } from "./observability/loki-log-query";
 import { PrometheusMetricQuery } from "@agentvisor/metrics";
 import { PostgresAgentCatalogRepository } from "./catalog/postgres-agent-catalog.repository";
@@ -381,6 +383,21 @@ function buildSecretCipher(): SecretCipher {
       inject: [DATABASE_POOL],
     },
 
+    // ---- 观测读侧：拓扑图 ----
+    {
+      provide: PostgresTopologyRepository,
+      useFactory: (pool: Pool): PostgresTopologyRepository => new PostgresTopologyRepository(pool),
+      inject: [DATABASE_POOL],
+    },
+
+    // ---- 观测读侧：项目概览 ----
+    {
+      provide: PostgresProjectOverviewRepository,
+      useFactory: (pool: Pool): PostgresProjectOverviewRepository =>
+        new PostgresProjectOverviewRepository(pool),
+      inject: [DATABASE_POOL],
+    },
+
     // ---- 观测读侧：指标查询后端 ----
     // Prometheus 只做**内部**源：对外一律经 `metric_query` 服务并强制注入
     // `tenant_id` 过滤（C-30 / CF-09 / O-23）。
@@ -549,6 +566,8 @@ function buildSecretCipher(): SecretCipher {
     PostgresCallRecordRepository,
     PostgresCallTraceScopeResolver,
     PostgresAuditEventQueryRepository,
+    PostgresTopologyRepository,
+    PostgresProjectOverviewRepository,
     PrometheusMetricQuery,
     LokiLogQuery,
     PostgresAgentCapabilityScopeRepository,

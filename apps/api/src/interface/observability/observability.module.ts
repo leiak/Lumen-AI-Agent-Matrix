@@ -50,9 +50,13 @@ import {
   ListCallsUseCase,
 } from "../../application/observability/call-query.usecase";
 import { GetAgentLogsUseCase } from "../../application/observability/log-query.usecase";
+import { GetProjectOverviewUseCase } from "../../application/observability/project-overview.usecase";
+import { GetTopologyUseCase } from "../../application/observability/topology.usecase";
 import { InfrastructureModule } from "../../infrastructure/infrastructure.module";
 import { PostgresAuditEventQueryRepository } from "../../infrastructure/observability/postgres-audit-event.repository";
 import { PostgresAgentCapabilityScopeRepository } from "../../infrastructure/observability/postgres-agent-capability-scope.repository";
+import { PostgresProjectOverviewRepository } from "../../infrastructure/observability/postgres-project-overview.repository";
+import { PostgresTopologyRepository } from "../../infrastructure/observability/postgres-topology.repository";
 import { LokiLogQuery } from "../../infrastructure/observability/loki-log-query";
 import { PostgresAgentProjectScopeRepository } from "../../infrastructure/health/postgres-agent-project-scope.repository";
 import {
@@ -67,12 +71,21 @@ import { CallQueryController, CallTraceController } from "./call-query.controlle
 import { CallTraceProjectScopeResolver } from "./call-trace-project-scope";
 import { CallTraceScopeRegistration } from "./call-trace-scope-registration";
 import { AgentLogController } from "./log-query.controller";
+import { ProjectOverviewController } from "./project-overview.controller";
+import { TopologyController } from "./topology.controller";
 
 @Module({
   // `ProjectScopeModule` 是 `@Global()`：反查注册表全进程一个实例。
   // `AgentsModule` 提供共享的认证 / 授权装配。
   imports: [InfrastructureModule, AgentsModule, ProjectScopeModule],
-  controllers: [CallQueryController, CallTraceController, AuditQueryController, AgentLogController],
+  controllers: [
+    CallQueryController,
+    CallTraceController,
+    AuditQueryController,
+    AgentLogController,
+    TopologyController,
+    ProjectOverviewController,
+  ],
   providers: [
     // ---- 调用流水 ----
     {
@@ -98,6 +111,22 @@ import { AgentLogController } from "./log-query.controller";
       useFactory: (events: PostgresAuditEventQueryRepository): ListAuditEventsUseCase =>
         new ListAuditEventsUseCase(events),
       inject: [PostgresAuditEventQueryRepository],
+    },
+
+    // ---- 拓扑图 ----
+    {
+      provide: GetTopologyUseCase,
+      useFactory: (topology: PostgresTopologyRepository): GetTopologyUseCase =>
+        new GetTopologyUseCase(topology),
+      inject: [PostgresTopologyRepository],
+    },
+
+    // ---- 项目概览 ----
+    {
+      provide: GetProjectOverviewUseCase,
+      useFactory: (overview: PostgresProjectOverviewRepository): GetProjectOverviewUseCase =>
+        new GetProjectOverviewUseCase(overview),
+      inject: [PostgresProjectOverviewRepository],
     },
 
     // ---- 智能体日志 ----
