@@ -15,14 +15,14 @@
  * ## 端点差异在**解析层**表达
  *
  * `stream` 与 `async` 互斥、同步端点不接受 `stream=true`、流式端点不接受
- * `stream=false`——这些是**端点级**规则，所以由解析器按 `mode` 判定，
- * 而不是让用例层去猜"当前是哪个端点"。
+ * `stream=false`、调试端点不接受 `async=true`——这些是**端点级**规则，
+ * 所以由解析器按 `mode` 判定，而不是让用例层去猜"当前是哪个端点"。
  */
 
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 
-/** 端点模式：同步端点 / 流式端点。 */
-export type InvokeEndpointMode = "sync" | "stream";
+/** 端点模式：同步端点 / 流式端点 / 调试端点。 */
+export type InvokeEndpointMode = "sync" | "stream" | "debug";
 
 /** 顶层允许的字段（openapi `InvokeRequest`）。 */
 const TOP_LEVEL_KEYS = new Set(["capability", "input", "options"]);
@@ -91,10 +91,20 @@ export function parseInvokeRequest(body: unknown, mode: InvokeEndpointMode): Inv
   const options = parsedOptions ?? {};
 
   // 端点模式冲突（C-110）。
-  if (mode === "sync" && options.stream === true) {
+  if ((mode === "sync" || mode === "debug") && options.stream === true) {
     throw new PlatformError(ERROR_CODES.INVALID_PARAM, "流式调用请使用 /invoke/stream 端点", {
       field: "options.stream",
-      reason: "同步端点不接受 stream=true",
+      reason: mode === "debug" ? "调试端点不接受 stream=true" : "同步端点不接受 stream=true",
+    });
+  }
+  // 调试是**同步探针**：不接受异步（C-141）。
+  //
+  // 为什么在这里拒而不是在用例层：CT-31 说入参校验在 Controller 层，
+  // 非法入参必须**在用例被调用之前**就被拒——否则用例会先建任务再报错。
+  if (mode === "debug" && options.async === true) {
+    throw new PlatformError(ERROR_CODES.INVALID_PARAM, "调试调用不支持异步", {
+      field: "options.async",
+      reason: "调试调用是同步探针，请改用 /invoke 端点",
     });
   }
   if (mode === "stream") {

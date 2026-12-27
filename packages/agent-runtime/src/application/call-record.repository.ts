@@ -124,10 +124,61 @@ export interface CallTraceScope {
   readonly tenant_id: string;
 }
 
+/**
+ * 调用链路的审计动作（`docs/platform/audit-events.md` §5）。
+ *
+ * 审计动作表是**闭集**（A-12）：调用链路只有两个合法动作名——
+ * `agent.invoke`（业务调用）与 `agent.debug_invoke`（调试探针）。
+ * 分开是因为两者在审计上要能被**分别检索**：“谁在生产上点过调试”
+ * 是一个完全不同于“谁发起了业务调用”的问题。
+ *
+ * A-15：两者的 `detail` 只写**元信息**（`call_kind` / `result` /
+ * `duration_ms` / `biz_code`），**不写**输入输出正文。
+ */
+export type CallAuditAction = "agent.invoke" | "agent.debug_invoke";
+
+/**
+ * 一条调用审计事件。
+ *
+ * 审计事件与调用记录**同事务**落库（A-03）——所以它不是独立的写入路径，
+ * 而是调用记录库存在同一个 `tenantQuery` 事务里。
+ */
+export interface CallAuditEvent {
+  readonly action: CallAuditAction;
+  readonly resource_type: "call";
+  /** 资源 id = `call_id`（与对应的调用记录同一个 id）。 */
+  readonly resource_id: string;
+  /** 详情；只允许 A-15 的四个元信息键。 */
+  readonly detail: Record<string, unknown>;
+}
+
+/**
+ * 按调用类型选审计动作。
+ *
+ * `debug` 是调试探针（调试端点传 `call_kind='debug'`），
+ * 其余类型（同步 / 流式 / 异步 / 编排）都是业务调用。
+ */
+export function callAuditAction(callKind: CallKind): CallAuditAction {
+  return callKind === "debug" ? "agent.debug_invoke" : "agent.invoke";
+}
+
 /** 调用记录的持久化端口。 */
 export interface CallRecordRepository {
-  /** 写入一条调用记录。 */
-  insert(ctx: RequestContext, entry: CallRecordEntry): Promise<void>;
+  /**
+   * 写入一条调用记录（**并同事务写入配套审计事件**）。
+   *
+   * A-03 要求审计与业务写**同事务**：审计写失败 → 业务写回滚。
+   * 调用记录的事务在**存储层**里（它才拥有事务句柄），
+   * 应用层拿不到事务——所以审计事件只能由**存储层代写**，
+   * 这也是 `insert` 的第三个参数存在的原因。
+   *
+   * @param audits 与该调用记录配套的审计事件（可为空数组）。
+   */
+  insert(
+    ctx: RequestContext,
+    entry: CallRecordEntry,
+    audits: readonly CallAuditEvent[],
+  ): Promise<void>;
 
   /**
    * 列出调用记录（分页）。

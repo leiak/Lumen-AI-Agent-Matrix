@@ -3603,8 +3603,13 @@ paths:
       operationId: debugAgent
       summary: 调试调用
       description: |
-        **仅 dev / test 环境可用**，其他环境返回 `40005 ENV_FORBIDDEN`。
-        调用记录写入 call_records 但标记 `call_kind=debug`，**不计入 SLA 指标**。
+        **仅 dev / test 环境可用**，其他环境返回 `40005 ENV_FORBIDDEN`（HTTP 403，`details.environment` 必填）。
+        调用记录写入 call_records 但标记 `call_kind=debug`，**不计入 SLA 指标**，
+        并写审计 `agent.debug_invoke`（与调用记录**同事务**）。
+        本端点**不接受** `Idempotency-Key`、**不接受** `options.async=true`（`10001 INVALID_PARAM`）、
+        **不接受** `options.stream=true`（流式只走 `/invoke/stream`）。
+        环境闸门落在**选路之后、调用之前**——选路失败时优先返回选路错误码。
+        详见 `docs/contracts/api-index.md` §4.2（AI-26 ~ AI-28）与 `docs/conflict-ledger.md` C-141。
       requestBody:
         required: true
         content:

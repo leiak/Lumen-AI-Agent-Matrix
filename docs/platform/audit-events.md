@@ -166,6 +166,12 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 
 **规则 A-12**：新增 action 必须在本表新增一行，**不得**在代码中临时拼接新动作名。
 
+**实现状态**：本表是**闭集**（A-12），但「在表里」不等于「已写进代码」——
+截至当前，**调用族**（`agent.invoke` / `agent.debug_invoke`）已经由调用链落地
+（见 [A-41](#规则-a-41)），其余动作的落地进度与缺口见
+[open-issues.md OI-08](./../open-issues.md)。**闭集里列着 ≠ 已经有人写**——
+查"某个动作有没有被写过"要看 OI-08，**不要**只看这张表。
+
 **规则 A-13**：编排校验（`orchestrations/{orc_id}/validate`）记为 `orchestration.validate`，且 `detail` 不记录输入内容。智能体清单校验（`agents/validate`）是**纯只读**操作，不产生业务副作用，**不写审计表**。
 
 **规则 A-14**：`credential.*` 动作的 `detail` **禁止**写入明文密钥、`secret_ref` 全量路径中的密钥名或 `ciphertext`；只允许写 `key_prefix`、凭证类型、方向（inbound/outbound）、轮换来源 ID。
@@ -195,6 +201,30 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 
 **规则 A-15**：`agent.invoke` 与 `agent.debug_invoke` 的 `detail` 只写**元信息**（`call_kind` / `result` / `duration_ms` / `biz_code`），**不写**输入输出正文。
 
+**规则 A-41**（C-141）：**调用族的审计由持有事务的那一层写，且与业务写在同一个事务里**。
+
+① **谁写**：调用记录与它的审计**都由存储层写**——
+`packages/agent-runtime/src/infrastructure/postgres-call-record.repository.ts` 在写
+`call_records` 的**同一个** `tenantQuery` 事务里追加 `INSERT INTO audit_events`。
+**不是**应用层先写业务、再调一个 `AuditSink` 补审计——那种写法无法保证
+「审计写失败 → 业务回滚」（A-03），因为写审计的人**不持有**那个事务。
+`apps/api/src/application/catalog/agent-catalog.repository.ts` 是同一个道理的先例。
+② **动作名怎么来**：由 `call_kind` **映射**得到，映射只有一处
+（`callAuditAction()`）：`call_kind === "debug"` → `agent.debug_invoke`，
+其余（`invoke` / `stream` / `async` / `orchestration`）→ `agent.invoke`。
+动作名**不得**在调用点拼字符串（A-12）。
+③ **详情怎么裁**：写入前按 **A-15 的四个键**做**白名单**裁剪
+（`call_kind` / `result` / `duration_ms` / `biz_code`），
+白名单外的键**进不去** `detail`——这是**结构性**保障，不依赖调用方自觉。
+`detail` 的键集合**随 action 变化**：`agent.debug_invoke` 只写调试的元信息，
+`agent.invoke` 写业务调用的元信息，二者**共用**同一条写入口。
+④ **`actor_type` 的取值**：审计表的 `actor_type` 只有 `user` / `system` / `agent`
+三个值，而平台内部的主体类型更多；映射由 `packages/tenancy` 的
+`toAuditActorType()` **一处**完成（`agent` / `agent_bootstrap` → `agent`，
+`internal` / `platform` → `system`，`user` → `user`）。
+**理由**：审计表开了 `FORCE ROW LEVEL SECURITY`，值不合规时写入会**静默失败**——
+不报错、不落行，于是「审计写了没有」这件事看起来永远是成功的。
+
 ---
 
 ## 6. `detail` 字段规范
@@ -213,7 +243,7 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `deployment.enable` / `deployment.disable`         | `from_status`、`to_status`、`reason`（可选）                                                                                                                          |
 | `agent.offline` / `agent.online`                   | `reason`（可选）                                                                                                                                                      |
 | `credential.*`                                     | `credential_type`、`direction`、`key_prefix`、`rotated_from`                                                                                                          |
-| `agent.invoke` / `agent.debug_invoke`              | `call_kind`、`result`、`duration_ms`、`biz_code`、`http_status`、`capability`、`version_id`                                                                           |
+| `agent.invoke` / `agent.debug_invoke`              | `call_kind`、`result`、`duration_ms`、`biz_code`（**当前实现只写这四个**——A-15 白名单；`http_status` / `capability` / `version_id` 为**预留**，尚未写入）             |
 | `task.*`                                           | `task_status`、`error_code`                                                                                                                                           |
 | `alert.*`                                          | `rule_id`、`severity`、`metric`、`metric_value`、`threshold`                                                                                                          |
 | `orchestration.*`                                  | `orchestration_name`、`version`、`execution_id`、`temporal_run_id`                                                                                                    |
@@ -412,3 +442,5 @@ stateDiagram-v2
 - [ ] `dead_lettered` 有告警与人工介入路径。
 - [ ] `member.*` 的 `detail` 键集合与 §6 一致（`user_id` / `role` / `from_role` / `to_role`）。
 - [ ] `environment.delete` 的 `detail.cascade` 恒为 `0`（外键无 `ON DELETE CASCADE`）。
+- [ ] 调用族的审计与 `call_records` **同事务**（A-41）：审计写失败 → 调用记录一起回滚。
+- [ ] 调用族审计的 `detail` 只剩 `call_kind` / `result` / `duration_ms` / `biz_code`（A-15 白名单裁剪）。

@@ -28,8 +28,11 @@
 import type { Pool } from "pg";
 import { TenantRepository, appendPageParams, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
+import { toAuditActorType } from "@agentvisor/tenancy";
+import { newId } from "@agentvisor/protocol";
 
 import type {
+  CallAuditEvent,
   CallRecordEntry,
   CallRecordFilters,
   CallRecordPage,
@@ -85,7 +88,11 @@ export class PostgresCallRecordRepository extends TenantRepository implements Ca
     super(pool);
   }
 
-  async insert(ctx: RequestContext, entry: CallRecordEntry): Promise<void> {
+  async insert(
+    ctx: RequestContext,
+    entry: CallRecordEntry,
+    audits: readonly CallAuditEvent[],
+  ): Promise<void> {
     await this.tenantQuery(ctx, async (client) => {
       await client.query(
         `INSERT INTO call_records (${CALL_RECORD_COLUMNS})
@@ -120,6 +127,28 @@ export class PostgresCallRecordRepository extends TenantRepository implements Ca
           JSON.stringify(entry.meta),
         ],
       );
+
+      // 审计与调用记录**同事务**（A-03）：审计写失败 → 整笔回滚。
+      for (const audit of audits) {
+        await client.query(
+          `INSERT INTO audit_events
+             (id, tenant_id, project_id, actor_id, actor_type, action,
+              resource_type, resource_id, trace_id, detail)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)`,
+          [
+            newId("audit"),
+            ctx.tenant_id,
+            ctx.project_id,
+            ctx.subject,
+            toAuditActorType(ctx.principal_type),
+            audit.action,
+            audit.resource_type,
+            audit.resource_id,
+            ctx.trace_id,
+            JSON.stringify(pickCallAuditDetail(audit.detail)),
+          ],
+        );
+      }
     });
   }
 
@@ -241,6 +270,36 @@ export class PostgresCallTraceScopeResolver
       return { trace_id: traceId, project_id: row.project_id, tenant_id: row.tenant_id };
     });
   }
+}
+
+/**
+ * A-15 允许的调用审计 detail 键（**闭集**）。
+ *
+ * 只写元信息，不写输入输出正文——输入正文可能含合同全文、患者信息、
+ * 业务机密；写进 `audit_events` 就等于复制了一份不受保留期之外管控的副本。
+ */
+const CALL_AUDIT_DETAIL_KEYS: readonly string[] = [
+  "call_kind",
+  "result",
+  "duration_ms",
+  "biz_code",
+];
+
+/**
+ * 按 A-15 的白名单裁剪调用审计详情。
+ *
+ * 这是**结构性**的保证：白名单之外的键根本进不了 `detail`，
+ * 不依赖调用方"记得别写敏感内容"。
+ */
+function pickCallAuditDetail(detail: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of CALL_AUDIT_DETAIL_KEYS) {
+    const value = detail[key];
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 /** 把一行 `call_records` 映射成领域记录。 */

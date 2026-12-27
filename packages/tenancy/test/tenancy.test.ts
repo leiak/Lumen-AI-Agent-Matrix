@@ -4,6 +4,7 @@ import {
   ROLE_PERMISSIONS,
   hasPermission,
   isWithinDataScope,
+  toAuditActorType,
   type RequestContext,
   type Role,
 } from "@agentvisor/tenancy";
@@ -164,5 +165,34 @@ describe("isWithinDataScope", () => {
     expect(
       isWithinDataScope(ctx(["invoker", "project_admin"], "usr_1"), { caller_id: "usr_2" }),
     ).toBe(true);
+  });
+});
+
+describe("toAuditActorType", () => {
+  it("user 原样映射成 user", () => {
+    expect(toAuditActorType("user")).toBe("user");
+  });
+
+  it("agent 与 agent_bootstrap 都收敛成 agent（审计表只有三类取值）", () => {
+    expect(toAuditActorType("agent")).toBe("agent");
+    expect(toAuditActorType("agent_bootstrap")).toBe("agent");
+  });
+
+  it("internal 与 platform 都收敛成 system", () => {
+    expect(toAuditActorType("internal")).toBe("system");
+    expect(toAuditActorType("platform")).toBe("system");
+  });
+
+  it("映射的取值永远落在 DDL 的 actor_type CHECK 之内（user / system / agent）", () => {
+    const allowed = ["user", "system", "agent"];
+    for (const principalType of [
+      "user",
+      "agent",
+      "agent_bootstrap",
+      "internal",
+      "platform",
+    ] as const) {
+      expect(allowed).toContain(toAuditActorType(principalType));
+    }
   });
 });

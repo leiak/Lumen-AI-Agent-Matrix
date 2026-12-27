@@ -40,7 +40,11 @@ import {
   effectiveAgentQps,
 } from "../../domain/runtime/limits";
 import { measureResultBytes } from "@agentvisor/task-runtime/domain";
-import type { AgentInvocationService, InvocationCounter } from "@agentvisor/agent-runtime";
+import type {
+  AgentInvocationService,
+  CallKind,
+  InvocationCounter,
+} from "@agentvisor/agent-runtime";
 import type { IdempotencyStore } from "../registration/idempotency.store";
 import type { TaskDispatcher, TaskRepository } from "@agentvisor/task-runtime/application";
 
@@ -63,6 +67,23 @@ export interface InvokeAgentCommand {
    * 接口层取值的优先级：`Idempotency-Key` 请求头 > `options.idempotency_key`。
    */
   readonly idempotency_key?: string;
+  /**
+   * 调用类型（C-60）：缺省 `invoke`；调试端点传 `debug`。
+   *
+   * 它落进 `call_records.call_kind`，是**事后**可见的分类——
+   * `debug` 的记录不计入 SLA 指标（DDL 表注释）。
+   */
+  readonly call_kind?: CallKind;
+  /**
+   * 环境闸门（C-141）。
+   *
+   * 非空时：解析出的部署所属环境必须落在名单内，否则 `40005 ENV_FORBIDDEN`。
+   *
+   * 为什么闸门**不能**放在用例入口：环境是**选路之后**才知道的——
+   * 同一个智能体在不同环境下有不同部署，而"这次调试打到了哪个环境"正是
+   * 要拦的东西。先解析再判，才不会出现"闸门查的是 A 部署、实际打的是 B 部署"。
+   */
+  readonly environments?: readonly string[];
 }
 
 /** 同步调用结果。 */
@@ -155,6 +176,20 @@ export class InvokeAgentUseCase {
       timeout_ms: command.options?.timeout_ms,
     });
 
+    // ④' 环境闸门（C-141）：调试只允许落在 dev / test 环境。
+    //
+    // 位置在**选路之后、调用之前**——环境是选路才知道的，而闸门要拦的正是
+    // "这次调用会打到哪个环境"。放在 D2 / D6 之前，被拒的调试**不会**占用
+    // 智能体级速率额度，也不会先做体积检查。
+    if (command.environments !== undefined) {
+      const environment = resolved.route.environment_name;
+      if (!command.environments.includes(environment)) {
+        throw new PlatformError(ERROR_CODES.ENV_FORBIDDEN, "当前环境不允许该操作", {
+          environment,
+        });
+      }
+    }
+
     const asyncRequested = command.options?.async === true;
 
     // C-110：流式由**独立端点** `/invoke/stream` 承载，能力是否支持流式在那里判定
@@ -204,7 +239,7 @@ export class InvokeAgentUseCase {
       capability: command.capability,
       input: command.input,
       timeout_ms: command.options?.timeout_ms,
-      call_kind: "invoke",
+      call_kind: command.call_kind ?? "invoke",
     });
 
     const result: SyncInvocationResult = { kind: "sync", data: outcome.data };

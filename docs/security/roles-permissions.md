@@ -201,13 +201,13 @@
 
 ### 3.4 调用与任务（5 个 operation）
 
-| #   | operationId         | METHOD + 路径                              | 所需权限点            | 允许的角色                                                           | 数据范围 / 附加约束                                                   |
-| --- | ------------------- | ------------------------------------------ | --------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| 37  | `invokeAgent`       | `POST .../agents/{agent_id}/invoke`        | `agent:invoke`        | `project_owner`, `project_admin`, `developer`, `operator`, `invoker` | `call_records.caller_id = ctx.subject`                                |
-| 38  | `invokeAgentStream` | `POST .../agents/{agent_id}/invoke/stream` | `agent:invoke_stream` | `project_owner`, `project_admin`, `developer`, `operator`, `invoker` | 同 34；每个 SSE 事件带 `trace_id` + `span_id`                         |
-| 39  | `debugAgent`        | `POST .../agents/{agent_id}/debug`         | `agent:debug`         | `project_owner`, `project_admin`, `developer`                        | **仅 dev / test**，其他环境 → `40005`；`call_kind='debug'` 不计入 SLA |
-| 40  | `getTask`           | `GET /v1/tasks/{task_id}`                  | `task:read`           | `project_owner`, `project_admin`, `developer`, `operator`, `invoker` | 反查 `project_id` 后校验；`invoker` 强制 `caller_id` 过滤             |
-| 41  | `cancelTask`        | `POST /v1/tasks/{task_id}/cancel`          | `task:cancel`         | `project_owner`, `project_admin`, `developer`, `operator`            | 幂等；失败仅置 `cancel_failed`                                        |
+| #   | operationId         | METHOD + 路径                              | 所需权限点            | 允许的角色                                                           | 数据范围 / 附加约束                                                                                                                             |
+| --- | ------------------- | ------------------------------------------ | --------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 37  | `invokeAgent`       | `POST .../agents/{agent_id}/invoke`        | `agent:invoke`        | `project_owner`, `project_admin`, `developer`, `operator`, `invoker` | `call_records.caller_id = ctx.subject`                                                                                                          |
+| 38  | `invokeAgentStream` | `POST .../agents/{agent_id}/invoke/stream` | `agent:invoke_stream` | `project_owner`, `project_admin`, `developer`, `operator`, `invoker` | 同 34；每个 SSE 事件带 `trace_id` + `span_id`                                                                                                   |
+| 39  | `debugAgent`        | `POST .../agents/{agent_id}/debug`         | `agent:debug`         | `project_owner`, `project_admin`, `developer`                        | **仅 dev / test**，其他环境 → `40005`（`details.environment` 必填）；`call_kind='debug'` 不计入 SLA；闸门与入参约束见 **RP-16 / AI-26 ~ AI-28** |
+| 40  | `getTask`           | `GET /v1/tasks/{task_id}`                  | `task:read`           | `project_owner`, `project_admin`, `developer`, `operator`, `invoker` | 反查 `project_id` 后校验；`invoker` 强制 `caller_id` 过滤                                                                                       |
+| 41  | `cancelTask`        | `POST /v1/tasks/{task_id}/cancel`          | `task:cancel`         | `project_owner`, `project_admin`, `developer`, `operator`            | 幂等；失败仅置 `cancel_failed`                                                                                                                  |
 
 ### 3.5 观测（6 个 operation）
 
@@ -312,6 +312,27 @@ SELECT * FROM call_records
 > （这是 owner 的主动移交）。唯一的硬约束是**不变量**「项目至少留一个 owner」：
 > 降级**最后一个** owner → `10005 CONFLICT`；经 `member:delete` 移除**最后一个** owner
 > → 同样 `10005`。
+
+### 4.3 调试端点的专属约束（RP-16）
+
+> **规则 RP-16**：`debugAgent`（`agent:debug`）在 RBAC 之外**另有一道环境闸门**——
+> 调试只允许落在 `dev` / `test` 环境，其他环境 → `40005 ENV_FORBIDDEN`
+> （HTTP **403**，`details.environment` 必填）。
+>
+> ① **闸门落在「选路之后、调用之前」**：环境是**选路**才知道的（同一个智能体在 dev 与
+> prod 各有部署），而闸门要拦的正是「这次调试会打到哪个环境」——
+> 落在用例入口（选路之前）根本拿不到环境；落在调用之后则拦不住。
+> 判定用的是**这次选路选中的那一个部署**的环境，加权随机**不会**出现
+> 「查的是 A 部署、实际打的是 B 部署」。
+> ② **选路失败时优先返回选路错误码**（`20013` / `20014` / `30001` / `30014`）——
+> 那时压根没有 environment，`40005` 不得抢先。
+> ③ **闸门在 D2 / D6 之前**：被拒的调试**不消耗**智能体级速率额度、
+> **不**做请求体体积检查。
+> ④ **角色集合比 `agent:invoke` 更严**：`operator` / `invoker` / `viewer`
+> **没有** `agent:debug`——调试能读到智能体的真实返回，不是运维值守动作。
+
+完整裁决见 [冲突台账 C-141](../conflict-ledger.md) 与
+[api-index.md §4.2](../contracts/api-index.md)（AI-26 ~ AI-28）。
 
 ---
 
@@ -546,3 +567,6 @@ Step 6  租户边界
 - [ ] 租户作用域端点（`POST /v1/projects` / `GET /v1/projects`）的 `ctx.project_id` 恒为空串，不做 `40001`（RP-15）
 - [ ] 租户作用域端点的角色取**租户内并集**；租户零项目时 `project:create` / `project:read` 自举放行（RP-15）
 - [ ] `listProjects` 始终只返回本人为成员的项目，租户零项目时返回**空列表**而不是错误（RP-15）
+- [ ] `debugAgent` 的环境闸门落在**选路之后、调用之前**；被拒的调试**不**消耗智能体级额度（RP-16 / AI-27）
+- [ ] `debugAgent` **不接受** `Idempotency-Key`，**不接受** `options.async=true`（AI-26）
+- [ ] `debugAgent` 的调用记录 `call_kind='debug'`（**不计入 SLA**），并写审计 `agent.debug_invoke`（AI-28）

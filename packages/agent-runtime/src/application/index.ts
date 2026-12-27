@@ -36,6 +36,8 @@ export type {
   InvocationTargetRepository,
 } from "./invocation.repository";
 export type {
+  CallAuditAction,
+  CallAuditEvent,
   CallKind,
   CallOutcome,
   CallRecordEntry,
@@ -45,7 +47,7 @@ export type {
   CallTraceScope,
   CallTraceScopeResolver,
 } from "./call-record.repository";
-export { CALL_KINDS, CALL_OUTCOMES } from "./call-record.repository";
+export { CALL_KINDS, CALL_OUTCOMES, callAuditAction } from "./call-record.repository";
 export {
   AgentInvocationService,
   type InvocationInput,

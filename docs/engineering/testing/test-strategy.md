@@ -208,6 +208,7 @@ flowchart LR
 | 异步任务执行   | `TC-TASK-*` / `TC-POLLER-*` / `TC-SCHED-*` / `TC-COUNTER-*` / `TC-STORAGE-*` / `TC-RUNTIME-REPO-*` / `TC-DISPATCH-*` / `TC-CANCEL-*`                                        | 单元 + 契约   | **57**     | 受理与执行**锁同一个部署**（执行时按 `deployment_id` 反查，**不重走灰度**，C-109）；水位计的键在受理侧与执行侧**逐字一致**（`tenant:{tenant_id}:project:{project_id}:inflight_tasks` + `RATE_LIMIT_REDIS_KEY_PREFIX`）——受理时加的水位必须减得掉；24 小时未完成置终态 `timeout` 并记 `30009`；结果 **> 256KB** 外置为 `{"__ref":"s3://..."}` 且引用**不可**当内联结果返回；轮询**每租户**取批量有上限且两轮**不重叠**；`worker-task` **没有 HTTP 表面**（模块元数据里没有 controller），轮询周期只来自 `PLATFORM_TASK_POLL_INTERVAL_SEC`；取消投递失败**只告警**、不阻断状态；`packages/task-runtime` 的**根出口**与其三个子路径出口**各导出什么**，是**可断言**的事实 |
 
 | 项目与成员治理 | `TC-PROJECT-*` / `TC-ENV-*` / `TC-MEMBER-*` / `TC-PROJDOMAIN-*` / `TC-PROJ-HTTP-*` / `TC-PROJ-REPO-*` | 单元 + 契约 | **99** | A 类路径的**两种落点**（集合根 = 租户作用域 / 项目内）；**租户自举**（租户零项目时 `project:create` 与 `project:read` **不要求角色**，列表返**空数组**而不是 403）；`project_members` 才是 RBAC 真源（`projects.owner_id` **不是**权限输入）；一次开荒写四张表（项目 + 四个内置环境 + owner 成员行 + 默认告警规则）；名称格式在**领域层**判、唯一性由唯一键兜底（→ `10005`）；**删环境先数四类引用**（enabled 部署 / 已停用部署 / 调用记录 / 编排）→ `20012`；**最后一个 owner 不可降级或移除** → `10005`；`member:write` **不能**授予 `project_owner` → `40004`；每个写操作写一条审计，**什么都没改则不写**；三个仓储的 **SQL 纪律**（显式列清单 / 恒带 `tenant_id` / 跨表 JOIN 带 `tenant_id` / 不写 `SELECT *` / 占位符与参数一一对应 / 开荒四表一事务 / 唯一冲突 → `10005` / 软删与物理删分开 / 成员 upsert / owner 计数） |
+| 调试调用 | `TC-DEBUG-APP-*` / `TC-DEBUG-HTTP-*` | 单元 + 契约 | **11** | **环境闸门**：只允许落在 `dev` / `test`，其余 → `40005` + `details.environment` **必填**；闸门落在**选路之后、调用之前**——被拒的调试**零副作用**（不出向请求、不落调用记录、不写审计、**不占** D2 额度）；**选路失败时优先返回选路错误码**（`40005` 不得抢先）；调试**不接受** `Idempotency-Key`、**不接受** `options.async=true`；调用族审计与 `call_records` **同事务**（A-41），动作名由 `call_kind` **映射**（`agent.invoke` / `agent.debug_invoke`）、`detail` 按 A-15 **四键白名单**裁剪 |
 
 > **保留期清理这一族没有 HTTP 表面**：清理作业跑在独立进程 `apps/worker-cleanup`
 > （生产上是 CronJob），所以断言落在**落库了哪些行、写了哪些审计、退出码是多少**上。
@@ -297,6 +298,8 @@ flowchart LR
 > **适配器宿主族的归属**：`TC-ADAPTER-RPC-*`（11）/ `TC-ADAPTER-REQ-*`（18）/ `TC-ADAPTER-HOST-*`（16）/ `TC-ADAPTER-AUTH-*`（11）/ `TC-ADAPTER-MOD-*`（8）/ `TC-ADAPTER-FILTER-*`（17）/ `TC-ADAPTER-ASM-*`（6）/ `TC-ADAPTER-CLI-*`（8）/ `TC-ADAPTER-SVC-*`（7）/ `TC-ADAPTER-DOM-*`（8）/ `TC-ADAPTER-BASE-*`（3）/ `TC-ADAPTER-HTTP-*`（6）/ `TC-ADAPTER-REF-*`（7）/ `TC-ADAPTER-ROBUST-*`（6）/ `TC-ADAPTER-REG-*`（2）/ `TC-ADAPTER-EXEC-*`（4）/ `TC-ADAPTER-STREAM-*`（2）共 **140** 条，归属 **M2**（调用与运行时：`adapted` 模式的协议转换与归一化）。编号清单见[契约测试 §13.2](./contract-testing.md) 与 [§11.22](./contract-testing.md)。
 >
 > **项目 / 环境 / 成员族的归属**：`TC-PROJECT-*`（15）/ `TC-ENV-*`（12）/ `TC-MEMBER-*`（12）/ `TC-PROJDOMAIN-*`（18）/ `TC-PROJ-HTTP-*`（21）/ `TC-PROJ-REPO-*`（21）共 **99** 条，归属 **M4-5**（审计覆盖率 **100%**：项目 / 环境 / 成员三类写操作各留一条审计，**什么都没改则不写**）与 **M4-6**（配置继承六层里的 **project / environment** 两层）。编号清单见[契约测试 §13.2](./contract-testing.md) 与 [§11.23](./contract-testing.md)。
+>
+> **调试调用族的归属**：`TC-DEBUG-APP-*`（5）/ `TC-DEBUG-HTTP-*`（6）共 **11** 条，归属 **M4-5**（审计覆盖率 **100%**：调用族的审计与调用记录**同事务**，动作名 `agent.invoke` / `agent.debug_invoke`）与**调试端点的环境闸门**（C-141 / AI-26 ~ AI-28 / RP-16，尚未单列为里程碑项）。编号清单见[契约测试 §13.2](./contract-testing.md) 与 [§11.24](./contract-testing.md)。
 >
 > **规则 TS-24**：**编号一经登记不得重命名**。里程碑文档中的编号若与本文族前缀不一致，以本文 §5.2 的映射为准，并在**同一提交**内同步修正里程碑文档，保证两份文档可双向检索。
 

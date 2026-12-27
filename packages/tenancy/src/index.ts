@@ -23,6 +23,38 @@ export type { TenantId };
 /** 五类认证主体。 */
 export type PrincipalType = "user" | "agent" | "agent_bootstrap" | "internal" | "platform";
 
+/**
+ * 审计表 `audit_events.actor_type` 的取值（DDL 的 CHECK 只有三个）。
+ *
+ * 认证主体有五类（`PrincipalType`），审计表只有三类——多出来的两类要**收敛**：
+ * `agent_bootstrap` 并到 `agent`（它就是智能体侧），`internal` / `platform`
+ * 并到 `system`（它们都是平台自己的行为）。
+ *
+ * ## 为什么这个映射住在 `@agentvisor/tenancy`
+ *
+ * 映射的**输入**是 `PrincipalType`（本包的类型），**输出**是 DDL 的 CHECK 值。
+ * 两边都要写一遍这个 switch 的话，改了一边忘了另一边就会写入失败——
+ * 而 `audit_events` 是 `FORCE ROW LEVEL SECURITY` 的表，写不进去是**静默**的
+ * （策略不匹配任何行），排查起来极其费劲。
+ *
+ * 真源：`docs/platform/audit-events.md` §2 / §3。
+ */
+export type AuditActorType = "user" | "system" | "agent";
+
+/** 把认证主体类型收敛成审计表允许的取值。 */
+export function toAuditActorType(principalType: PrincipalType): AuditActorType {
+  switch (principalType) {
+    case "user":
+      return "user";
+    case "agent":
+    case "agent_bootstrap":
+      return "agent";
+    case "internal":
+    case "platform":
+      return "system";
+  }
+}
+
 /** 平台内置角色（项目级；真源：`docs/security/roles-permissions.md` §1）。 */
 export type Role =
   "project_owner" | "project_admin" | "developer" | "operator" | "invoker" | "viewer";

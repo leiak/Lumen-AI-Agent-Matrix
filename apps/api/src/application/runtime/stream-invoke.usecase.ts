@@ -48,6 +48,7 @@ import {
   StreamProtocolValidator,
   type StreamEventType,
 } from "../../domain/runtime/stream-protocol";
+import { callAuditAction } from "@agentvisor/agent-runtime";
 import type {
   AgentInvocationService,
   ResolvedInvocation,
@@ -343,31 +344,51 @@ export class StreamInvokeAgentUseCase {
       meta["last_seq"] = input.lastSeq;
     }
 
-    await this.callRecords.insert(ctx, {
-      call_id: input.callId,
-      tenant_id: ctx.tenant_id,
-      project_id: ctx.project_id,
-      environment_id: route.environment_id,
-      deployment_id: route.deployment_id,
-      agent_id: route.agent_id,
-      version_id: route.version_id,
-      capability: input.capability,
-      caller_id: ctx.subject,
-      call_kind: "stream",
-      result: input.outcome,
-      biz_code: input.bizCode,
-      http_status: undefined,
-      duration_ms: Date.now() - input.startedAt.getTime(),
-      hit_weight: route.weight,
-      input_size: undefined,
-      output_size: input.outputBytes,
-      error_message: input.errorMessage,
-      trace_id: ctx.trace_id,
-      request_id: ctx.request_id,
-      started_at: input.startedAt.toISOString(),
-      finished_at: new Date().toISOString(),
-      meta,
-    });
+    const durationMs = Date.now() - input.startedAt.getTime();
+
+    await this.callRecords.insert(
+      ctx,
+      {
+        call_id: input.callId,
+        tenant_id: ctx.tenant_id,
+        project_id: ctx.project_id,
+        environment_id: route.environment_id,
+        deployment_id: route.deployment_id,
+        agent_id: route.agent_id,
+        version_id: route.version_id,
+        capability: input.capability,
+        caller_id: ctx.subject,
+        call_kind: "stream",
+        result: input.outcome,
+        biz_code: input.bizCode,
+        http_status: undefined,
+        duration_ms: durationMs,
+        hit_weight: route.weight,
+        input_size: undefined,
+        output_size: input.outputBytes,
+        error_message: input.errorMessage,
+        trace_id: ctx.trace_id,
+        request_id: ctx.request_id,
+        started_at: input.startedAt.toISOString(),
+        finished_at: new Date().toISOString(),
+        meta,
+      },
+      // A-01 / A-03：流式调用也是「调用」，同样 100% 写审计，
+      // 且与调用记录**同事务**。动作是 `agent.invoke`（`call_kind='stream'`）。
+      [
+        {
+          action: callAuditAction("stream"),
+          resource_type: "call",
+          resource_id: input.callId,
+          detail: {
+            call_kind: "stream",
+            result: input.outcome,
+            duration_ms: durationMs,
+            ...(input.bizCode === undefined ? {} : { biz_code: input.bizCode }),
+          },
+        },
+      ],
+    );
   }
 
   /** 命令校验（`10001`）。 */

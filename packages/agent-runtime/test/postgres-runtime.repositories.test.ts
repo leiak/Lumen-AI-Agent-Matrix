@@ -251,7 +251,7 @@ describe("TC-RUNTIME-REPO-5 调用记录落库", () => {
     const pool = new FakePool();
     const repository = new PostgresCallRecordRepository(asPool(pool));
 
-    await repository.insert(CTX, callEntry());
+    await repository.insert(CTX, callEntry(), []);
 
     const query = pool.businessQueries()[0];
     expect(query?.sql).toContain("INSERT INTO call_records");
@@ -265,7 +265,7 @@ describe("TC-RUNTIME-REPO-5 调用记录落库", () => {
     const pool = new FakePool();
     const repository = new PostgresCallRecordRepository(asPool(pool));
 
-    await repository.insert(CTX, callEntry({ biz_code: undefined, error_message: undefined }));
+    await repository.insert(CTX, callEntry({ biz_code: undefined, error_message: undefined }), []);
 
     const params = pool.businessQueries()[0]?.params ?? [];
     expect(params).not.toContain("undefined");
@@ -276,7 +276,7 @@ describe("TC-RUNTIME-REPO-5 调用记录落库", () => {
     const pool = new FakePool();
     const repository = new PostgresCallRecordRepository(asPool(pool));
 
-    await repository.insert(CTX, callEntry());
+    await repository.insert(CTX, callEntry(), []);
 
     const query = pool.businessQueries()[0];
     const sql = query?.sql ?? "";
@@ -285,6 +285,54 @@ describe("TC-RUNTIME-REPO-5 调用记录落库", () => {
     expect(columns).toBeGreaterThan(0);
     expect(columns).toBe(placeholders);
     expect(placeholders).toBe(query?.params.length ?? -1);
+  });
+
+  it("配套审计事件与调用记录落在**同一个事务**里（A-03）", async () => {
+    const pool = new FakePool();
+    const repository = new PostgresCallRecordRepository(asPool(pool));
+
+    await repository.insert(CTX, callEntry(), [
+      {
+        action: "agent.debug_invoke",
+        resource_type: "call",
+        resource_id: "call_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
+        detail: { call_kind: "debug", result: "success" },
+      },
+    ]);
+
+    const queries = pool.businessQueries();
+    const auditQuery = queries.find((item) => item.sql.includes("INSERT INTO audit_events"));
+    expect(auditQuery).toBeDefined();
+    expect(auditQuery?.params).toContain("agent.debug_invoke");
+    expect(auditQuery?.params).toContain("call_01HZY7K9Q2M4N6P8R0T2V4X6Y8");
+    expect(auditQuery?.params).toContain(FIXTURE.tenant_id);
+  });
+
+  it("审计详情按 A-15 白名单裁剪——白名单外的键进不去", async () => {
+    const pool = new FakePool();
+    const repository = new PostgresCallRecordRepository(asPool(pool));
+
+    await repository.insert(CTX, callEntry(), [
+      {
+        action: "agent.invoke",
+        resource_type: "call",
+        resource_id: "call_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
+        detail: {
+          call_kind: "invoke",
+          result: "success",
+          duration_ms: 31,
+          // 白名单外的键：必须被裁掉（A-15：不写输入输出正文）。
+          input_body: "合同全文",
+        },
+      },
+    ]);
+
+    const auditQuery = pool
+      .businessQueries()
+      .find((item) => item.sql.includes("INSERT INTO audit_events"));
+    const detail = JSON.stringify(auditQuery?.params ?? null);
+    expect(detail).toContain("call_kind");
+    expect(detail).not.toContain("合同全文");
   });
 });
 

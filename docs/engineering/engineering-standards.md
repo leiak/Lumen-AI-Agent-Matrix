@@ -200,6 +200,22 @@ interface  ──依赖──▶  application  ──依赖──▶  domain
 > 本包**不依赖** `packages/agent-runtime`：垂直切片之间禁止互相依赖（ES-14）。执行侧需要的"出向调用"能力由本包**自己声明端口**（`TaskInvocationGateway`），由 `packages/agent-runtime` 的 `AgentInvocationService.invokeLocked()` **结构化满足**——端口是**形状**而不是引用，因此不需要包间依赖，也不需要适配器类。
 > 同理，`TaskGaugeCounter` 由 `RedisInvocationCounter.decrementGauge(scope)` 结构化满足：受理侧加的水位与执行侧减的水位**必须是同一个 Redis 键**（`tenant:{tenant_id}:project:{project_id}:inflight_tasks`，前缀 `RATE_LIMIT_REDIS_KEY_PREFIX`），否则受理时加的水位永远减不掉（RQ-19）。
 
+> **规则 ES-96**（2026-12-26 新增，依据 A-41 / C-141）：**审计行必须与业务写在同一个事务里**，
+> 而**只有持有事务的那一层**能保证这一点——所以审计事件通过**端口参数**交给仓储，
+> 由仓储在**同一个** `tenantQuery` 事务里一起写。
+>
+> ① **端口形状**：业务仓储的写方法多一个 `audits` 参数
+> （如 `CallRecordRepository.insert(ctx, entry, audits)`），参数里是**结构化**的审计事件，
+> **不是**已经拼好的 SQL；
+> ② **禁止**"应用层先写业务、再调 `AuditSink` 补审计"——那种写法里写审计的人**不持有**那个事务，
+> 审计失败**不会**让业务回滚（A-03 落空），而调用方**看不到**哪一半写成功；
+> ③ **动作名不得在调用点拼接**（A-12）——动作名由**一处**映射函数从领域事实推出
+> （调用族是 `callAuditAction(call_kind)`），调用点只给**事实**，不给**字符串**；
+> ④ **详情按白名单裁剪**：写入前按动作的键白名单裁掉其余键（A-15 / A-39），
+> 这样"多写了一个键"在**结构上**就不可能发生，而不是靠调用方自觉；
+> ⑤ 先例：`apps/api/src/application/catalog/agent-catalog.repository.ts`（目录审计）
+> 与 `packages/agent-runtime/src/infrastructure/postgres-call-record.repository.ts`（调用族审计）。
+
 ### 2.2b 子路径导出与 `typesVersions`（node10 解析的硬约束）
 
 `tsconfig.base.json` 用 `moduleResolution: "Node"`（node10）+ `module: "CommonJS"`。
@@ -234,6 +250,7 @@ node10 **不认** `package.json` 的 `exports` 字段——它只认 `main` / `t
 | 包络       | HTTP 响应必须经 `packages/protocol` 的包络构造器，禁止手写 `{code,message,data,...}`                                                                                                                                                                                                         |
 | 幂等       | 写接口的幂等处理统一在 `application` 层入口，键为 `Idempotency-Key`（≤128 字符）                                                                                                                                                                                                             |
 | 数据访问层 | PostgreSQL 访问**一律**经 `packages/db`（见 §2.4）：仓储继承 `TenantRepository`，事务走 `tenantQuery`，分页与行映射用共享原语                                                                                                                                                                |
+| 审计       | 审计行与业务写**同事务**（A-03）：审计由**持有事务的那一层**写——端口用 `audits` 参数把审计事件**随业务写一起**交给仓储；**禁止**"业务写完再调一个 `AuditSink` 补审计"（ES-96 / A-41）                                                                                                        |
 
 ---
 
@@ -559,16 +576,27 @@ pnpm --filter @agentvisor/console test
 > | `packages/metrics`       | 86.21 % | 61.90 % | 83.33 %  | 86.90 % |
 > | `packages/retention`     | 94.37 % | 88.46 % | 100.00 % | 94.33 % |
 > | `packages/test-utils`    | 98.15 % | 82.14 % | 100.00 % | 98.04 % |
-> | `apps/adapter-runtime`   | 91.98 % | 90.41 % | 82.09 %  | 94.95 % |
+>
+> `packages/tenancy`（2026-12-27）：**100.00 % / 100.00 % / 100.00 % / 100.00 %**——
+> 新增的 `toAuditActorType()`（审计表 `actor_type` 只有三类取值，而平台主体有五类）
+> **五个分支全部有断言**；这个映射一旦漏测，审计写入会**静默失败**
+> （`audit_events` 开了 `FORCE ROW LEVEL SECURITY`）。
+> | `apps/adapter-runtime` | 91.98 % | 90.41 % | 82.09 % | 94.95 % |
 >
 > 其中 **`packages/task-runtime`（66.67 %）与 `packages/metrics`（61.90 %）的分支覆盖率低于全局门槛 75 %**——
 > 全局门槛是**跨全仓聚合**判定的，这两个包单看确实偏低。这是本表的**已知缺口**，不是通过；
 > 对应的补测在各自切片的验收轮次里跟进。
 
-> **`apps/api` 的实测水位**（2026-12-26，语句 / 分支 / 函数 / 行）：
-> **92.09 % / 76.33 % / 94.09 % / 92.02 %**——受 `apps/*` 门槛（80 / 75 / 70 / 80）约束。
-> 值得注意的是**分支覆盖率只剩 1.33 个百分点**的余量：这个应用同时承载编排、部署、凭证、
+> **`apps/api` 的实测水位**（2026-12-27，语句 / 分支 / 函数 / 行）：
+> **92.58 % / 76.39 % / 94.30 % / 92.52 %**——受 `apps/*` 门槛（80 / 75 / 70 / 80）约束。
+> 值得注意的是**分支覆盖率只剩 1.39 个百分点**的余量：这个应用同时承载编排、部署、凭证、
 > 告警与治理五条切片，分支分支多、失败路径多。
+>
+> 本轮新增的**调试切片**（`debugAgent`）把应用层与接口层都拉满了：
+> `debug-agent.usecase.ts` **100 % / 100 % / 100 % / 100 %**，
+> `debug.controller.ts` **100 % / 66.66 % / 100 % / 100 %**——
+> 接口层的分支缺口在「错误由用例抛出」这一支上（`result.kind === "async"` 的分支
+> 在调试端点**不可达**，因为调试不接受 `options.async=true`）。
 >
 > | 切片               | 语句    | 分支    | 函数    | 行      |
 > | ------------------ | ------- | ------- | ------- | ------- |

@@ -20,6 +20,7 @@ import type {
   CallRecordEntry,
   CallRecordFilters,
   CallRecordPage,
+  CallAuditEvent,
   CallRecordRepository,
   CallTraceScope,
   CallTraceScopeResolver,
@@ -72,9 +73,14 @@ class StubCallRecordRepository implements CallRecordRepository {
     private readonly byTraceId: readonly CallRecordEntry[] = [callEntry()],
   ) {}
 
-  async insert(ctx: RequestContext, entry: CallRecordEntry): Promise<void> {
+  async insert(
+    ctx: RequestContext,
+    entry: CallRecordEntry,
+    audits: readonly CallAuditEvent[],
+  ): Promise<void> {
     void ctx;
     void entry;
+    void audits;
     throw new Error("insert 不在本用例的测试范围内");
   }
 

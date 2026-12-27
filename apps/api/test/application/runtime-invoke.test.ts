@@ -160,6 +160,19 @@ describe("TC-INVOKE-APP-1 同步调用成功", () => {
     expect(record?.caller_id).toBe(CTX.subject);
   });
 
+  it("配套审计事件的动作是 agent.invoke，且详情只写元信息（A-01 / A-15）", async () => {
+    const h = harness();
+    await h.useCase.execute({ agent_id: ROUTE.agent_id, capability: "review", input: {} }, CTX);
+
+    expect(h.callRecords.audits).toHaveLength(1);
+    expect(h.callRecords.audits[0]?.action).toBe("agent.invoke");
+    expect(h.callRecords.audits[0]?.resource_type).toBe("call");
+    expect(h.callRecords.audits[0]?.resource_id).toBe(h.callRecords.entries[0]?.call_id);
+    const detail = h.callRecords.audits[0]?.detail ?? {};
+    expect(Object.keys(detail).sort()).toEqual(["call_kind", "duration_ms", "result"]);
+    expect(detail["call_kind"]).toBe("invoke");
+  });
+
   it("出向请求带上平台链路头与能力名", async () => {
     const h = harness();
     await h.useCase.execute({ agent_id: ROUTE.agent_id, capability: "review", input: {} }, CTX);

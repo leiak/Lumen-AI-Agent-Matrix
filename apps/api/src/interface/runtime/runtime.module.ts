@@ -54,6 +54,7 @@ import {
   GetTaskUseCase,
   type TaskQueryOptions,
 } from "../../application/runtime/task.usecase";
+import { DebugAgentUseCase } from "../../application/runtime/debug-agent.usecase";
 import { TaskExecutionService, TaskPoller } from "@agentvisor/task-runtime/application";
 import { PollingTaskDispatcher } from "../../application/runtime/task-dispatcher";
 import { AgentTaskCancellationDispatcher } from "../../application/runtime/task-cancellation.dispatcher";
@@ -77,6 +78,7 @@ import { AgentsModule } from "../agents/agents.module";
 import { ProjectScopeModule } from "../http/project-scope.module";
 import { ProjectScopeResolverRegistry } from "../http/project-scope";
 import { InvokeController } from "./invoke.controller";
+import { DebugController } from "./debug.controller";
 import { TaskController } from "./task.controller";
 import { TaskProjectScopeResolver } from "./task-project-scope";
 import { TaskScopeRegistration } from "./task-scope-registration";
@@ -163,7 +165,7 @@ function buildAdapterRuntimeClient(): AdapterRuntimeClient {
   // `ProjectScopeModule` 是 `@Global()`：反查注册表全进程一个实例。
   // `AgentsModule` 提供共享的认证 / 授权装配。
   imports: [InfrastructureModule, AgentsModule, ProjectScopeModule],
-  controllers: [InvokeController, TaskController],
+  controllers: [InvokeController, TaskController, DebugController],
   providers: [
     // ---- 出向调用的应用服务 ----
     {
@@ -214,6 +216,11 @@ function buildAdapterRuntimeClient(): AdapterRuntimeClient {
         PollingTaskDispatcher,
         PostgresIdempotencyStore,
       ],
+    },
+    {
+      provide: DebugAgentUseCase,
+      useFactory: (invoke: InvokeAgentUseCase): DebugAgentUseCase => new DebugAgentUseCase(invoke),
+      inject: [InvokeAgentUseCase],
     },
     {
       provide: StreamInvokeAgentUseCase,

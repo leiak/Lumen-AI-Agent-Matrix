@@ -45,9 +45,11 @@ import type {
   InvocationRoute,
   InvocationTargetRepository,
 } from "./invocation.repository";
+import { callAuditAction } from "./call-record.repository";
 import type {
   CallKind,
   CallOutcome as CallRecordOutcome,
+  CallAuditEvent,
   CallRecordRepository,
 } from "./call-record.repository";
 
@@ -763,32 +765,72 @@ export class AgentInvocationService {
       meta["raw_excerpt"] = input.rawExcerpt;
     }
 
-    await this.callRecords.insert(ctx, {
-      call_id: input.callId,
-      tenant_id: ctx.tenant_id,
-      project_id: ctx.project_id,
-      environment_id: input.route.environment_id,
-      deployment_id: input.route.deployment_id,
-      agent_id: input.route.agent_id,
-      version_id: input.route.version_id,
-      capability: input.payload.capability,
-      caller_id: ctx.subject,
-      call_kind: input.payload.call_kind,
-      result: input.result,
-      biz_code: input.bizCode,
-      http_status: input.upstreamStatus,
-      duration_ms: input.elapsedMs,
-      hit_weight: input.route.weight,
-      input_size: input.inputBytes,
-      output_size: input.outputBytes,
-      error_message: input.errorMessage,
-      trace_id: ctx.trace_id,
-      request_id: ctx.request_id,
-      started_at: input.startedAt.toISOString(),
-      finished_at: input.finishedAt.toISOString(),
-      meta,
-    });
+    await this.callRecords.insert(
+      ctx,
+      {
+        call_id: input.callId,
+        tenant_id: ctx.tenant_id,
+        project_id: ctx.project_id,
+        environment_id: input.route.environment_id,
+        deployment_id: input.route.deployment_id,
+        agent_id: input.route.agent_id,
+        version_id: input.route.version_id,
+        capability: input.payload.capability,
+        caller_id: ctx.subject,
+        call_kind: input.payload.call_kind,
+        result: input.result,
+        biz_code: input.bizCode,
+        http_status: input.upstreamStatus,
+        duration_ms: input.elapsedMs,
+        hit_weight: input.route.weight,
+        input_size: input.inputBytes,
+        output_size: input.outputBytes,
+        error_message: input.errorMessage,
+        trace_id: ctx.trace_id,
+        request_id: ctx.request_id,
+        started_at: input.startedAt.toISOString(),
+        finished_at: input.finishedAt.toISOString(),
+        meta,
+      },
+      // A-01 / A-03：调用链路 100% 写审计，且与调用记录**同事务**。
+      [buildCallAudit(input)],
+    );
   }
+}
+
+/**
+ * 构造调用链路的审计事件（A-15）。
+ *
+ * 详情只写**元信息**——`call_kind` / `result` / `duration_ms` / `biz_code`，
+ * **不写**输入输出正文：输入正文可能含合同全文、患者信息、业务机密，
+ * 写进 `audit_events` 等于复制一份不受同等级管控的副本。
+ *
+ * 动作按调用类型分：`call_kind='debug'` → `agent.debug_invoke`，
+ * 其余（同步 / 流式 / 异步 / 编排）→ `agent.invoke`。
+ */
+function buildCallAudit(input: {
+  readonly callId: string;
+  readonly payload: InvocationInput;
+  readonly result: CallRecordOutcome;
+  readonly bizCode?: number;
+  readonly elapsedMs?: number;
+}): CallAuditEvent {
+  const detail: Record<string, unknown> = {
+    call_kind: input.payload.call_kind,
+    result: input.result,
+  };
+  if (input.elapsedMs !== undefined) {
+    detail["duration_ms"] = input.elapsedMs;
+  }
+  if (input.bizCode !== undefined) {
+    detail["biz_code"] = input.bizCode;
+  }
+  return {
+    action: callAuditAction(input.payload.call_kind),
+    resource_type: "call",
+    resource_id: input.callId,
+    detail,
+  };
 }
 
 /**

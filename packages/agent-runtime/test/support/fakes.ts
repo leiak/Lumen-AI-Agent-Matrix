@@ -23,6 +23,7 @@
 import type { RequestContext } from "@agentvisor/tenancy";
 
 import type {
+  CallAuditEvent,
   CallRecordEntry,
   CallRecordFilters,
   CallRecordPage,
@@ -383,10 +384,17 @@ export class FakeAdaptedAgentInvoker implements AdaptedAgentInvoker {
 /** 调用记录仓储替身。 */
 export class FakeCallRecordRepository implements CallRecordRepository {
   readonly entries: CallRecordEntry[] = [];
+  /** 与调用记录配套的审计事件（A-03：同事务）。 */
+  readonly audits: CallAuditEvent[] = [];
 
-  async insert(ctx: RequestContext, entry: CallRecordEntry): Promise<void> {
+  async insert(
+    ctx: RequestContext,
+    entry: CallRecordEntry,
+    audits: readonly CallAuditEvent[],
+  ): Promise<void> {
     void ctx;
     this.entries.push(entry);
+    this.audits.push(...audits);
   }
 
   /**
