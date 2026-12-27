@@ -77,13 +77,13 @@
 
 **B 类路径清单**（共 5 个 operation）：
 
-| 路径                                   | 主体         | 归属反查方式                                |
-| -------------------------------------- | ------------ | ------------------------------------------- |
-| `POST /v1/agents/{agent_id}/heartbeat` | Agent        | key 反查 `agent_id`                         |
-| `POST /v1/agents/{agent_id}/status`    | Agent        | key 反查 `agent_id`                         |
-| `GET /v1/agents/{agent_id}/config`     | Agent + User | key 反查 / `ctx`                            |
-| `PUT /v1/agents/{agent_id}/config`     | User         | `agent_id` → `agent_deployments.project_id` |
-| `POST /v1/agents/{agent_id}/events`    | Agent        | key 反查 `agent_id`                         |
+| 路径                                   | 主体         | 归属反查方式                                                          |
+| -------------------------------------- | ------------ | --------------------------------------------------------------------- |
+| `POST /v1/agents/{agent_id}/heartbeat` | Agent        | key 反查 `agent_id`                                                   |
+| `POST /v1/agents/{agent_id}/status`    | Agent        | key 反查 `agent_id`                                                   |
+| `GET /v1/agents/{agent_id}/config`     | Agent + User | key 反查 / `agent_id` → 部署 → `project_id`；多部署须 `deployment_id` |
+| `PUT /v1/agents/{agent_id}/config`     | User         | `agent_id` → 部署 → `project_id`；多部署须 `deployment_id`            |
+| `POST /v1/agents/{agent_id}/events`    | Agent        | key 反查 `agent_id`                                                   |
 
 **C 类路径清单**（共 4 个 operation）：
 
@@ -107,6 +107,11 @@
 > **禁止**把空串解释为「不过滤」或「任意项目」；需要项目维度的仓储必须**显式拒绝**空串并返回 `10001`。
 > 另见 [多租户隔离 R-06.1](../domain/tenancy-isolation.md) 与
 > [认证与安全 §2.2](../security/auth-security.md)。
+>
+> **规则 AI-24 的例外（C-144 / AI-32）**：`getAgentConfig` / `putAgentConfig`
+> 这**两个** B 类端点**会**在 Guard 之前把归属项目反查出来并**填充** `ctx.project_id`
+> ——用户的角色挂在项目上，没有项目就无从判权限。**机器主体**仍是空串，
+> 且**不**按项目过滤。其余 B 类端点的 `ctx.project_id` 恒为空串。
 
 ### 2.2 路径参数
 
@@ -318,6 +323,24 @@
 完整裁决见 [冲突台账 C-142 / C-143](../conflict-ledger.md)，
 视图口径见 [console-views.md §3 / §6](../platform/console-views.md)。
 
+### 4.4 配置端点的专属规则（AI-32 ~ AI-34）
+
+`getAgentConfig`（`GET /v1/agents/{agent_id}/config`）与 `putAgentConfig`
+（`PUT /v1/agents/{agent_id}/config`）是 B 类路径里的**两个配置端点**：
+路径里**没有**部署，而部署层配置是**逐部署**的（SC-01 / SC-02）——
+同一个智能体在 dev 与 prod 各有一条部署，两条部署的部署层配置**互不相同**。
+于是"这个智能体的配置"必须有**唯一的答案**，否则实现时只能"随便挑一条"。
+
+| 规则      | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **AI-32** | **锚点与归属反查**（C-144 / SC-32 ~ SC-34）：可选查询参数 `deployment_id`。**给了** → 锚定那一条部署（不存在或不属于该智能体 → `10004 NOT_FOUND`，**不**拿它当存在性探测器）；**没给** → 按**调用方可见范围内**该智能体的部署条数解析——**0 条** → 兜底视图（`scope='agent'`，**只**合并 platform + tenant 两层，其余四层**不参与**）；**1 条** → 用它；**≥ 2 条** → `10001 INVALID_PARAM` + `details.field='deployment_id'`。**不得**"随便挑一条"——挑错就是把另一个环境的配置当成当前配置发下去。归属反查**分两级**：Guard **之前**把归属项目反查出来填进 `ctx.project_id`（用户角色挂在项目上，没有项目就无从判权限），**鉴权之后**在用例里解析锚点。用户主体按**项目**收紧可见范围（智能体是租户级目录对象，只在 A 项目有权限的用户读不到 B 项目的部署层配置）；机器主体**不按项目过滤**（AI-24 的空串语义在机器主体上成立） |
+| **AI-33** | **视图口径**（C-144 / SC-33）：`scope` 闭集 = **`agent` / `deployment`**（**不是** `environment` / `project` / `global`）；`scope_id` 相应是 `agent_id` 或 `deployment_id`；`version` = **参与合并的所有行 `version` 之和**；`updated_at` = 参与行的**最新** `updated_at`，**一行都没有时该键不出现**（**不是**空串、**不是**当前时间）；`items` 是 6 层 deep-merge 的结果（数组整体替换，高层 `null` 删除键）。`ETag` 是**合并结果**的指纹（SC-23），`If-None-Match` 命中 → **304**（**无正文**，但 `ETag` 仍回）                                                                                                                                                                                                                                                                                                             |
+| **AI-34** | **写侧语义**（C-144 / SC-35 ~ SC-37）：`PUT` 是**部分覆盖**——请求体 `{"items": {...}}`，**没出现的键不动**，**显式 `null` 删除**该键；`items` **至少一个键**（空对象 → `10001`，它不构成一次写入），顶层**不接受未知字段**（→ `10001` + `details.field`）。写入一律落**部署层**（SC-02）。`If-Match` **可选**：与**当前**合并结果的 ETag 不符 → `409`（`10005 CONFLICT`）+ `details.current_etag` / `details.expected_etag`，**零写入**；不带 = 无条件覆盖。一次写入 = 配置 + 审计 `config.update` + 发件箱 `config.updated` 在**同一个事务**里落库；审计详情**只记键名**（`changed_fields`），**不记值**                                                                                                                                                                                                                      |
+
+完整裁决见 [冲突台账 C-144](../conflict-ledger.md)，
+合并算法与 ETag 规则见 [secrets-config.md §1.2 / §6.4](../security/secrets-config.md)，
+审计动作见 [audit-events.md §6](../platform/audit-events.md)。
+
 ---
 
 ## 5. 幂等
@@ -439,18 +462,19 @@
 | `Idempotency-Key` | 可选                       | 仅 `registerAgent` / `invokeAgent` 生效，≤128 字符                      |
 | `traceparent`     | 可选                       | **W3C Trace Context，链路传播的唯一权威**（C-19）                       |
 | `If-None-Match`   | 可选                       | 仅 `getAgentConfig`；命中返回 **304**                                   |
+| `If-Match`        | 可选                       | 仅 `putAgentConfig`；不匹配返回 **409**，且**零写入**                   |
 | `Last-Event-ID`   | 可选                       | 仅 `streamEvents`；断线续传                                             |
 | `Content-Type`    | 有请求体时必需             | `application/json`；不符 → `10003 UNSUPPORTED_CONTENT_TYPE`（HTTP 415） |
 
 ### 8.2 响应头
 
-| 头                              | 出现条件                   | 说明                                                      |
-| ------------------------------- | -------------------------- | --------------------------------------------------------- |
-| `X-Platform-Trace-Id`           | 全部                       | **镜像头**，值为 `tr_<ULID>`；权威仍是响应体的 `trace_id` |
-| `X-Request-Id`                  | 全部                       | `req_<ULID>`，与响应体 `request_id` 一致                  |
-| `X-Agent-Version-Deprecated`    | 调用命中 `deprecated` 版本 | `true`。**调用仍成功**                                    |
-| `X-RateLimit-*` / `Retry-After` | 触发速率限流               | 见 §7                                                     |
-| `ETag`                          | `getAgentConfig`           | 配置版本哈希；配合 `If-None-Match` 用                     |
+| 头                              | 出现条件                            | 说明                                                                      |
+| ------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- |
+| `X-Platform-Trace-Id`           | 全部                                | **镜像头**，值为 `tr_<ULID>`；权威仍是响应体的 `trace_id`                 |
+| `X-Request-Id`                  | 全部                                | `req_<ULID>`，与响应体 `request_id` 一致                                  |
+| `X-Agent-Version-Deprecated`    | 调用命中 `deprecated` 版本          | `true`。**调用仍成功**                                                    |
+| `X-RateLimit-*` / `Retry-After` | 触发速率限流                        | 见 §7                                                                     |
+| `ETag`                          | `getAgentConfig` / `putAgentConfig` | 配置版本哈希；读侧配合 `If-None-Match`（304），写侧配合 `If-Match`（409） |
 
 ### 8.3 链路传播
 

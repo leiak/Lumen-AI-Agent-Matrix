@@ -4103,14 +4103,162 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
-## 38. 相关文档
+## 38. V-38 配置读写切片（第 16 项落地 · `getAgentConfig` / `putAgentConfig`）
+
+### 38.1 这一轮做完了什么
+
+剩余 **7** 个 API 操作里的**第四、五个**：`getAgentConfig`
+（`GET /v1/agents/{agent_id}/config`）与 `putAgentConfig`
+（`PUT /v1/agents/{agent_id}/config`）。
+
+这一轮真正做的不是「把接口写出来」，而是**把三处从来没人裁决的口径裁决掉**：
+
+| 口径     | 裁决                                                                                                                                                         | 编号              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| **锚点** | 配置视图**锚定在部署上**；可选 `deployment_id`，缺省时按可见部署的**唯一性**解析——**≥ 2 条** → `10001` + `details.field="deployment_id"`，**不**"随便挑一条" | **C-144**         |
+| **归属** | 反查**分两级**：Guard **之前**反查归属项目填进 `ctx.project_id`（用户角色挂在项目上），**鉴权之后**在用例里解析锚点                                          | **AI-32**         |
+| **写侧** | **部分覆盖**（没出现的键不动、显式 `null` 删除）；`If-Match` 不匹配 → **409** 且**零写入**；配置 + 审计 + 事件**同事务**                                     | **SC-35 ~ SC-37** |
+
+### 38.2 「配置视图的锚点」为什么必须裁决
+
+`agent_configs` 的作用域是**逐部署**的（SC-02：`PUT` 只写**部署层**），
+而 `GET /v1/agents/{agent_id}/config` 的路径里**只有智能体，没有部署**。
+同一个智能体在 `dev` 与 `prod` 各有一条部署，两条部署的部署层配置**互不相同**。
+
+于是"这个智能体的配置"必须有**唯一的答案**，否则实现时只有三条路，三条都错：
+
+1. **随便挑一条**（`ORDER BY created_at LIMIT 1`）——挑错就是把 dev 的配置发到 prod，
+   而这种错**不会报错**，只会在下游静默地跑偏；
+2. **按智能体聚合**（把该智能体所有部署的部署层配置合并）——那已经不是"部署层配置"了，
+   合并结果无法映射回任何一条部署，写入时更无处落笔；
+3. **要求必须带部署**（`deployment_id` 必填）——B 类路径的**读**端点不能强制参数，
+   智能体启动时按 key 自取配置恰恰是**不带部署**的。
+
+裁决（C-144 / SC-32）：**锚定在部署上**，`deployment_id` **可选**；
+缺省时按**调用方可见范围内**该智能体的部署条数解析——
+
+| 可见部署条数         | 结果                                                                         |
+| -------------------- | ---------------------------------------------------------------------------- |
+| 给了 `deployment_id` | 锚定那一条；不存在或不属于该智能体 → `10004 NOT_FOUND`                       |
+| **0 条**             | 兜底视图：`scope="agent"`、`scope_id=agent_id`，**只**合并 platform + tenant |
+| **1 条**             | 用它：`scope="deployment"`、`scope_id=deployment_id`                         |
+| **≥ 2 条**           | `10001 INVALID_PARAM` + `details.field="deployment_id"`——**不得**挑一条      |
+
+「可见范围」是**分主体**的：用户主体按**项目**收紧（智能体是租户级目录对象，
+只在 A 项目有权限的用户读不到 B 项目的部署层配置）；机器主体**不按项目过滤**。
+
+这一条也逼出了 **AI-24 的例外**：`getAgentConfig` / `putAgentConfig` 是 B 类路径，
+但它们的 `ctx.project_id` **会被填充**——用户的角色挂在项目上，没有项目就无从判权限。
+其余 B 类端点的 `ctx.project_id` 仍恒为空串。
+
+### 38.3 「写侧」的三个口径
+
+**① 部分覆盖，不是整替换。** 配置是**共享**的（多个智能体 / 多个调用方读同一份部署层配置），
+整替换会把别的调用方写的键**悄悄抹掉**。所以：
+
+- 请求体里**没出现**的键 → **不动**；
+- 显式写 `null` → **删除**该键（`value_json` 是 `NOT NULL`，所以删除以 **JSON `null` 墓碑**落库，
+  由读取侧的 deep-merge 识别为"删除"，SC-05）；
+- `items` **至少一个键**（空对象不构成一次写入 → `10001`），顶层**不接受未知字段**。
+
+**② 并发闸门用 `If-Match`。** 两个管理员同时改同一份配置时，后到的一方会**覆盖**先到的一方，
+而两个人都看到"保存成功"。`If-Match` 与**当前**合并结果的 ETag 不符 → **409**
+（`10005 CONFLICT`，`details.current_etag` / `details.expected_etag`），且**零写入**——
+配置、审计、事件**都不落**。不带 `If-Match` = 无条件覆盖（last-write-wins），
+这是**调用方自己选**的口径，服务端不替它做决定。
+
+**③ 一次写入 = 一笔事务。** 配置行 + 审计 `config.update` + 发件箱 `config.updated`
+在**同一个事务**里落库（ADR-0010 决策 1 / SC-37）：事务回滚时三者**都不落**，
+不会出现"配置改了但没有审计"或"审计写了但事件没发"。
+
+审计详情**只记键名**（`changed_fields`），**不记值**——值里可能有 `secret://` 引用。
+而且键名**不得**叫 `keys`：脱敏管线按"键名含 `key`"**整体删除**该键（A-39），
+叫 `keys` 会被自己的脱敏规则删掉，审计里就什么都不剩了。
+
+### 38.4 落点
+
+| 单元                   | 位置                                                                                                   | 承担什么                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| **领域（纯函数）**     | `apps/api/src/application/config/config-merge.ts`、`config-etag.ts`                                    | 六层 deep-merge、数组整体替换、`null` 删除键、版本合计、最新更新时刻、ETag 指纹与条件头比对 |
+| **应用（用例）**       | `apps/api/src/application/config/config-view.usecase.ts`、`config-write.usecase.ts`、`config-scope.ts` | 锚点解析、归属反查、可见范围、视图口径、部分覆盖、`If-Match` 闸门                           |
+| **端口**               | `apps/api/src/application/config/config.repository.ts`                                                 | 仓储接口与行类型（纯 TS，无基础设施依赖）                                                   |
+| **仓储（PostgreSQL）** | `apps/api/src/infrastructure/config/postgres-config.repository.ts`                                     | ES-56 租户纪律、ES-54 无 `SELECT *`、作用域 `unnest` 展开、upsert 四元组、同事务写入        |
+| **接口（HTTP 表面）**  | `apps/api/src/interface/config/config.controller.ts`、`agent-config-project-scope.ts`                  | 未知参数 / 未知字段拒绝、包络恒定 6 键、`ETag` 与 304 / 409、权限点元数据                   |
+| **装配**               | `apps/api/src/interface/config/config.module.ts`、`config-scope-registration.ts`                       | 注册控制器、用例与归属反查器                                                                |
+
+### 38.5 用例与统计
+
+| 层                   | 套件  | 用例   | 覆盖率（语句 / 分支 / 函数 / 行）             |
+| -------------------- | ----- | ------ | --------------------------------------------- |
+| 领域（纯函数）       | 1     | **14** | **100.00 % / 100.00 % / 100.00 % / 100.00 %** |
+| 应用（用例）         | 1     | **23** | **98.85 % / 92.59 % / 100.00 % / 98.80 %**    |
+| 仓储（PostgreSQL）   | 1     | **13** | **94.54 % / 62.50 % / 90.90 % / 96.07 %**     |
+| 接口（HTTP 表面）    | 1     | **30** | **95.38 % / 75.00 % / 100.00 % / 95.23 %**    |
+| **合计（编号用例）** | **4** | **80** | —                                             |
+
+应用层是 `config-view.usecase.ts` + `config-write.usecase.ts` + `config-scope.ts`
+三个文件的合并统计；接口层是 `config.controller.ts` + `agent-config-project-scope.ts`。
+
+剩余缺口集中在四处，且**每一处都有理由**：控制器的分支缺口是
+`emitDecoratorMetadata` 生成的**装饰器元数据分支**（不是业务分支）；两个装配文件
+只在进程启动时接线一次，**没有业务分支**（按 ES-41 / ES-43 的口径，不用 `istanbul ignore`
+排除，也不为覆盖率写假用例）；`config-write.usecase.ts` 剩下的一个分支是
+「审计写入失败 → 整笔回滚」的**异常路径**，由仓储层的失败注入用例（`TC-CONFIG-REPO-13`）
+在**事务层**覆盖。
+
+**唯一低于全局门槛的是仓储层的分支覆盖率 62.50 %**（全局门槛 75 %）——
+`postgres-config.repository.ts` 有两处**错误映射**分支（读不回结果 → `50001`、
+唯一冲突 → `10005`）与**软删除过滤**分支没被覆盖。这是本表的**已知缺口**，不是通过；
+补测在配置切片的下一轮验收里跟进。按 **ES-42**，本轮**不动**任何门槛。
+
+### 38.6 文档侧同步
+
+- [冲突裁决台账](./docs/conflict-ledger.md) —— 新增 **C-144**（配置视图的锚点、归属反查、
+  视图口径、写侧语义、并发闸门、同事务与审计详情）；台账在本轮增至 **138** 条
+  （编号范围 `C-01 ~ C-144`）。
+- [配置与密钥](./docs/security/secrets-config.md) —— 新增 §1.2（配置视图的锚点）
+  与 §6.4（写侧的乐观闸门）；新增 **SC-32 ~ SC-37**；§8 补 5 条落地检查项。
+- [API 索引 §2.1 / §4.4 / §8](./docs/contracts/api-index.md) —— B 类路径两行补
+  `deployment_id` 口径；新增「**规则 AI-24 的例外**」与「配置端点的专属规则」
+  （**AI-32** 锚点与归属反查 / **AI-33** 视图口径 / **AI-34** 写侧语义）；
+  §8.1 补 `If-Match`，§8.2 的 `ETag` 行补 `putAgentConfig`。
+- [OpenAPI](./docs/contracts/openapi.yaml) —— `AgentConfig` 补 `required` 与
+  `scope` 闭集（`agent` / `deployment`）；`getAgentConfig` 补 `deployment_id` 参数、
+  400 / 404 响应与 304 的 `ETag` 头；`putAgentConfig` 补 `deployment_id` / `If-Match`
+  参数、请求体 `additionalProperties: false` + `minProperties: 1`、404 / 409 响应
+  与 200 的 `ETag` 头。
+- [控制台视图 §5.4](./docs/platform/console-views.md) —— 补「锚点」段（多部署须让人**选**）；
+  `data.scope` 的枚举由 `agent` / `environment` / `project` / `global` **修正**为
+  `agent` / `deployment`；**CV-13** 补 `updated_at` **可能缺席**的渲染口径。
+- [审计事件 §6](./docs/platform/audit-events.md) —— 补 `config.update` 的 detail 键
+  （`changed_fields`）与「配置写入的语义」五条（resource_id 是部署 id、只记键名、
+  键名不得叫 `keys`、同事务、`If-Match` 不匹配不写审计）。
+- [契约测试 §11.26](./docs/engineering/testing/contract-testing.md) —— 新增「配置读写的
+  切片用例」：四单元表 + **4** 个系列表 + 两张矩阵；新增 **CT-126**；
+  §13.2 登记 **4** 个系列；§15 改为 `CT-01` ~ `CT-126`；§12 台账行数改为 **138**。
+- [测试策略 §5.1 / §5.2](./docs/engineering/testing/test-strategy.md) —— 场景族表新增
+  「配置读写」一行（**下限 80**），§5.2 补里程碑归属（**M4-6** + **M4-5**）。
+- [工程规范 §5](./docs/engineering/engineering-standards.md) —— 补本切片的**实测水位**
+  （按 ES-42，本轮**不动**任何门槛）。
+
+### 38.7 复现
+
+```bash
+node node_modules/jest/bin/jest.js --testPathPattern='config'
+node node_modules/jest/bin/jest.js --coverage        # 全仓覆盖率（子集跑的数字没有意义，见 §33.4）
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+---
+
+## 39. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 137 条冲突与唯一落点
+- [冲突裁决台账](docs/conflict-ledger.md) —— 138 条冲突与唯一落点
 - [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）

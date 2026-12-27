@@ -56,12 +56,16 @@ export interface ProjectScopeResolver {
    *
    * @param ctx 引导上下文（`project_id` 恒为空串）
    * @param params 路径参数
+   * @param query 查询参数（**可选**）——有些归属只能靠查询参数定位
+   *   （例如配置端点的 `deployment_id`：智能体可被部署到多个项目，
+   *   只有指定了部署才唯一确定归属项目）。
    * @returns 归属项目 id
    * @throws PlatformError 资源不存在时抛资源专属的码
    */
   resolve(
     ctx: RequestContext,
     params: Readonly<Record<string, string | undefined>>,
+    query?: Readonly<Record<string, unknown>>,
   ): Promise<string>;
 }
 
@@ -98,6 +102,7 @@ export class ProjectScopeResolverRegistry {
     token: string,
     ctx: RequestContext,
     params: Readonly<Record<string, string | undefined>>,
+    query?: Readonly<Record<string, unknown>>,
   ): Promise<string> {
     const resolver = this.resolvers.get(token);
     if (resolver === undefined) {
@@ -105,6 +110,6 @@ export class ProjectScopeResolverRegistry {
         reason: `反查器 ${token} 未注册`,
       });
     }
-    return resolver.resolve(ctx, params);
+    return resolver.resolve(ctx, params, query);
   }
 }

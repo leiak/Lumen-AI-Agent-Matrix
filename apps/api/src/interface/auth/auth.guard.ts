@@ -194,6 +194,8 @@ export class AuthGuard implements CanActivate {
       request_id: identity.request_id,
       traceparent: identity.traceparent,
     };
-    return this.scopes.resolve(token, bootstrap, request.params ?? {});
+    // 查询参数一并传下去：有些归属**只能**靠查询参数定位
+    // （配置端点的 `deployment_id`——智能体可被部署到多个项目）。
+    return this.scopes.resolve(token, bootstrap, request.params ?? {}, request.query ?? {});
   }
 }

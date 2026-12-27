@@ -288,6 +288,14 @@ ENUM_CLAIMS = [
         "schema": "AgentDetail",
         "property": "endpoints.contract_mode",
     },
+    {
+        "id": "CE-1.11",
+        "desc": "V-01 配置作用域",
+        "heading": "### 5.4 Tab-4 配置（Config）",
+        "row": r"`data\.scope`",
+        "schema": "AgentConfig",
+        "property": "scope",
+    },
 ]
 
 

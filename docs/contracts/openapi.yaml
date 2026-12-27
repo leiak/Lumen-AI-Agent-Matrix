@@ -1951,12 +1951,23 @@ components:
     # ---------- 配置与事件 ----------
     AgentConfig:
       type: object
+      required: [scope, scope_id, items, version]
       properties:
-        scope: { type: string }
+        scope:
+          type: string
+          enum: [agent, deployment]
+          description: |
+            视图作用域。`deployment` = 锚定在某条部署上；
+            `agent` = 该智能体还没有任何部署时的兜底视图（只合并 platform + tenant 两层）。
         scope_id: { type: string }
         items: { type: object }
-        version: { type: integer }
-        updated_at: { type: string, format: date-time }
+        version:
+          type: integer
+          description: 参与合并的所有配置行的 `version` 之和（"这份配置被改过多少次"）
+        updated_at:
+          type: string
+          format: date-time
+          description: 参与合并的配置行里最新的 `updated_at`；**一行都没有时该字段不出现**
     AgentEvent:
       type: object
       required: [event_type, payload]
@@ -4261,10 +4272,24 @@ paths:
         返回按 platform→tenant→project→environment→deployment→instance
         逐层 deep-merge 的结果（数组整体替换）。
         支持 `If-None-Match` / `ETag`，未变更时返回 304。
+
+        **锚点**（C-144 / SC-32）：路径里没有部署，而部署层配置是**逐部署**的，
+        因此配置视图**锚定在部署上**。`deployment_id` 可选；缺省时按**调用方可见范围内**
+        该智能体的部署条数解析——**0 条** → `scope=agent`（只合并 platform + tenant 两层）；
+        **1 条** → 用它；**≥ 2 条** → `10001 INVALID_PARAM`
+        （`details.field = "deployment_id"`），**不**"随便挑一条"。
+        不属于该智能体或不存在的部署 → `10004 NOT_FOUND`。
       security:
         - agentKey: []
         - userJwt: []
       parameters:
+        - name: deployment_id
+          in: query
+          required: false
+          schema: { type: string }
+          description: |
+            锚定的部署 id（`dep_` + 26 位 ULID）。缺省时按可见部署的唯一性解析；
+            可见部署多于一条时**必须**显式给出，否则 `10001`。
         - name: If-None-Match
           in: header
           schema: { type: string }
@@ -4283,8 +4308,12 @@ paths:
                       data: { $ref: '#/components/schemas/AgentConfig' }
         "304":
           description: 配置未变更
+          headers:
+            ETag: { schema: { type: string } }
+        "400": { $ref: '#/components/responses/BadRequest' }
         "401": { $ref: '#/components/responses/Unauthorized' }
         "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
         "500": { $ref: '#/components/responses/InternalError' }
     put:
       tags: [config]
@@ -4293,8 +4322,34 @@ paths:
       description: |
         写入**部署层**配置项。变更后通过 `config.updated` 事件推送，
         智能体可用 ETag 增量拉取。
+
+        **锚点**（C-144 / SC-32）：与 `getAgentConfig` 同一套解析规则——
+        `deployment_id` 可选；可见部署多于一条时**必须**显式给出，否则 `10001`。
+
+        **部分覆盖**（SC-35）：请求体里**没出现**的键**不动**；
+        要删掉某个键，把它写成 `null`（以 JSON `null` 墓碑落库——`value_json` 是 `NOT NULL`）。
+        `items` **至少一个键**（空对象不构成一次写入），顶层**不接受未知字段**。
+
+        **并发闸门**（SC-36）：`If-Match` 可选；与**当前**合并结果的 ETag 不符 →
+        `409 CONFLICT`（`10005`），`details.current_etag` / `details.expected_etag`，
+        且**不写任何东西**（配置 / 审计 / 事件都不落）。
       security:
         - userJwt: []
+      parameters:
+        - name: deployment_id
+          in: query
+          required: false
+          schema: { type: string }
+          description: |
+            锚定的部署 id（`dep_` + 26 位 ULID）。缺省时按可见部署的唯一性解析；
+            可见部署多于一条时**必须**显式给出，否则 `10001`。
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+          description: |
+            客户端回带的 ETag（乐观并发闸门）。与当前合并结果的 ETag 不符 →
+            `409`（`10005 CONFLICT`），**零写入**；不带则无条件覆盖。
       requestBody:
         required: true
         content:
@@ -4302,11 +4357,18 @@ paths:
             schema:
               type: object
               required: [items]
+              additionalProperties: false
               properties:
-                items: { type: object }
+                items:
+                  type: object
+                  minProperties: 1
+                  description: |
+                    本次要写入的键值对。**没出现的键不动**；值写成 `null` 表示删除该键。
       responses:
         "200":
           description: 成功
+          headers:
+            ETag: { schema: { type: string } }
           content:
             application/json:
               schema:
@@ -4317,7 +4379,8 @@ paths:
                       data: { $ref: '#/components/schemas/AgentConfig' }
         "400": { $ref: '#/components/responses/BadRequest' }
         "403": { $ref: '#/components/responses/Forbidden' }
-
+        "404": { $ref: '#/components/responses/NotFound' }
+        "409": { $ref: '#/components/responses/Conflict' }
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
         "415": { $ref: '#/components/responses/UnsupportedMediaType' }
         "500": { $ref: '#/components/responses/InternalError' }

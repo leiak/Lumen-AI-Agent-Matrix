@@ -382,16 +382,19 @@
 
 **端点**：`GET /v1/agents/{agent_id}/config`（主体：Agent + User，见 [`api-index.md`](../contracts/api-index.md) §3）
 **写端点**：`PUT /v1/agents/{agent_id}/config`（权限点 `config:write`）
+**锚点**：同一智能体有**多条部署**时，请求必须带 `deployment_id`（否则服务端返回
+`10001` + `details.field="deployment_id"`）——控制台要让人**选**要锚定的部署，
+而不是替用户"取第一条"。
 
-| 视图元素   | 字段路径          | 呈现                                                   |
-| ---------- | ----------------- | ------------------------------------------------------ |
-| 配置作用域 | `data.scope`      | 文本（`agent` / `environment` / `project` / `global`） |
-| 作用域 ID  | `data.scope_id`   | 等宽文本                                               |
-| 配置项     | `data.items`      | 自由形状对象 → 键值表                                  |
-| 配置版本   | `data.version`    | 整数（乐观并发：`ETag`）                               |
-| 更新时间   | `data.updated_at` | 时间                                                   |
+| 视图元素   | 字段路径          | 呈现                           |
+| ---------- | ----------------- | ------------------------------ |
+| 配置作用域 | `data.scope`      | 文本（`agent` / `deployment`） |
+| 作用域 ID  | `data.scope_id`   | 等宽文本                       |
+| 配置项     | `data.items`      | 自由形状对象 → 键值表          |
+| 配置版本   | `data.version`    | 整数（乐观并发：`ETag`）       |
+| 更新时间   | `data.updated_at` | 时间                           |
 
-> **规则 CV-13**：配置区必须显示 **`data.version`** 与 **`data.updated_at`**。写入时必须回带 `ETag`（见 [`secrets-config.md`](../security/secrets-config.md)），服务端版本不匹配返回 409，前端提示"他人已修改，请刷新"。
+> **规则 CV-13**：配置区必须显示 **`data.version`** 与 **`data.updated_at`**。`data.scope` 只有 **`agent`**（该智能体还没有任何部署时的兜底视图）与 **`deployment`**（锚定在某条部署上）两个取值——**不是** `environment` / `project` / `global`。`data.updated_at` **可能缺席**（一个配置项都没有时）——缺席要显示"—"，**不是** `1970-01-01`，也**不是**当前时间。写入时必须回带 `ETag`（见 [`secrets-config.md`](../security/secrets-config.md)），服务端版本不匹配返回 409，前端提示"他人已修改，请刷新"。
 >
 > **规则 CV-14**：`data.items` 里的值可能包含 `secret://` 引用。**前端永远不解析 `secret://` 的真实值**，只显示引用串本身并加"密文引用"图标。
 

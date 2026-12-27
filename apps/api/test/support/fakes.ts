@@ -83,6 +83,14 @@ import type {
   DeploymentStatusTransition,
 } from "../../src/application/lifecycle/deployment.repository";
 import type { VersionStatus } from "../../src/domain/lifecycle/version-lifecycle";
+import type {
+  AgentConfigRepository,
+  AgentDeploymentRef,
+  ConfigItemRow,
+  ConfigScope,
+  DeploymentConfigWrite,
+  DeploymentConfigWriteResult,
+} from "../../src/application/config/config.repository";
 
 /**
  * 观测态（切片 D）的夹具与假实现住在 `@agentvisor/health` 包里——
@@ -815,3 +823,144 @@ export const PRINCIPAL_TYPES: readonly PrincipalType[] = [
   "internal",
   "platform",
 ];
+
+// ---------------------------------------------------------------------- 配置
+
+/**
+ * 配置仓储的假实现（`AgentConfigRepository`）。
+ *
+ * 纪律：**必须实现真实端口**（端口一改，测试就编译不过）；
+ * **不做业务判断**——只回放预置答案与记录调用。
+ *
+ * 它住在共享的假实现文件里，是因为**两个测试族**都要用它：
+ * 应用层用例测试（`TC-CONFIG-APP-*`）与 HTTP 表面测试（`TC-CONFIG-HTTP-*`）。
+ * 后者要用**真的**用例（`If-Match` 的 409 判定在用例里，不在控制器里），
+ * 所以它也得有一份假仓储。
+ */
+export class FakeConfigRepository implements AgentConfigRepository {
+  /** 全部配置项行。 */
+  items: ConfigItemRow[] = [];
+  /** 该智能体的部署。 */
+  deployments: AgentDeploymentRef[] = [];
+  /** 调用方作为成员的项目里的部署。 */
+  memberDeployments: AgentDeploymentRef[] = [];
+  /** 部署下的实例 id（合并顺序 = 升序）。 */
+  instances: string[] = [];
+  /** 收到的写入请求。 */
+  readonly writes: DeploymentConfigWrite[] = [];
+  /** 每次 `listItems` 请求的作用域。 */
+  readonly listCalls: (readonly ConfigScope[])[] = [];
+  /** `listAgentDeployments` 收到的项目过滤值。 */
+  readonly projectFilters: (string | undefined)[] = [];
+
+  async listItems(
+    _ctx: RequestContext,
+    scopes: readonly ConfigScope[],
+  ): Promise<readonly ConfigItemRow[]> {
+    this.listCalls.push(scopes);
+    const wanted = new Set(scopes.map((scope) => `${scope.scope_type}/${scope.scope_id}`));
+    return this.items.filter((row) => wanted.has(`${row.scope_type}/${row.scope_id}`));
+  }
+
+  async listAgentDeployments(
+    _ctx: RequestContext,
+    _agentId: string,
+    projectId?: string,
+  ): Promise<readonly AgentDeploymentRef[]> {
+    this.projectFilters.push(projectId);
+    if (projectId === undefined) {
+      return this.deployments;
+    }
+    return this.deployments.filter((item) => item.project_id === projectId);
+  }
+
+  async listAgentDeploymentsForMember(
+    _ctx: RequestContext,
+    _agentId: string,
+    _userId: string,
+  ): Promise<readonly AgentDeploymentRef[]> {
+    return this.memberDeployments;
+  }
+
+  async findDeployment(
+    _ctx: RequestContext,
+    _agentId: string,
+    deploymentId: string,
+  ): Promise<AgentDeploymentRef | null> {
+    return this.deployments.find((item) => item.deployment_id === deploymentId) ?? null;
+  }
+
+  async listInstanceIds(_ctx: RequestContext, _deploymentId: string): Promise<readonly string[]> {
+    return this.instances;
+  }
+
+  async applyDeploymentConfig(
+    _ctx: RequestContext,
+    write: DeploymentConfigWrite,
+  ): Promise<DeploymentConfigWriteResult> {
+    this.writes.push(write);
+    for (const [key, value] of Object.entries(write.items)) {
+      const existing = this.items.find(
+        (row) =>
+          row.scope_type === "deployment" &&
+          row.scope_id === write.deployment_id &&
+          row.key === key,
+      );
+      if (existing === undefined) {
+        this.items.push({
+          scope_type: "deployment",
+          scope_id: write.deployment_id,
+          key,
+          value_json: value,
+          version: 1,
+          updated_at: "2026-12-27T01:00:00.000Z",
+        });
+        continue;
+      }
+      const index = this.items.indexOf(existing);
+      this.items[index] = {
+        ...existing,
+        value_json: value,
+        version: existing.version + 1,
+        updated_at: "2026-12-27T01:00:00.000Z",
+      };
+    }
+    const scopeVersion = this.items
+      .filter((row) => row.scope_type === "deployment" && row.scope_id === write.deployment_id)
+      .reduce((total, row) => total + row.version, 0);
+    return {
+      scope_version: scopeVersion,
+      items: this.items.filter(
+        (row) => row.scope_type === "deployment" && row.scope_id === write.deployment_id,
+      ),
+    };
+  }
+}
+
+/** 造一条部署引用。 */
+export function configDeployment(overrides: Partial<AgentDeploymentRef> = {}): AgentDeploymentRef {
+  return {
+    deployment_id: FIXTURE.deployment_id,
+    project_id: FIXTURE.project_id,
+    environment_id: FIXTURE.environment_id,
+    ...overrides,
+  };
+}
+
+/** 造一条配置项行。 */
+export function configRow(
+  scope_type: ConfigItemRow["scope_type"],
+  scope_id: string,
+  key: string,
+  value_json: unknown,
+  version = 1,
+): ConfigItemRow {
+  return {
+    scope_type,
+    scope_id,
+    key,
+    value_json,
+    version,
+    updated_at: "2026-12-27T00:00:00.000Z",
+  };
+}

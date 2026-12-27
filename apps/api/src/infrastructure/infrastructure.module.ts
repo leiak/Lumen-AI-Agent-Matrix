@@ -63,6 +63,7 @@ import { PostgresTopologyRepository } from "./observability/postgres-topology.re
 import { LokiLogQuery } from "./observability/loki-log-query";
 import { PrometheusMetricQuery } from "@agentvisor/metrics";
 import { PostgresAgentCatalogRepository } from "./catalog/postgres-agent-catalog.repository";
+import { PostgresConfigRepository } from "./config/postgres-config.repository";
 import { PostgresDeploymentRepository } from "./lifecycle/postgres-deployment.repository";
 import { PostgresVersionLifecycleRepository } from "./lifecycle/postgres-version-lifecycle.repository";
 import { PostgresIdempotencyStore } from "./registration/postgres-idempotency.store";
@@ -263,6 +264,13 @@ function buildSecretCipher(): SecretCipher {
       provide: PostgresDeploymentRepository,
       useFactory: (pool: Pool): PostgresDeploymentRepository =>
         new PostgresDeploymentRepository(pool),
+      inject: [DATABASE_POOL],
+    },
+
+    // ---- 配置（6 层继承的读写）----
+    {
+      provide: PostgresConfigRepository,
+      useFactory: (pool: Pool): PostgresConfigRepository => new PostgresConfigRepository(pool),
       inject: [DATABASE_POOL],
     },
 
@@ -551,6 +559,7 @@ function buildSecretCipher(): SecretCipher {
     PostgresVersionLifecycleRepository,
     PostgresAgentCatalogRepository,
     PostgresDeploymentRepository,
+    PostgresConfigRepository,
     PostgresHealthEvidenceRepository,
     PostgresAgentInstanceRepository,
     PostgresAgentProjectScopeRepository,

@@ -241,6 +241,7 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `member.add` / `member.remove`                     | `user_id`、`role`                                                                                                                                                     |
 | `member.role_change`                               | `user_id`、`from_role`、`to_role`                                                                                                                                     |
 | `deployment.enable` / `deployment.disable`         | `from_status`、`to_status`、`reason`（可选）                                                                                                                          |
+| `config.update`                                    | `agent_id`、`deployment_id`、`scope`、`scope_id`、`changed_fields`（**只有键名**——`before` / `after` 快照**不写**，值里可能有 `secret://` 引用）                      |
 | `agent.offline` / `agent.online`                   | `reason`（可选）                                                                                                                                                      |
 | `credential.*`                                     | `credential_type`、`direction`、`key_prefix`、`rotated_from`                                                                                                          |
 | `agent.invoke` / `agent.debug_invoke`              | `call_kind`、`result`、`duration_ms`、`biz_code`（**当前实现只写这四个**——A-15 白名单；`http_status` / `capability` / `version_id` 为**预留**，尚未写入）             |
@@ -282,6 +283,20 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 - `deployment.enable` / `deployment.disable` 记录**部署期望态**迁移：`from_status` 是迁移前的期望态，`to_status` 是迁移后的期望态（`enabled` / `disabled`）。这一组键**优先于** `*.disable` 通配组（`reason` 仍是可选键），因为迁移类动作必须能回答"从什么态迁到了什么态"。**目标态幂等命中时不写审计**（状态没变就没有状态变更事件）。
 - 部署期望态迁移的审计 `resource_type = deployment`、`resource_id = deployment_id`（**不是** `agent_id`）——灰度期一个智能体有多条部署，按智能体聚合会丢失粒度。
 - `agent.offline` / `agent.online` 是**观测侧**的人工覆盖动作（对应 `offlineAgent` / `onlineAgent`），**不改期望态**。它们与 `deployment.enable` / `deployment.disable` 是两回事：`deployment.*` 记录期望态迁移，`agent.offline` / `agent.online` 记录人工干预的观测证据。
+
+**配置写入的语义**（C-144）：
+
+- `config.update` 由 `PUT /v1/agents/{agent_id}/config` 写入，`resource_type = config`、
+  `resource_id = deployment_id`（**不是** `agent_id`——部署层配置是**逐部署**的，
+  按智能体聚合会丢粒度）。
+- `detail.changed_fields` 只列**本次实际提交**的键名（**不含值**）。值里可能有
+  `secret://` 引用，把值写进审计详情等于把密钥名泄进审计流水（SC-11 / A-16）。
+- 键名**不得**叫 `keys`：脱敏管线按"键名含 `key`"**整体删除**该键（A-39），
+  叫 `keys` 会被自己的脱敏规则删掉——审计里就什么都不剩了。因此用
+  `changed_fields`（与 `deployment.update` 同一口径）。
+- 审计、配置写入与发件箱事件（`config.updated`）在**同一个事务**里落库
+  （ADR-0010 决策 1 / SC-37）；事务回滚时三者**都不落**。
+- `If-Match` 不匹配 → **409**，**不写审计**——配置没动过，就没有"配置动过"这回事。
 
 **成员动作的语义**：
 
