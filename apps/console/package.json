@@ -15,6 +15,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@agentvisor/alert": "workspace:*",
     "@agentvisor/protocol": "workspace:*",
     "@tanstack/react-query": "^5.108.9",
     "echarts": "^5.6.0",

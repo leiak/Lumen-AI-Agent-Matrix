@@ -249,6 +249,9 @@ importers:
 
   apps/console:
     dependencies:
+      '@agentvisor/alert':
+        specifier: workspace:*
+        version: link:../../packages/alert
       '@agentvisor/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol

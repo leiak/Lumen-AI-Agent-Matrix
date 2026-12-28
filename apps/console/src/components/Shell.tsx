@@ -38,6 +38,9 @@ const NAV_ITEMS: readonly { readonly path: string; readonly labelKey: string }[]
   { path: "overview", labelKey: "nav.overview" },
   { path: "agents", labelKey: "nav.agents" },
   { path: "calls", labelKey: "nav.calls" },
+  { path: "topology", labelKey: "nav.topology" },
+  { path: "alerts", labelKey: "nav.alerts" },
+  { path: "alert-rules", labelKey: "nav.alert.rules" },
   { path: "audit-events", labelKey: "nav.audit" },
   { path: "events", labelKey: "nav.events" },
 ];

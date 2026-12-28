@@ -16,7 +16,8 @@
     "moduleResolution": "Bundler",
     "baseUrl": ".",
     "paths": {
-      "@agentvisor/protocol": ["../../packages/protocol/src/index.ts"]
+      "@agentvisor/protocol": ["../../packages/protocol/src/index.ts"],
+      "@agentvisor/alert/domain": ["../../packages/alert/src/domain/index.ts"]
     }
   },
   "include": [

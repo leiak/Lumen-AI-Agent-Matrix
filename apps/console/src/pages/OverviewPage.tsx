@@ -17,7 +17,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 
-import { isKnownErrorCode } from "@agentvisor/protocol";
+import { getErrorMeta, isKnownErrorCode } from "@agentvisor/protocol";
 
 import { listAlerts } from "../api/alerts";
 import { useApiClient } from "../api/ApiContext";
@@ -379,15 +379,21 @@ function MetricCard({
  * **不是**饼图（VS-14）。条长按 `count` 相对最大值缩放，
  * 同时**每条都给出数值**——精确读数必须能落到数字上（VS-15）。
  *
- * ## 错误码按**标识符**呈现
+ * ## 错误码：**文案 + 标识符**两样都给
  *
- * 错误码是码表里的**标识符**，不是可本地化的文案（VS-28），
- * 所以这里显示原始码值而不是把它翻成散文。
- * 不在码表里的码（历史遗留）额外标注"未知错误码"，
+ * §3.2 要求错误码"关联码表翻译为文案"：光给一个 `10001`，运维看不懂。
+ * 所以每条给两样：
+ *
+ * - **文案** = 码表的 `name_zh` / `name_en`（按当前语言选）——
+ *   那是码表**自带**的双语名，不是控制台自造的翻译；
+ * - **标识符** = 原始码值，等宽呈现、**不本地化**（VS-28）——
+ *   排障时要能直接把它抄进工单。
+ *
+ * 不在码表里的码（历史遗留）只显示原始码值，额外标注"未知错误码"，
  * **不得**丢弃该条、也**不得**白屏（CV-08）。
  */
 function TopErrors({ items }: { items: readonly { code: number; count: number }[] }): JSX.Element {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (items.length === 0) {
     return (
       <section className="vs-card vs-overview__errors">
@@ -403,25 +409,37 @@ function TopErrors({ items }: { items: readonly { code: number; count: number }[
     <section className="vs-card vs-overview__errors">
       <h2 className="vs-card__title">{t("overview.errors.title")}</h2>
       <ul className="vs-overview__bars">
-        {items.map((item) => (
-          <li className="vs-overview__bar" key={item.code}>
-            <span className="vs-overview__bar-label" title={String(item.code)}>
-              {item.code}
-            </span>
-            <span className="vs-overview__bar-track">
-              <span
-                className="vs-overview__bar-fill"
-                style={{ width: max === 0 ? "0%" : `${(item.count / max) * 100}%` }}
-              />
-            </span>
-            <span className="vs-num">{item.count}</span>
-            {!isKnownErrorCode(item.code) ? (
-              <span className="vs-muted vs-overview__bar-unknown">
-                {t("overview.errors.unknown.code")}
+        {items.map((item) => {
+          const meta = getErrorMeta(item.code);
+          const known = isKnownErrorCode(item.code);
+          const text = known
+            ? locale === "zh-CN"
+              ? (meta?.nameZh ?? String(item.code))
+              : (meta?.nameEn ?? String(item.code))
+            : String(item.code);
+          return (
+            <li className="vs-overview__bar" key={item.code}>
+              <span className="vs-overview__bar-label" title={String(item.code)}>
+                {text}
               </span>
-            ) : null}
-          </li>
-        ))}
+              <span className="vs-overview__bar-code">
+                {known ? <code className="vs-code">{item.code}</code> : null}
+              </span>
+              <span className="vs-overview__bar-track">
+                <span
+                  className="vs-overview__bar-fill"
+                  style={{ width: max === 0 ? "0%" : `${(item.count / max) * 100}%` }}
+                />
+              </span>
+              <span className="vs-num">{item.count}</span>
+              {!known ? (
+                <span className="vs-muted vs-overview__bar-unknown">
+                  {t("overview.errors.unknown.code")}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

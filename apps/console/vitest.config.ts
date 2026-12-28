@@ -30,6 +30,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@agentvisor/protocol": resolve(__dirname, "../../packages/protocol/src/index.ts"),
+      // 与 `vite.config.ts` 保持同源：测试里跑的必须和浏览器里跑的是同一份源码。
+      "@agentvisor/alert/domain": resolve(__dirname, "../../packages/alert/src/domain/index.ts"),
     },
   },
   test: {

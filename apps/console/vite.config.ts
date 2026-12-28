@@ -81,6 +81,13 @@ export default defineConfig({
       // 指向 **源码**而不是 `dist`——避免"改了协议包但没重新构建"时
       // 前端悄悄用着旧常量。
       "@agentvisor/protocol": resolve(__dirname, "../../packages/protocol/src/index.ts"),
+      // 告警能力表（`ALERT_CAPABILITIES` 等）是**平台能力名的唯一真源**，
+      // `apps/api`（规则 CRUD）与 `apps/worker-alert`（评估循环）共用同一份。
+      // 控制台也直接引它，而不是抄一份——抄一份就多一个会漂移的地方，
+      // 而漂移的代价是用户写出平台 Prometheus 里不存在的 metric，规则永远不触发
+      // （正是 C-29 / 规则 CV-25 要防的事）。
+      // 同样指向**源码**，理由与 `@agentvisor/protocol` 一致。
+      "@agentvisor/alert/domain": resolve(__dirname, "../../packages/alert/src/domain/index.ts"),
     },
   },
   server: {

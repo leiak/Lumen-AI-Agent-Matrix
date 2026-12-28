@@ -143,6 +143,24 @@ describe("V-01 项目概览页", () => {
     expect(within(first as HTMLElement).getByText("12")).toBeInTheDocument();
   });
 
+  it("§3.2：错误码给「文案 + 标识符」两样，标识符不本地化", async () => {
+    const { container } = renderWithProviders(<OverviewPage />, {
+      routePattern: "/projects/:projectId/overview",
+      route: `/projects/${TEST_PROJECT_ID}/overview`,
+      fetchImpl: overviewFetch(OVERVIEW),
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "智能体平台" });
+
+    const bars = Array.from(container.querySelectorAll(".vs-overview__bar"));
+    // 文案取自码表自带的 `name_zh`——运维看到的是"平台内部错误"而不是 50001。
+    expect(within(bars[0] as HTMLElement).getByText("平台内部错误")).toBeInTheDocument();
+    // 标识符仍然是原始码值（VS-28：标识符不本地化）。
+    expect(
+      within(bars[0] as HTMLElement).getByText(String(ERROR_CODES.INTERNAL_ERROR)),
+    ).toBeInTheDocument();
+  });
+
   it("CV-08：码表外的错误码保留并标注「未知错误码」", async () => {
     const { container } = renderWithProviders(<OverviewPage />, {
       routePattern: "/projects/:projectId/overview",

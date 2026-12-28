@@ -31,6 +31,14 @@ export interface RenderWithProvidersOptions {
    * 否则第一次请求会拿到 `undefined`，测出来的行为是"未处理异常"而不是产品行为。
    */
   fetchImpl?: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  /**
+   * 额外注册的路由元素。
+   *
+   * 断言"页面跳走了"时需要**目标页**也有路由，否则 `MemoryRouter` 匹配不到
+   * 任何路由，页面直接消失——那样的断言分不清"跳对了"与"跳到不存在的地址"。
+   * 传一个包含若干 `<Route>` 的片段即可。
+   */
+  extraRoutes?: ReactElement;
 }
 
 export interface RenderWithProvidersResult extends RenderResult {
@@ -61,6 +69,7 @@ export function renderWithProviders(
           <MemoryRouter initialEntries={[options.route]}>
             <Routes>
               <Route path={options.routePattern} element={ui} />
+              {options.extraRoutes}
             </Routes>
           </MemoryRouter>
         </ApiProvider>

@@ -26,6 +26,8 @@ import { DEFAULT_PROJECT_ID } from "./config/env";
 import { I18nProvider } from "./i18n/I18nContext";
 import { AgentListPage } from "./pages/AgentListPage";
 import { AgentDetailPage } from "./pages/AgentDetailPage";
+import { AlertListPage } from "./pages/AlertListPage";
+import { AlertRuleListPage } from "./pages/AlertRuleListPage";
 import { AuditEventListPage } from "./pages/AuditEventListPage";
 import { CallListPage } from "./pages/CallListPage";
 import { CallTracePage } from "./pages/CallTracePage";
@@ -34,6 +36,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { TaskDetailPage } from "./pages/TaskDetailPage";
+import { TopologyPage } from "./pages/TopologyPage";
 
 /**
  * 查询客户端。
@@ -178,6 +181,30 @@ function AppRoutes(): JSX.Element {
         element={
           <ProjectShell>
             <EventStreamPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/topology"
+        element={
+          <ProjectShell>
+            <TopologyPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/alerts"
+        element={
+          <ProjectShell>
+            <AlertListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/alert-rules"
+        element={
+          <ProjectShell>
+            <AlertRuleListPage />
           </ProjectShell>
         }
       />

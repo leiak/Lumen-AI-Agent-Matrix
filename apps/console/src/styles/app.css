@@ -1045,7 +1045,7 @@ span.vs-conclusion__verdict {
 
 .vs-overview__bar {
   display: grid;
-  grid-template-columns: 6ch 1fr 6ch auto;
+  grid-template-columns: minmax(6ch, max-content) 5ch 1fr 6ch auto;
   align-items: center;
   gap: var(--vs-space-2);
 }
@@ -1055,11 +1055,17 @@ span.vs-conclusion__verdict {
   font-size: var(--vs-fs-xs);
 }
 
+/* 文案：码表自带的 name_zh / name_en。 */
 .vs-overview__bar-label {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--vs-fs-sm);
   color: var(--vs-fg-secondary);
   text-align: right;
+}
+
+/* 标识符：原始码值，不本地化（VS-28）。 */
+.vs-overview__bar-code {
+  font-size: var(--vs-fs-xs);
+  color: var(--vs-fg-muted);
 }
 
 .vs-overview__bar-track {
@@ -1174,4 +1180,186 @@ span.vs-conclusion__verdict {
 .vs-badge--actor-agent {
   background: var(--vs-badge-success-bg);
   color: var(--vs-badge-success-fg);
+}
+
+/* ---- 告警状态徽章（V-07）---- */
+
+/* firing 用告警色（坏消息）；resolved 用成功色；acked 用中性色——
+   三者必须一眼可分（VS-09），否则"已确认"和"已恢复"会被混为一谈。 */
+.vs-badge--alert-status-firing {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+.vs-badge--alert-status-resolved {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--alert-status-acked {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+/* ---- 拓扑画布（V-04）---- */
+
+.vs-topology {
+  margin: 0 0 var(--vs-space-4);
+  padding: var(--vs-space-3);
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+  overflow-x: auto;
+}
+
+.vs-topology__canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.vs-topology__node {
+  cursor: pointer;
+}
+
+.vs-topology__node:focus {
+  outline: 2px solid var(--vs-state-info);
+  outline-offset: 2px;
+}
+
+.vs-topology__node-box {
+  fill: var(--vs-bg-card);
+  stroke: var(--vs-border-strong);
+  stroke-width: 1;
+}
+
+.vs-topology__node--agent .vs-topology__node-box {
+  stroke: var(--vs-state-info);
+}
+
+.vs-topology__node--dependency .vs-topology__node-box {
+  stroke-dasharray: 4 3;
+}
+
+.vs-topology__node-label {
+  fill: var(--vs-fg-primary);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-topology__node-type {
+  fill: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-xs);
+}
+
+/* 线型是**主要**区分手段（CV-18 / CV-50）：声明依赖 = 实线，观测依赖 = 虚线。
+   颜色只是辅助——色觉障碍用户也要能分辨两类依赖。 */
+.vs-topology__edge {
+  fill: none;
+  stroke: var(--vs-fg-muted);
+  stroke-width: 1.5;
+}
+
+.vs-topology__edge--depends-on {
+  stroke: var(--vs-state-info);
+}
+
+.vs-topology__edge--invokes {
+  stroke: var(--vs-fg-secondary);
+  stroke-dasharray: 6 4;
+}
+
+.vs-topology__edge--deploys {
+  stroke: var(--vs-fg-muted);
+}
+
+.vs-topology__edge--selected {
+  stroke-width: 3;
+}
+
+.vs-topology__edge:hover {
+  stroke-width: 3;
+}
+
+.vs-topology__arrow--deploys {
+  fill: var(--vs-fg-muted);
+}
+
+.vs-topology__arrow--depends-on {
+  fill: var(--vs-state-info);
+}
+
+.vs-topology__arrow--invokes {
+  fill: var(--vs-fg-secondary);
+}
+
+/* 图例：与画布用同样的线型画一遍，用户不必靠颜色去猜。 */
+.vs-topology__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vs-space-4);
+  margin: 0 0 var(--vs-space-3);
+  font-size: var(--vs-fs-sm);
+  color: var(--vs-fg-secondary);
+}
+
+.vs-topology__legend-title {
+  font-weight: 600;
+  color: var(--vs-fg-primary);
+}
+
+.vs-topology__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--vs-space-2);
+}
+
+.vs-topology__legend-line {
+  display: inline-block;
+  width: 32px;
+  border-top: 2px solid var(--vs-fg-muted);
+}
+
+.vs-topology__legend-line--depends-on {
+  border-top-color: var(--vs-state-info);
+}
+
+.vs-topology__legend-line--invokes {
+  border-top-color: var(--vs-fg-secondary);
+  border-top-style: dashed;
+}
+
+.vs-topology__detail {
+  margin: 0 0 var(--vs-space-4);
+  padding: var(--vs-space-3);
+  background: var(--vs-bg-card);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-topology__detail-label {
+  margin: 0 0 var(--vs-space-2);
+  font-weight: 600;
+}
+
+/* 定义列表在网格布局里的边距归零（dt / dd 的浏览器默认缩进会撑破布局）。 */
+.vs-field-grid dt,
+.vs-field-grid dd {
+  margin: 0;
+}
+
+/* ---- 告警规则（V-07b）---- */
+
+/* 指标字典：把平台能力表整张列出来（CV-25）。 */
+.vs-alert-dictionary {
+  margin-top: var(--vs-space-4);
+  padding-top: var(--vs-space-3);
+  border-top: 1px solid var(--vs-border);
+}
+
+.vs-code--wrap {
+  margin: var(--vs-space-1) 0 0;
+  padding: var(--vs-space-1) var(--vs-space-2);
+  display: inline-block;
+  font-size: var(--vs-fs-xs);
 }
