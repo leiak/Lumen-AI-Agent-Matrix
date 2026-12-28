@@ -178,6 +178,32 @@ CONSOLE_ENUM_TYPES = [
         "schema": "Task",
         "property": "status",
     },
+    {
+        "id": "CE-2b",
+        "desc": "控制台 OrchestrationStatus 闭集 ≡ openapi Orchestration.status.enum",
+        "file": os.path.join("apps", "console", "src", "api", "orchestrations.ts"),
+        "pattern": r"export\s+const\s+ORCHESTRATION_STATUSES\s*=\s*\[([^\]]+)\]",
+        "schema": "Orchestration",
+        "property": "status",
+    },
+    {
+        "id": "CE-2c",
+        "desc": "控制台 OrchestrationExecutionStatus 闭集 ≡ openapi OrchestrationExecution.status.enum",
+        "file": os.path.join("apps", "console", "src", "api", "orchestrations.ts"),
+        "pattern": (
+            r"export\s+const\s+ORCHESTRATION_EXECUTION_STATUSES\s*=\s*\[([^\]]+)\]"
+        ),
+        "schema": "OrchestrationExecution",
+        "property": "status",
+    },
+    {
+        "id": "CE-2d",
+        "desc": "控制台 NodeStateStatus 闭集 ≡ openapi OrchestrationExecution.node_states[].status.enum",
+        "file": os.path.join("apps", "console", "src", "api", "orchestrations.ts"),
+        "pattern": r"export\s+const\s+NODE_STATE_STATUSES\s*=\s*\[([^\]]+)\]",
+        "schema": "OrchestrationExecution",
+        "property": "node_states[].status",
+    },
 ]
 
 # i18n 枚举文案键前缀 → 契约 schema 的属性（必须**覆盖每一个**枚举值）。
@@ -188,6 +214,39 @@ CONSOLE_I18N_ENUMS = [
         "prefix": "enum.task.status.",
         "schema": "Task",
         "property": "status",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3b",
+        "desc": "i18n 枚举文案键覆盖 openapi Orchestration.status.enum 的每个值",
+        "prefix": "enum.orchestration.status.",
+        "schema": "Orchestration",
+        "property": "status",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3c",
+        "desc": "i18n 枚举文案键覆盖 openapi OrchestrationExecution.status.enum 的每个值",
+        "prefix": "enum.orchestration.execution.status.",
+        "schema": "OrchestrationExecution",
+        "property": "status",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3d",
+        "desc": "i18n 枚举文案键覆盖 openapi OrchestrationExecution.node_states[].status.enum 的每个值",
+        "prefix": "enum.orchestration.node.status.",
+        "schema": "OrchestrationExecution",
+        "property": "node_states[].status",
         "files": [
             os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
             os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
@@ -296,18 +355,69 @@ ENUM_CLAIMS = [
         "schema": "AgentConfig",
         "property": "scope",
     },
+    {
+        "id": "CE-1.12",
+        "desc": "V-09 编排状态（列表）",
+        "heading": "### 11.1 定义列表",
+        "row": r"\|\s*状态\s*\|\s*`data\.items\[\]\.status`",
+        "schema": "Orchestration",
+        "property": "status",
+    },
+    {
+        "id": "CE-1.13",
+        "desc": "V-09 编排状态（详情）",
+        "heading": "### 11.2 详情与执行",
+        "row": r"\|\s*状态\s*\|\s*`data\.status`",
+        "schema": "Orchestration",
+        "property": "status",
+    },
+    {
+        "id": "CE-1.14",
+        "desc": "V-09b 编排执行状态",
+        "heading": "### 11.2 详情与执行",
+        "row": r"\|\s*状态\s*\|\s*`data\.items\[\]\.status`",
+        "schema": "OrchestrationExecution",
+        "property": "status",
+    },
+    {
+        "id": "CE-1.15",
+        "desc": "V-09b 节点状态",
+        "heading": "### 11.2 详情与执行",
+        "row": r"`data\.items\[\]\.node_states\[\]\.status`",
+        "schema": "OrchestrationExecution",
+        "property": "node_states[].status",
+    },
 ]
 
 
 def schema_enum_path(schemas, schema_name, prop_path):
-    """按点号路径取属性（含内联嵌套属性，如 `endpoints.contract_mode`）。"""
+    """
+    按点号路径取属性的 enum 值。
+
+    支持三种写法：
+
+    - `status` —— 直接属性；
+    - `endpoints.contract_mode` —— 内联嵌套对象；
+    - `node_states[].status` —— **数组元素**上的具名属性。
+
+    数组下钻是必需的：`node_states[]` 的元素在契约里是**内联**对象，
+    不是具名 schema，只有沿着 `items` 往下走才拿得到它的 `enum`。
+    """
     node = {"properties": schema_props(schemas, schema_name)}
     for seg in prop_path.split("."):
         props = node.get("properties") or {}
-        value = props.get(seg)
+        is_array = seg.endswith("[]")
+        key = seg[:-2] if is_array else seg
+        value = props.get(key)
         if not isinstance(value, dict):
             return []
-        node = value
+        if is_array:
+            items = value.get("items")
+            if not isinstance(items, dict):
+                return []
+            node = items
+        else:
+            node = value
     enum = node.get("enum")
     if not isinstance(enum, list):
         return []
@@ -399,7 +509,7 @@ def check_console_enum_types(schemas):
             problems.append((claim["id"], "源码里找不到 %s" % claim["pattern"]))
             continue
         values = set(re.findall(r'"([^"]+)"', m.group(1)))
-        expected = set(schema_enum(schemas, claim["schema"], claim["property"]))
+        expected = set(schema_enum_path(schemas, claim["schema"], claim["property"]))
         if values != expected:
             problems.append(
                 (
@@ -414,7 +524,7 @@ def check_console_enum_types(schemas):
 def check_i18n_enum_keys(schemas):
     problems = []
     for claim in CONSOLE_I18N_ENUMS:
-        expected = schema_enum(schemas, claim["schema"], claim["property"])
+        expected = schema_enum_path(schemas, claim["schema"], claim["property"])
         for rel in claim["files"]:
             path = os.path.join(ROOT, rel)
             try:

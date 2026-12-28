@@ -34,6 +34,8 @@ import { CallTracePage } from "./pages/CallTracePage";
 import { EventStreamPage } from "./pages/EventStreamPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { OrchestrationDetailPage } from "./pages/OrchestrationDetailPage";
+import { OrchestrationListPage } from "./pages/OrchestrationListPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { TaskDetailPage } from "./pages/TaskDetailPage";
 import { TopologyPage } from "./pages/TopologyPage";
@@ -197,6 +199,31 @@ function AppRoutes(): JSX.Element {
         element={
           <ProjectShell>
             <AlertListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/orchestrations"
+        element={
+          <ProjectShell>
+            <OrchestrationListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/orchestrations/:orchestrationId"
+        element={
+          <ProjectShell>
+            <OrchestrationDetailPage />
+          </ProjectShell>
+        }
+      />
+      {/* 执行记录区的深链（console-views §11.2）：与详情同一个页面。 */}
+      <Route
+        path="/projects/:projectId/orchestrations/:orchestrationId/executions"
+        element={
+          <ProjectShell>
+            <OrchestrationDetailPage />
           </ProjectShell>
         }
       />

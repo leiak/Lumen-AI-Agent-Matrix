@@ -3953,10 +3953,15 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [items, page, page_size, total, has_next]
                         properties:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/CallRecord' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
         "403": { $ref: '#/components/responses/Forbidden' }
 
         "500": { $ref: '#/components/responses/InternalError' }
@@ -4112,10 +4117,15 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [items, page, page_size, total, has_next]
                         properties:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/AlertRule' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
         "403": { $ref: '#/components/responses/Forbidden' }
         "500": { $ref: '#/components/responses/InternalError' }
     post:
@@ -4220,10 +4230,15 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [items, page, page_size, total, has_next]
                         properties:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/Alert' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
         "403": { $ref: '#/components/responses/Forbidden' }
 
         "500": { $ref: '#/components/responses/InternalError' }
@@ -4301,10 +4316,15 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [items, page, page_size, total, has_next]
                         properties:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/AuditEvent' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
         "403": { $ref: '#/components/responses/Forbidden' }
 
         "500": { $ref: '#/components/responses/InternalError' }
@@ -4563,10 +4583,15 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [items, page, page_size, total, has_next]
                         properties:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/Orchestration' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
         "403": { $ref: '#/components/responses/Forbidden' }
         "500": { $ref: '#/components/responses/InternalError' }
     post:
@@ -4768,10 +4793,15 @@ paths:
                     properties:
                       data:
                         type: object
+                        required: [items, page, page_size, total, has_next]
                         properties:
                           items:
                             type: array
                             items: { $ref: '#/components/schemas/OrchestrationExecution' }
+                          page: { type: integer, minimum: 1 }
+                          page_size: { type: integer, minimum: 1, maximum: 200 }
+                          total: { type: integer, minimum: 0 }
+                          has_next: { type: boolean }
         "403": { $ref: '#/components/responses/Forbidden' }
         "404": { $ref: '#/components/responses/NotFound' }
 

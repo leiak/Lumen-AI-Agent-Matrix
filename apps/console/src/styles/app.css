@@ -1363,3 +1363,160 @@ span.vs-conclusion__verdict {
   display: inline-block;
   font-size: var(--vs-fs-xs);
 }
+
+/* ---- 编排（V-09 / V-09b）---- */
+
+/* 编排自身的**期望态**（`draft` / `active` / `disabled` / `archived`）。 */
+.vs-badge--orchestration-draft {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--orchestration-active {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--orchestration-disabled {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--orchestration-archived {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+/* 执行态**镜像**（CV-27）：刻意用**另一套**徽章，
+   免得与编排自身的期望态混成同一件事——平台不是执行引擎。 */
+.vs-badge--orchestration-execution-running {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--orchestration-execution-completed {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--orchestration-execution-failed {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+.vs-badge--orchestration-execution-canceled {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--orchestration-execution-timeout {
+  background: var(--vs-badge-warning-bg);
+  color: var(--vs-badge-warning-fg);
+}
+
+/* 节点状态（执行态镜像里的单个节点）。 */
+.vs-badge--orchestration-node-pending {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--orchestration-node-running {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--orchestration-node-succeeded {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--orchestration-node-failed {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+.vs-badge--orchestration-node-skipped {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--orchestration-node-canceled {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--orchestration-node-unknown {
+  background: var(--vs-badge-unknown-bg);
+  color: var(--vs-badge-unknown-fg);
+}
+
+/* 幂等键输入：与按钮同一行，标签在上、输入在下。 */
+.vs-orchestration__idempotency {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+  min-width: 220px;
+}
+
+.vs-orchestration__idempotency-hint {
+  margin: var(--vs-space-2) 0 0;
+  font-size: var(--vs-fs-xs);
+}
+
+.vs-orchestration__run-result {
+  margin-top: var(--vs-space-3);
+}
+
+.vs-orchestration__run-hint {
+  margin: 0 0 var(--vs-space-2);
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+}
+
+/* 校验结果：通过 / 不通过两态视觉可区分（VS-23）。 */
+.vs-orchestration__validation {
+  margin-top: var(--vs-space-3);
+  padding: var(--vs-space-3);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-orchestration__validation--ok {
+  border-color: var(--vs-state-success);
+  color: var(--vs-state-success);
+}
+
+.vs-orchestration__validation--failed {
+  border-color: var(--vs-state-danger);
+}
+
+.vs-orchestration__validation-title {
+  margin: 0 0 var(--vs-space-2);
+  color: var(--vs-state-danger);
+  font-weight: 600;
+}
+
+.vs-orchestration__validation-list {
+  margin: 0;
+  padding-left: var(--vs-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+}
+
+/* 节点状态时间线：每行一个节点，缺字段也不丢整行。 */
+.vs-orchestration__node-states {
+  margin: var(--vs-space-2) 0 0;
+  padding-left: var(--vs-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+  font-size: var(--vs-fs-xs);
+}
+
+.vs-orchestration__node-states li {
+  display: flex;
+  align-items: center;
+  gap: var(--vs-space-2);
+}

@@ -55,6 +55,11 @@
 | 自举凭证   | V-13  | `/projects/:projectId/bootstrap-credentials`            | `bootstrap_credential:read` | `GET /v1/projects/{project_id}/bootstrap-credentials`                  |
 
 > **规则 CV-02**：视图与端点**一对一**。本文 §14 给出完整对照，任何新增端点若没有对应视图（或不属于本文覆盖范围，如机器对机器端点）必须在 §14 的"非控制台端点"清单中显式列出。
+>
+> **编排的路由补充**：编排的**详情**与**执行记录**是**同一个页面**——
+> `/projects/:projectId/orchestrations/:orcId`；`/projects/:projectId/orchestrations/:orcId/executions`
+> 是同一页面的**执行记录区**深链（V-09b）。一个端点对一个视图的约束（CV-02）不受影响：
+> 详情端点与执行记录端点各有各的视图，只是**画在同一张页面上**（详见 §11.2）。
 
 ---
 
@@ -169,6 +174,19 @@
 >
 > 机器校验落在 [`_check_console_coverage.py`](./_check_console_coverage.py) 的 **CE-1~CE-3**：
 > CE-1 核对本文档的枚举声称，CE-2 核对前端代码的联合类型，CE-3 核对 i18n 文案键的覆盖。
+
+### 2.8 列表的操作列（全局约定）
+
+表格里编号为 `#` 的是**数据列**。当一个列表需要"跳到详情"的入口时，**统一**在最末追加一列「操作」：
+
+| 列   | 列头   | 内容                                               | 说明                                      |
+| ---- | ------ | -------------------------------------------------- | ----------------------------------------- |
+| 操作 | `操作` | 只读视图放「查看详情」链接；可写视图放行内动作按钮 | 排在**全部**数据列之后，**不占** `#` 编号 |
+
+> **规则 CV-52**：「操作」列是行级入口的**全局唯一位置**。不得把某个数据列本身做成链接来充当"跳到详情"的入口，也不得在数据列之间插入额外的列。操作列里动作的**可用性**由服务端 403 裁决，前端**不预判**（与 §4.2 同一口径）。
+>
+> **例外**：各列**自带**链接的只读列表**不追加**「操作」列——它们没有"跳到详情"的需求
+> （如 V-05b 的链路列表、V-09b 的执行记录表）。
 
 ---
 
@@ -767,17 +785,20 @@
 **端点**：`GET /v1/projects/{project_id}/orchestrations`
 **响应**：`data.items[]` = `Orchestration`
 
-| #   | 列标题   | 字段路径                      | 说明                                       |
-| --- | -------- | ----------------------------- | ------------------------------------------ |
-| 1   | 编排 ID  | `data.items[].id`             | 等宽截断                                   |
-| 2   | 名称     | `data.items[].name`           | 文本                                       |
-| 3   | 版本     | `data.items[].version`        | 文本                                       |
-| 4   | 状态     | `data.items[].status`         | 徽章：`draft` / `published` / `archived`   |
-| 5   | 环境     | `data.items[].environment_id` | 文本                                       |
-| 6   | 项目     | `data.items[].project_id`     | 文本                                       |
-| 7   | DSL      | `data.items[].dsl`            | 只读摘要（节点数 / 边数）；完整 DSL 在详情 |
-| 8   | 创建时间 | `data.items[].created_at`     | 时间                                       |
-| 9   | 更新时间 | `data.items[].updated_at`     | 时间                                       |
+| #   | 列标题   | 字段路径                      | 说明                                               |
+| --- | -------- | ----------------------------- | -------------------------------------------------- |
+| 1   | 编排 ID  | `data.items[].id`             | 等宽截断                                           |
+| 2   | 名称     | `data.items[].name`           | 文本                                               |
+| 3   | 版本     | `data.items[].version`        | 文本                                               |
+| 4   | 状态     | `data.items[].status`         | 徽章：`draft` / `active` / `disabled` / `archived` |
+| 5   | 环境     | `data.items[].environment_id` | 文本                                               |
+| 6   | 项目     | `data.items[].project_id`     | 文本                                               |
+| 7   | DSL      | `data.items[].dsl`            | 只读摘要（节点数 / 边数）；完整 DSL 在详情         |
+| 8   | 创建时间 | `data.items[].created_at`     | 时间                                               |
+| 9   | 更新时间 | `data.items[].updated_at`     | 时间                                               |
+| —   | 操作     | `data.items[].id`             | 「查看详情」链接 → 详情页（见 §2.8）               |
+
+> 「操作」列的全局口径见 §2.8（规则 CV-52）：它是全局唯一的行级入口位置，排在**全部**数据列之后且不占 `#` 编号。
 
 ### 11.2 详情与执行
 
@@ -793,22 +814,50 @@
 | 运行 ID   | `data.run_id`       | 等宽文本（Temporal run id）      |
 | 执行 ID   | `data.execution_id` | 等宽文本（平台侧执行镜像 ID）    |
 
+**路由**：详情与执行记录画在**同一个页面**——`/projects/:projectId/orchestrations/:orcId`；
+`/projects/:projectId/orchestrations/:orcId/executions` 是同一页面的**执行记录区**深链（V-09b）。
+
+**基本信息区块**
+
+| 区块     | 字段     | 字段路径              | 呈现                                               |
+| -------- | -------- | --------------------- | -------------------------------------------------- |
+| 基本信息 | 编排 ID  | `data.id`             | 等宽截断                                           |
+| 基本信息 | 名称     | `data.name`           | 文本                                               |
+| 基本信息 | 版本     | `data.version`        | 文本                                               |
+| 基本信息 | 状态     | `data.status`         | 徽章：`draft` / `active` / `disabled` / `archived` |
+| 基本信息 | 环境     | `data.environment_id` | 文本                                               |
+| 基本信息 | 项目     | `data.project_id`     | 文本                                               |
+| 基本信息 | 创建时间 | `data.created_at`     | 时间                                               |
+| 基本信息 | 更新时间 | `data.updated_at`     | 时间                                               |
+| DSL      | DSL 文档 | `data.dsl`            | 只读 JSON 折叠树（自由形状，见 §2.1 的 `{}` 记法） |
+
+**操作区块**
+
+| 动作     | 端点                                        | 请求体                                   | 呈现                                              |
+| -------- | ------------------------------------------- | ---------------------------------------- | ------------------------------------------------- |
+| 校验 DSL | `POST .../orchestrations/{orc_id}/validate` | 无（校验**已保存**的那份 DSL）           | 不通过时**逐条**列出错误（CV-41），通过时给出结论 |
+| 提交执行 | `POST .../orchestrations/{orc_id}/run`      | `inputs` / `idempotency_key`（均可缺省） | 展示 `workflow_id` / `run_id` / `execution_id`    |
+
+> 校验端点的请求体**可选**携带 `dsl` 草稿（按草稿校验、**不落库**）；控制台校验的是**已保存**的那一份，所以**不传**请求体。
+>
+> 提交执行返回 `202`——"已提交"**不等于**"已完成"（CV-27）。页面**不**乐观插入执行行，而是等服务端确认成功后再重新拉执行记录（CV-10）。
+
 **执行列表**：`GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions` → `data.items[]` = `OrchestrationExecution`
 
-| #   | 列标题        | 字段路径                        | 说明                         |
-| --- | ------------- | ------------------------------- | ---------------------------- |
-| 1   | 执行 ID       | `data.items[].id`               | 等宽截断                     |
-| 2   | 编排          | `data.items[].orchestration_id` | 链接                         |
-| 3   | Temporal 运行 | `data.items[].temporal_run_id`  | 等宽截断                     |
-| 4   | 状态          | `data.items[].status`           | 徽章（镜像 Temporal 执行态） |
-| 5   | 追踪 ID       | `data.items[].trace_id`         | 链接到链路                   |
-| 6   | 输入          | `data.items[].inputs`           | 自由形状 → JSON 折叠树       |
-| 7   | 输出          | `data.items[].outputs`          | 自由形状 → JSON 折叠树       |
-| 8   | 错误码        | `data.items[].error_code`       | 整数；空 → `—`               |
-| 9   | 错误信息      | `data.items[].error_message`    | 文本；空 → `—`               |
-| 10  | 节点状态      | `data.items[].node_states[]`    | 节点状态时间线（见下）       |
-| 11  | 开始时间      | `data.items[].started_at`       | 时间                         |
-| 12  | 结束时间      | `data.items[].finished_at`      | 时间；空 → `—`               |
+| #   | 列标题        | 字段路径                        | 说明                                                                                     |
+| --- | ------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
+| 1   | 执行 ID       | `data.items[].id`               | 等宽截断                                                                                 |
+| 2   | 编排          | `data.items[].orchestration_id` | 链接                                                                                     |
+| 3   | Temporal 运行 | `data.items[].temporal_run_id`  | 等宽截断                                                                                 |
+| 4   | 状态          | `data.items[].status`           | 徽章：`running` / `completed` / `failed` / `canceled` / `timeout`（Temporal 执行态镜像） |
+| 5   | 追踪 ID       | `data.items[].trace_id`         | 链接到链路                                                                               |
+| 6   | 输入          | `data.items[].inputs`           | 自由形状 → JSON 折叠树                                                                   |
+| 7   | 输出          | `data.items[].outputs`          | 自由形状 → JSON 折叠树                                                                   |
+| 8   | 错误码        | `data.items[].error_code`       | 整数；空 → `—`                                                                           |
+| 9   | 错误信息      | `data.items[].error_message`    | 文本；空 → `—`                                                                           |
+| 10  | 节点状态      | `data.items[].node_states[]`    | 节点状态时间线（见下）                                                                   |
+| 11  | 开始时间      | `data.items[].started_at`       | 时间                                                                                     |
+| 12  | 结束时间      | `data.items[].finished_at`      | 时间；空 → `—`                                                                           |
 
 **节点状态明细**（`node_states[]` 的元素字段）
 
@@ -1271,6 +1320,7 @@ python docs/platform/_check_console_coverage.py
 | **CV-49**  | 概览九张卡共用**一个** UTC 自然日窗口；`success_rate` 是**百分数**，字段缺失时显示 `—` 而不是 `0%`；前端**不得**自行换算窗口或比例 |
 | **CV-50**  | 拓扑的节点类型 / 边类型图标与线型必须取自契约枚举；两类依赖必须用**不同**线型（实线 `depends_on` / 虚线 `invokes`），不得合并      |
 | **CV-51**  | 上报幂等命中（`accepted=false`）不产生第二条事件与第二条审计行；前端不得按上报次数自行补计数                                       |
+| **CV-52**  | 行级入口统一走最末的「操作」列；不得把数据列本身做成链接充当详情入口，也不占 `#` 编号                                              |
 
 ---
 
@@ -1298,6 +1348,9 @@ python docs/platform/_check_console_coverage.py
 - [ ] 概览九张卡的口径与 §3 一致：`success_rate` 是百分数、缺失显示 `—`、不按本地时区换算窗口（CV-49）
 - [ ] 拓扑的节点 / 边图标与线型取自契约枚举，两类依赖线型不同（CV-50）
 - [ ] 上报幂等命中不产生第二条事件与审计行，前端不自行补计数（CV-51）
+- [ ] 列表的行级入口统一在最末的「操作」列，且不占 `#` 编号（CV-52）
+- [ ] 编排的三个枚举闭集（编排状态 / 执行状态 / 节点状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.12~CE-1.15）
+- [ ] 编排执行态只读：页面**没有**「重试执行」入口，`node_states[]` 缺字段逐条兜底且不丢数组（CV-27 / CV-28）
 
 ---
 
