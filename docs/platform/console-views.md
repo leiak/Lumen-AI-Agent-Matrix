@@ -904,16 +904,137 @@
 
 ### 12.1 向导步骤与字段
 
-| 步骤          | 表单内容                                                             | 字段来源                                                                    | 校验端点   |
-| ------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------- | ---------- |
-| 1. 基本信息   | 智能体名、类型、描述、标签、负责团队                                 | `AgentManifest`（见 [`agent-manifest.md`](../contracts/agent-manifest.md)） | `validate` |
-| 2. 能力定义   | 能力名、描述、输入/输出 Schema、是否支持流式/异步、是否危险          | `AgentManifest.capabilities[]`                                              | `validate` |
-| 3. 接入配置   | `base_url`、`invoke_path`、`health_path`、`contract_mode`、`adapter` | `AgentManifest.runtime` / `AdapterConfig`                                   | `validate` |
-| 4. 认证配置   | `auth.type` + `secret_ref`（四分支 oneOf）                           | `AgentManifest.auth`                                                        | `validate` |
-| 5. 健康与流式 | `heartbeat_interval_sec`、`offline_timeout_sec`、`streaming`         | `AgentManifest.health` / `runtime`                                          | `validate` |
-| 6. 依赖声明   | `dependencies[]`（业务依赖）                                         | `AgentManifest.dependencies[]`                                              | `validate` |
-| 7. 部署       | 环境、版本号、变更说明                                               | `AgentManifest.version` / `changelog`                                       | `validate` |
-| 8. 确认       | 汇总 + 提交                                                          | —                                                                           | `register` |
+向导共 **8 步**，每一步对应 `AgentManifest` 的一个或几个**顶层块**。步骤条常驻页顶，
+可点着直接跳到任意一步。字段语义与取值范围见
+[`agent-manifest.md`](../contracts/agent-manifest.md)；跨字段规则 R-01 ~ R-12 **全部**
+由服务端裁决，前端**一条也不复刻**（CV-01）。
+
+| 步骤              | 表单内容                                                      | Manifest 块                          | 校验端点   |
+| ----------------- | ------------------------------------------------------------- | ------------------------------------ | ---------- |
+| 1. 基本信息       | Manifest 版本、智能体身份与归属、注册环境                     | `schema_version`、`agent`、`project` | `validate` |
+| 2. 能力定义       | 能力名、描述、输入 / 输出 Schema、流式 / 异步、危险标记、标签 | `capabilities[]`                     | `validate` |
+| 3. 接入配置       | 协议、接入模式、适配器、地址与路径、超时、载荷上限            | `runtime`                            | `validate` |
+| 4. 认证配置       | 认证方式 + 分支字段（见步骤 4）                               | `auth`                               | `validate` |
+| 5. 健康与可观测   | 心跳间隔、离线超时、上报开关、OTel 端点                       | `health`、`observability`            | `validate` |
+| 6. 依赖声明       | 依赖的智能体名、能力名、是否可选                              | `dependencies[]`                     | `validate` |
+| 7. 资源与生命周期 | 并发上限、限流、单能力并发上限、载荷上限、废弃 / 下线时间     | `resources`、`lifecycle`             | `validate` |
+| 8. 确认与提交     | Manifest 汇总预览、校验、提交                                 | —                                    | `register` |
+
+#### 步骤 1 · 基本信息
+
+| 表单项        | Manifest 字段         | 必填 | 说明                                                                                            |
+| ------------- | --------------------- | ---- | ----------------------------------------------------------------------------------------------- |
+| Manifest 版本 | `schema_version`      | 是   | 闭集：`1.0` / `1.1`；1.0 视为 native 模式且 `auth` 不使用 `secret_ref`                          |
+| 智能体名      | `agent.name`          | 是   | 租户内唯一（大小写不敏感），小写开头                                                            |
+| 展示名        | `agent.display_name`  | 是   | 1 ~ 128 字符                                                                                    |
+| 智能体类型    | `agent.type`          | 是   | 闭集：`llm_agent` / `workflow_agent` / `api_agent` / `rpa_agent` / `human_agent` / `tool_agent` |
+| 版本号        | `agent.version`       | 是   | SemVer；MAJOR 变更属破坏性变更                                                                  |
+| 描述          | `agent.description`   | 是   | ≤ 1024 字符                                                                                     |
+| 厂商          | `agent.vendor`        | 否   |                                                                                                 |
+| 标签          | `agent.tags`          | 否   | 逗号分隔 → 字符串数组                                                                           |
+| 负责团队      | `agent.owner_team`    | 否   | 告警路由与成本归集用                                                                            |
+| 注册环境      | `project.environment` | 是   | 环境**名**（不是 id）；平台按 `(project_id, environment)` upsert 解析（CV-38）                  |
+| 目标项目      | `project.project_id`  | 是   | 取自路由 `projectId`，**不可编辑**                                                              |
+
+#### 步骤 2 · 能力定义
+
+能力可增删，每条能力一组字段。
+
+| 表单项      | Manifest 字段                    | 必填 | 说明                                                                  |
+| ----------- | -------------------------------- | ---- | --------------------------------------------------------------------- |
+| 能力名      | `capabilities[].name`            | 是   | 同一 Manifest 内唯一（R-03，服务端裁决）                              |
+| 描述        | `capabilities[].description`     | 是   |                                                                       |
+| 输入 Schema | `capabilities[].input_schema`    | 是   | JSON 对象文本；**非法 JSON 时不发请求**（本地格式检查拦下，见步骤 8） |
+| 输出 Schema | `capabilities[].output_schema`   | 是   | 同上                                                                  |
+| 支持流式    | `capabilities[].supports_stream` | 是   | `runtime.streaming = false` 时必须为 `false`（R-04，服务端裁决）      |
+| 支持异步    | `capabilities[].supports_async`  | 是   | `runtime.async_task = false` 时必须为 `false`（R-05，服务端裁决）     |
+| 危险能力    | `capabilities[].dangerous`       | 否   | 勾选后必须给出醒目提示（CV-12）                                       |
+| 标签        | `capabilities[].tags`            | 否   | 逗号分隔                                                              |
+
+#### 步骤 3 · 接入配置
+
+| 表单项           | Manifest 字段               | 必填 | 说明                                                                         |
+| ---------------- | --------------------------- | ---- | ---------------------------------------------------------------------------- |
+| 接入协议         | `runtime.protocol`          | 是   | 闭集：`http` / `https` / `grpc` / `ws` / `mq`                                |
+| 接入模式         | `runtime.contract_mode`     | 是   | 闭集：`native` / `adapted`；`adapted` 必须声明 `adapter`（R-06，服务端裁决） |
+| 适配器           | `runtime.adapter`           | 否   | 仅 `adapted` 分支用                                                          |
+| 适配器配置       | `runtime.adapter_config`    | 否   | 自由形状 JSON 对象；**非法 JSON 时不发请求**                                 |
+| 基础地址         | `runtime.base_url`          | 是   | 协议须与 `runtime.protocol` 一致（R-07）；`prod` 强制 `https`（R-08）        |
+| 调用路径         | `runtime.invoke_path`       | 是   |                                                                              |
+| 健康路径         | `runtime.health_path`       | 是   |                                                                              |
+| 支持流式         | `runtime.streaming`         | 是   | 开关本体；置 `false` 会连带约束能力声明（R-04）                              |
+| 支持异步         | `runtime.async_task`        | 是   | 同上（R-05）                                                                 |
+| 超时（毫秒）     | `runtime.timeout_ms`        | 是   | 整数；留空按 `0` 发出，范围由服务端按 schema 裁决                            |
+| 载荷上限（字节） | `runtime.max_payload_bytes` | 否   | 整数                                                                         |
+
+#### 步骤 4 · 认证配置
+
+`auth` 是四分支 `oneOf`：**只提交当前分支用得上的字段**。
+
+| 表单项   | Manifest 字段     | 适用分支                      | 说明                                                                             |
+| -------- | ----------------- | ----------------------------- | -------------------------------------------------------------------------------- |
+| 认证方式 | `auth.type`       | 全部                          | 闭集：`api_key` / `oauth2` / `mtls` / `none`                                     |
+| 认证头   | `auth.header`     | `api_key`                     | 请求头名，如 `X-Agent-Key`                                                       |
+| 密钥引用 | `auth.secret_ref` | `api_key` / `oauth2` / `mtls` | 只写**引用串**，不写真值（CV-14）；`schema_version = 1.1` 时出向认证必填（R-12） |
+| 令牌地址 | `auth.token_url`  | `oauth2`                      |                                                                                  |
+| 授权范围 | `auth.scopes`     | `oauth2`                      | 逗号分隔 → 字符串数组                                                            |
+| CA 引用  | `auth.ca_ref`     | `mtls`                        | 只写引用串（CV-14）                                                              |
+
+#### 步骤 5 · 健康与可观测
+
+| 表单项         | Manifest 字段                     | 必填 | 说明                                        |
+| -------------- | --------------------------------- | ---- | ------------------------------------------- |
+| 心跳间隔（秒） | `health.heartbeat_interval_sec`   | 是   | 整数                                        |
+| 离线超时（秒） | `health.offline_timeout_sec`      | 是   | 整数；须 ≥ 心跳间隔 × 2（R-01，服务端裁决） |
+| 日志上报       | `observability.log_report`        | 是   |                                             |
+| 指标上报       | `observability.metrics_report`    | 是   |                                             |
+| Trace 传播     | `observability.trace_propagation` | 是   |                                             |
+| OTel 端点      | `observability.otel_endpoint`     | 否   |                                             |
+
+#### 步骤 6 · 依赖声明
+
+| 表单项     | Manifest 字段               | 必填 | 说明                                                  |
+| ---------- | --------------------------- | ---- | ----------------------------------------------------- |
+| 目标智能体 | `dependencies[].agent_name` | 是   | 不得自依赖（R-09，服务端裁决）                        |
+| 目标能力   | `dependencies[].capability` | 是   | 须存在于目标智能体已声明的能力中（R-11，服务端裁决）  |
+| 可选依赖   | `dependencies[].optional`   | 否   | 一条都不填时整个 `dependencies` 键**不出现**（CV-06） |
+
+#### 步骤 7 · 资源与生命周期
+
+| 表单项           | Manifest 字段                          | 必填 | 说明                       |
+| ---------------- | -------------------------------------- | ---- | -------------------------- |
+| 并发上限         | `resources.max_concurrency`            | 是   | 整数                       |
+| 限流（QPS）      | `resources.rate_limit_qps`             | 是   | 整数；`0` 表示不限流       |
+| 单能力并发上限   | `resources.capability_max_concurrency` | 否   | JSON 对象：`能力名 → 整数` |
+| 载荷上限（字节） | `resources.max_payload_bytes`          | 否   | 整数                       |
+| 废弃时间         | `lifecycle.deprecate_after`            | 否   | 时间字符串                 |
+| 下线时间         | `lifecycle.retire_after`               | 否   | 时间字符串                 |
+
+> `lifecycle` 整块**可选**：两项都留空时**整个键不出现**（CV-06）。
+>
+> **没有"变更说明"字段**：`AgentManifest` 是 `additionalProperties: false`，契约里**不存在**
+> 变更说明 / changelog 字段。版本语义由 `agent.version`（SemVer）承载，退役语义由
+> `lifecycle` 承载。表单**不得**擅自往请求体里塞一个 `changelog` 键——多送一个键就会被
+> schema 直接拒绝（422）。
+
+#### 步骤 8 · 确认与提交
+
+页面在此汇总将要提交的 Manifest 全文，并给出两个写操作。
+
+| 动作           | 端点                                             | 请求体       | 幂等                         | 呈现           |
+| -------------- | ------------------------------------------------ | ------------ | ---------------------------- | -------------- |
+| 校验（不落库） | `POST /v1/projects/{project_id}/agents/validate` | `{manifest}` | —                            | §12.3 校验结果 |
+| 提交注册       | `POST /v1/projects/{project_id}/agents/register` | `{manifest}` | `Idempotency-Key` **请求头** | §12.2 注册响应 |
+
+两个请求体都**只有** `manifest` 一个键：`RegisterRequest` 是 `additionalProperties: false`，
+多送一个键就会被 schema 拒绝（422）。幂等键**走请求头**（C-70），**不进请求体**。
+
+> **本地格式检查**：JSON 语法错、整数格式错、"能力名 → 整数"映射形状不对时，表单**根本
+> 组装不出请求体**——这时**不发请求**，直接在页面上指出是哪一项填错了。范围、必填、
+> 跨字段规则一律**不在前端复刻**（CV-01）。
+>
+> **规则 CV-53**：幂等键的粒度是"**这一份 Manifest**"。Manifest 一改就换一把新键
+> （同一把键配不同的 body 会被服务端判成冲突），同一份 Manifest 重复提交才是幂等命中。
 
 ### 12.2 注册响应
 
@@ -925,10 +1046,13 @@
 | 版本 ID   | `data.version_id`     | 等宽文本 + 复制                                     |
 | 部署 ID   | `data.deployment_id`  | 等宽文本 + 复制                                     |
 | 实例 ID   | `data.instance_id`    | 等宽文本 + 复制                                     |
-| 环境 ID   | `data.environment_id` | 文本                                                |
-| 注册状态  | `data.status`         | 徽章：`enabled` / `registering` / `draft`           |
+| 环境 ID   | `data.environment_id` | 文本（与表单里的环境**名**成对出现，CV-38）         |
+| 注册状态  | `data.status`         | 徽章：`enabled` / `registering`                     |
 | 入向凭证  | `data.credential`     | **明文只显示一次**（字段见下）                      |
 | 幂等命中  | `data.idempotent`     | `true` 时显示"该 Manifest 已注册，返回既有资源"横幅 |
+
+> 注册状态是**闭集**（契约 `RegisterResponse.status.enum`），只有 `registering` 与
+> `enabled` 两个取值——**没有** `draft`。前端不得自造第三个状态。
 
 **注册响应中的凭证字段**（`data.credential`）
 
@@ -939,8 +1063,11 @@
 | `data.credential.expires_at` | 过期时间；空 → `—`                    |
 
 > **规则 CV-29**：`data.credential` 的明文在注册成功页**只渲染一次**，页面关闭或刷新后不可再取。必须在显眼位置写明"仅显示一次，请立即交给智能体运行环境"。这是因为入向凭证平台侧**只存哈希**（[`secrets-management.md`](../engineering/secrets-management.md) §3），平台无法二次取回。
+> 幂等命中（`data.idempotent = true`）的响应**不含** `credential`——明文不重复下发。
 >
-> **规则 CV-30**：注册失败时（`data.status = registering` 回退到 `draft`），错误响应里**不含任何明文凭证**。前端**不得**在失败路径上读取凭证字段。
+> **规则 CV-30**：注册失败时错误响应走 `ErrorEnvelope`（`data` 恒为 `null`），响应里
+> **不含任何明文凭证**。前端**不得**在失败路径上读取凭证字段——失败响应里根本没有
+> `credential` 这个键，读它既拿不到值，也不得靠"读不到"来自我安慰式地显示一个空凭证框。
 
 ### 12.3 校验结果（dry-run）
 
@@ -1408,6 +1535,7 @@ python docs/platform/_check_console_coverage.py
 | **CV-50**  | 拓扑的节点类型 / 边类型图标与线型必须取自契约枚举；两类依赖必须用**不同**线型（实线 `depends_on` / 虚线 `invokes`），不得合并      |
 | **CV-51**  | 上报幂等命中（`accepted=false`）不产生第二条事件与第二条审计行；前端不得按上报次数自行补计数                                       |
 | **CV-52**  | 行级入口统一走最末的「操作」列；不得把数据列本身做成链接充当详情入口，也不占 `#` 编号                                              |
+| **CV-53**  | 幂等键的粒度是"这一份 Manifest"：Manifest 一改就换新键；同键配不同 body 会被服务端判成冲突                                         |
 
 ---
 
@@ -1445,6 +1573,13 @@ python docs/platform/_check_console_coverage.py
 - [ ] 自举凭证的 `expires_at` **原样提交**——前端不知道服务端 TTL，**不**静默截断（CV-47）
 - [ ] 环境列表**不渲染**分页控件（契约的 `data` 里没有分页字段），成员 / 自举凭证翻页走**服务端** offset 分页（VS-22）
 - [ ] 三个新枚举闭集（项目状态 / 成员角色 / 自举凭证状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.16~CE-1.18）
+- [ ] V-10 注册向导共 **8 步**，每一步覆盖 §12.1 列出的全部 Manifest 块（含 `resources`、`observability`、`lifecycle`）
+- [ ] V-10 的请求体**只有** `manifest` 一个键，幂等键走 `Idempotency-Key` **请求头**（C-70）
+- [ ] V-10 改任何一处 Manifest 就换一把幂等键；同一份 Manifest 重复提交才是幂等命中（CV-53）
+- [ ] V-10 的 dry-run 错误**逐条**呈现，第 1 条展开、其余折叠，错误路径可点着跳到对应步骤（CV-41）
+- [ ] V-10 的入向凭证明文**只显示一次**，关闭后从页面上消失；幂等命中的响应**不含** `credential`（CV-29）
+- [ ] V-10 的失败路径**不读**凭证字段，失败响应的 `data` 恒为 `null`（CV-30）
+- [ ] V-10 的七个枚举闭集（schema_version / agent.type / protocol / contract_mode / auth.type / status / credential.type）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.19~CE-1.20 / CE-2h~CE-2n / CE-3h~CE-3n）
 
 ---
 

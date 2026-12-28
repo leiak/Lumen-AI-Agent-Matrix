@@ -38,6 +38,14 @@ export interface RequestOptions {
   query?: Readonly<Record<string, string | number | boolean | undefined>>;
   /** 请求体；存在时序列化为 JSON。 */
   body?: unknown;
+  /**
+   * 额外请求头。
+   *
+   * 目前只有一个用途：**`Idempotency-Key`**（C-70）。该键是**请求头**参数，
+   * **不能**塞进请求体——`RegisterRequest` 是 `additionalProperties: false` 的
+   * `{manifest, dry_run?}`，多送一个键就会被 schema 直接拒绝。
+   */
+  headers?: Readonly<Record<string, string>>;
   signal?: AbortSignal;
 }
 
@@ -87,6 +95,14 @@ export class ApiClient {
     }
     if (options.body !== undefined) {
       headers["Content-Type"] = "application/json";
+    }
+    // 额外请求头（如 `Idempotency-Key`）放在最后：调用方可以覆盖默认头，
+    // 但**不能**把 `Authorization` 覆盖掉——认证头由客户端统一管理。
+    for (const [name, value] of Object.entries(options.headers ?? {})) {
+      if (name.toLowerCase() === "authorization") {
+        continue;
+      }
+      headers[name] = value;
     }
 
     let response: Response;

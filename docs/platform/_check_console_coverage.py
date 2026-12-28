@@ -228,6 +228,63 @@ CONSOLE_ENUM_TYPES = [
         "schema": "BootstrapCredential",
         "property": "status",
     },
+    # ---- V-10 注册向导（§12）----
+    {
+        "id": "CE-2h",
+        "desc": "控制台 ManifestSchemaVersion 闭集 ≡ openapi AgentManifest.schema_version.enum",
+        "file": os.path.join("apps", "console", "src", "api", "registration.ts"),
+        "pattern": r"export\s+const\s+MANIFEST_SCHEMA_VERSIONS\s*=\s*\[([^\]]+)\]",
+        "schema": "AgentManifest",
+        "property": "schema_version",
+    },
+    {
+        "id": "CE-2i",
+        "desc": "控制台 ManifestAgentType 闭集 ≡ openapi AgentManifest.agent.type.enum",
+        "file": os.path.join("apps", "console", "src", "api", "registration.ts"),
+        "pattern": r"export\s+const\s+MANIFEST_AGENT_TYPES\s*=\s*\[([^\]]+)\]",
+        "schema": "AgentManifest",
+        "property": "agent.type",
+    },
+    {
+        "id": "CE-2j",
+        "desc": "控制台 ManifestRuntimeProtocol 闭集 ≡ openapi AgentManifest.runtime.protocol.enum",
+        "file": os.path.join("apps", "console", "src", "api", "registration.ts"),
+        "pattern": r"export\s+const\s+MANIFEST_RUNTIME_PROTOCOLS\s*=\s*\[([^\]]+)\]",
+        "schema": "AgentManifest",
+        "property": "runtime.protocol",
+    },
+    {
+        "id": "CE-2k",
+        "desc": "控制台 ManifestContractMode 闭集 ≡ openapi AgentManifest.runtime.contract_mode.enum",
+        "file": os.path.join("apps", "console", "src", "api", "registration.ts"),
+        "pattern": r"export\s+const\s+MANIFEST_CONTRACT_MODES\s*=\s*\[([^\]]+)\]",
+        "schema": "AgentManifest",
+        "property": "runtime.contract_mode",
+    },
+    {
+        "id": "CE-2l",
+        "desc": "控制台 ManifestAuthType 闭集 ≡ openapi AgentManifest.auth.type.enum",
+        "file": os.path.join("apps", "console", "src", "api", "registration.ts"),
+        "pattern": r"export\s+const\s+MANIFEST_AUTH_TYPES\s*=\s*\[([^\]]+)\]",
+        "schema": "AgentManifest",
+        "property": "auth.type",
+    },
+    {
+        "id": "CE-2m",
+        "desc": "控制台 RegisterStatus 闭集 ≡ openapi RegisterResponse.status.enum",
+        "file": os.path.join("apps", "console", "src", "api", "registration.ts"),
+        "pattern": r"export\s+const\s+REGISTER_STATUSES\s*=\s*\[([^\]]+)\]",
+        "schema": "RegisterResponse",
+        "property": "status",
+    },
+    {
+        "id": "CE-2n",
+        "desc": "控制台 RegisterCredentialType 闭集 ≡ openapi RegisterResponse.credential.type.enum",
+        "file": os.path.join("apps", "console", "src", "api", "registration.ts"),
+        "pattern": r"export\s+const\s+REGISTER_CREDENTIAL_TYPES\s*=\s*\[([^\]]+)\]",
+        "schema": "RegisterResponse",
+        "property": "credential.type",
+    },
 ]
 
 # i18n 枚举文案键前缀 → 契约 schema 的属性（必须**覆盖每一个**枚举值）。
@@ -304,6 +361,84 @@ CONSOLE_I18N_ENUMS = [
         "prefix": "enum.bootstrap.status.",
         "schema": "BootstrapCredential",
         "property": "status",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    # ---- V-10 注册向导（§12）----
+    {
+        "id": "CE-3h",
+        "desc": "i18n 枚举文案键覆盖 openapi AgentManifest.schema_version.enum 的每个值",
+        "prefix": "enum.manifest.schema.version.",
+        "schema": "AgentManifest",
+        "property": "schema_version",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3i",
+        "desc": "i18n 枚举文案键覆盖 openapi AgentManifest.agent.type.enum 的每个值",
+        "prefix": "enum.type.",
+        "schema": "AgentManifest",
+        "property": "agent.type",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3j",
+        "desc": "i18n 枚举文案键覆盖 openapi AgentManifest.runtime.protocol.enum 的每个值",
+        "prefix": "enum.runtime.protocol.",
+        "schema": "AgentManifest",
+        "property": "runtime.protocol",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3k",
+        "desc": "i18n 枚举文案键覆盖 openapi AgentManifest.runtime.contract_mode.enum 的每个值",
+        "prefix": "enum.contract.mode.",
+        "schema": "AgentManifest",
+        "property": "runtime.contract_mode",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3l",
+        "desc": "i18n 枚举文案键覆盖 openapi AgentManifest.auth.type.enum 的每个值",
+        "prefix": "enum.auth.type.",
+        "schema": "AgentManifest",
+        "property": "auth.type",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3m",
+        "desc": "i18n 枚举文案键覆盖 openapi RegisterResponse.status.enum 的每个值",
+        "prefix": "enum.register.status.",
+        "schema": "RegisterResponse",
+        "property": "status",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3n",
+        "desc": "i18n 枚举文案键覆盖 openapi RegisterResponse.credential.type.enum 的每个值",
+        "prefix": "enum.register.credential.type.",
+        "schema": "RegisterResponse",
+        "property": "credential.type",
         "files": [
             os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
             os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
@@ -467,6 +602,22 @@ ENUM_CLAIMS = [
         "row": r"\|\s*状态\s*\|\s*`data\.items\[\]\.status`",
         "schema": "BootstrapCredential",
         "property": "status",
+    },
+    {
+        "id": "CE-1.19",
+        "desc": "V-10 注册状态徽章",
+        "heading": "### 12.2 注册响应",
+        "row": r"\|\s*注册状态\s*\|\s*`data\.status`",
+        "schema": "RegisterResponse",
+        "property": "status",
+    },
+    {
+        "id": "CE-1.20",
+        "desc": "V-10 入向凭证类型徽章",
+        "heading": "### 12.2 注册响应",
+        "row": r"\|\s*`data\.credential\.type`",
+        "schema": "RegisterResponse",
+        "property": "credential.type",
     },
 ]
 

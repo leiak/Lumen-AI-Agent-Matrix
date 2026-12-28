@@ -14,7 +14,7 @@
  * 而不是"显示全部再按权限置灰"。
  */
 import { useState, type ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { LOCALES, type Locale } from "../i18n";
@@ -33,10 +33,19 @@ export interface ShellProps {
  * （见文件头说明）；在那之前这里只列已实现的视图。
  *
  * `path` 是**相对**项目作用域的片段，最终路径是 `/projects/{projectId}/{path}`。
+ *
+ * `exclude` 用于"前缀撞车"：`agents` 是 `agents/register` 的**父路径**，
+ * 若不排除，在注册向导页上"智能体"与"注册智能体"会同时高亮，
+ * 页面会出现**两个** `aria-current="page"`——辅助技术读出来是"你在两个地方"。
  */
-const NAV_ITEMS: readonly { readonly path: string; readonly labelKey: string }[] = [
+const NAV_ITEMS: readonly {
+  readonly path: string;
+  readonly labelKey: string;
+  readonly exclude?: string;
+}[] = [
   { path: "overview", labelKey: "nav.overview" },
-  { path: "agents", labelKey: "nav.agents" },
+  { path: "agents", labelKey: "nav.agents", exclude: "agents/register" },
+  { path: "agents/register", labelKey: "nav.register" },
   { path: "calls", labelKey: "nav.calls" },
   { path: "topology", labelKey: "nav.topology" },
   { path: "orchestrations", labelKey: "nav.orchestrations" },
@@ -53,6 +62,7 @@ const NAV_ITEMS: readonly { readonly path: string; readonly labelKey: string }[]
 export function Shell({ children, projectId }: ShellProps): JSX.Element {
   const { t, locale, setLocale } = useI18n();
   const { subject, logout } = useAuth();
+  const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
 
   return (
@@ -101,18 +111,28 @@ export function Shell({ children, projectId }: ShellProps): JSX.Element {
           className={`vs-sidenav ${navOpen ? "vs-sidenav--open" : ""}`}
           aria-label={t("nav.main")}
         >
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              className="vs-sidenav__item"
-              to={`/projects/${projectId}/${item.path}`}
-              onClick={() => {
-                setNavOpen(false);
-              }}
-              key={item.path}
-            >
-              {t(item.labelKey)}
-            </NavLink>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const href = `/projects/${projectId}/${item.path}`;
+            // 被 `exclude` 排除的路径（父路径撞车）不算命中。
+            const excluded =
+              item.exclude !== undefined &&
+              location.pathname === `/projects/${projectId}/${item.exclude}`;
+            const active =
+              !excluded && (location.pathname === href || location.pathname.startsWith(`${href}/`));
+            return (
+              <Link
+                className={`vs-sidenav__item${active ? " active" : ""}`}
+                to={href}
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  setNavOpen(false);
+                }}
+                key={item.path}
+              >
+                {t(item.labelKey)}
+              </Link>
+            );
+          })}
         </nav>
         <main className="vs-content">{children}</main>
       </div>

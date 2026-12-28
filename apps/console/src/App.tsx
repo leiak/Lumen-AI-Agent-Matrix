@@ -26,6 +26,7 @@ import { DEFAULT_PROJECT_ID } from "./config/env";
 import { I18nProvider } from "./i18n/I18nContext";
 import { AgentListPage } from "./pages/AgentListPage";
 import { AgentDetailPage } from "./pages/AgentDetailPage";
+import { AgentRegistrationPage } from "./pages/AgentRegistrationPage";
 import { AlertListPage } from "./pages/AlertListPage";
 import { AlertRuleListPage } from "./pages/AlertRuleListPage";
 import { AuditEventListPage } from "./pages/AuditEventListPage";
@@ -147,6 +148,20 @@ function AppRoutes(): JSX.Element {
         element={
           <ProjectShell>
             <AgentListPage />
+          </ProjectShell>
+        }
+      />
+      {/*
+        V-10 注册向导（console-views §12）。
+        路由是静态段 `register`，**必须**排在 `:agentId` 之前——
+        React Router 按"静态段优先"排序，两条路由的匹配优先级本来就正确，
+        但把静态路由写在前面更不容易被误读成"详情路由的子路径"。
+      */}
+      <Route
+        path="/projects/:projectId/agents/register"
+        element={
+          <ProjectShell>
+            <AgentRegistrationPage />
           </ProjectShell>
         }
       />

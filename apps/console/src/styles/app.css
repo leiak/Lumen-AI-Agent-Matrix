@@ -1613,3 +1613,138 @@ span.vs-conclusion__verdict {
   color: var(--vs-state-warning);
   font-size: var(--vs-fs-sm);
 }
+
+/* ---- V-10 注册向导（console-views §12） ---- */
+
+/* 步骤条：横向、可点击、可键盘操作。 */
+.vs-wizard__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--vs-space-2);
+  margin-bottom: var(--vs-space-4);
+}
+
+.vs-wizard__step {
+  padding: var(--vs-space-1) var(--vs-space-3);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-card);
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+  cursor: pointer;
+}
+
+.vs-wizard__step:hover {
+  border-color: var(--vs-border-strong);
+  color: var(--vs-fg-primary);
+}
+
+.vs-wizard__step--active {
+  border-color: var(--vs-state-info);
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+  font-weight: 600;
+}
+
+/* 可增删的能力 / 依赖条目。 */
+.vs-wizard__item {
+  margin: 0 0 var(--vs-space-4);
+  padding: var(--vs-space-3);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+}
+
+.vs-wizard__item-title {
+  padding: 0 var(--vs-space-2);
+  font-size: var(--vs-fs-sm);
+  font-weight: 600;
+  color: var(--vs-fg-primary);
+}
+
+/* Manifest 原文预览。 */
+.vs-wizard__manifest {
+  max-height: 480px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--vs-space-3);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-md);
+  background: var(--vs-bg-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--vs-fs-xs);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+/* 校验错误列表（CV-41：逐条呈现）。 */
+.vs-wizard__errors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vs-wizard__error {
+  margin-bottom: var(--vs-space-2);
+  padding: var(--vs-space-2) var(--vs-space-3);
+  border: 1px solid var(--vs-border);
+  border-left: 3px solid var(--vs-state-critical);
+  border-radius: var(--vs-radius-sm);
+  background: var(--vs-bg-card);
+}
+
+.vs-wizard__error-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--vs-space-2);
+}
+
+.vs-wizard__error-path {
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.vs-wizard__error-detail {
+  margin-top: var(--vs-space-2);
+}
+
+.vs-wizard__error-detail summary {
+  cursor: pointer;
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-wizard__error-message {
+  margin: var(--vs-space-2) 0 0;
+  color: var(--vs-fg-primary);
+}
+
+.vs-wizard__error-code {
+  margin: var(--vs-space-1) 0 0;
+  color: var(--vs-fg-muted);
+  font-size: var(--vs-fs-xs);
+}
+
+/* 注册状态徽章：registering 是进行中，enabled 是终态。 */
+.vs-badge--register-registering {
+  background: var(--vs-badge-warning-bg);
+  color: var(--vs-badge-warning-fg);
+}
+
+.vs-badge--register-enabled {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--register-credential-api_key {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--register-credential-mtls {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
