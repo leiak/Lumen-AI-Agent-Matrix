@@ -5,7 +5,7 @@
  *   - ES-56：每条 SQL 都显式带 `tenant_id`；跨表 JOIN 的**两侧**都带；
  *   - ES-54：禁止 `SELECT *`；
  *   - ADR-0010 决策 1 / 10：业务写、审计写、发件箱写在**同一个事务**里；
- *     `dedupe_key` 按 `事件类型|聚合类型|聚合 id|作用域版本` 构造；
+ *     `dedupe_key` 按 `事件类型:聚合类型:聚合 id:作用域版本` 构造（A-27 的四段格式）；
  *   - C-144：配置写入落**部署层**，版本号在事务内汇总。
  *
  * ## 为什么不连真库
@@ -264,7 +264,7 @@ describe("配置写入的事务边界", () => {
     expect(audit?.params[9]).not.toContain("secret://");
   });
 
-  it("TC-CONFIG-REPO-12 发件箱的幂等键是 事件类型|聚合类型|聚合 id|作用域版本", async () => {
+  it("TC-CONFIG-REPO-12 发件箱的幂等键是 事件类型:聚合类型:聚合 id:作用域版本", async () => {
     const pool = new FakePool([
       { contains: "INSERT INTO agent_config_items", rows: [] },
       { contains: "COALESCE(SUM(version)", rows: [{ scope_version: 7 }] },
@@ -280,7 +280,7 @@ describe("配置写入的事务边界", () => {
     expect(outbox?.params[3]).toBe("config.updated");
     expect(outbox?.params[4]).toBe("deployment");
     expect(outbox?.params[5]).toBe(FIXTURE.deployment_id);
-    expect(outbox?.params[7]).toBe(`config.updated|deployment|${FIXTURE.deployment_id}|7`);
+    expect(outbox?.params[7]).toBe(`config.updated:deployment:${FIXTURE.deployment_id}:7`);
     // 载荷里补上了写入后的作用域版本。
     expect(outbox?.params[6]).toContain('"version":7');
   });

@@ -1970,10 +1970,50 @@ components:
           description: 参与合并的配置行里最新的 `updated_at`；**一行都没有时该字段不出现**
     AgentEvent:
       type: object
+      # 顶层**不接受未知键**（C-145 裁决 ①）：上报体是闭集，
+      # 多一个字段就意味着多一份「服务端会不会照单全收」的疑问。
+      additionalProperties: false
       required: [event_type, payload]
       properties:
+        event_type:
+          type: string
+          # 19 种事件类型的**闭集**——与 `RealtimeEvent.event_type` 的枚举、
+          # `docs/platform/audit-events.md` §8.3 的表格**逐字一致**（规则 A-33）。
+          # 闭集之外的类型一律 `10001 INVALID_PARAM` 拒绝，
+          # `details.reason` 会把允许的取值列出来。
+          enum: [agent.online, agent.offline, agent.degraded, agent.disabled,
+                 agent.registered, agent.updated, credential.rotated, credential.revoked,
+                 call.started, call.finished, call.failed,
+                 task.created, task.updated, task.finished,
+                 alert.triggered, alert.resolved, config.updated,
+                 orchestration.started, orchestration.finished]
+        payload:
+          type: object
+          description: |
+            事件载荷。必须是 **JSON 对象**（数组与标量一律拒绝）。
+            内容**原样**入库，平台不解释、不改写。
+        occurred_at:
+          type: string
+          format: date-time
+          description: |
+            事件**发生**的时刻（ISO 8601）。缺省时由服务端补当前时刻。
+            注意它与「入库时刻」是**两个**时刻：入库时刻由数据库时钟决定，
+            事件流对外只暴露 `occurred_at`。
+    AgentEventAccepted:
+      type: object
+      required: [event_id, event_type, accepted, occurred_at]
+      properties:
+        event_id:
+          type: string
+          description: |
+            事件 id（`evt_` 前缀）。**幂等命中**时返回**既有**那一条的 id，
+            不是新建的——调用方据此判断「我上报的是不是同一件事」。
         event_type: { type: string }
-        payload: { type: object }
+        accepted:
+          type: boolean
+          description: |
+            是否**新建**了事件。`false` 表示**幂等命中**
+            （同一上报内容此前已入队），此时**没有**产生第二条审计行。
         occurred_at: { type: string, format: date-time }
 
     # ---------- 编排 ----------
@@ -2045,6 +2085,16 @@ components:
     # ---------- 实时事件 ----------
     RealtimeEvent:
       type: object
+      description: |
+        一条实时事件。
+
+        **交付语义**：事件按 **at-least-once** 投递，客户端**须按 `event_id` 去重**
+        （ADR-0010 决策 7 / 规则 A-24、A-26）。平台**不承诺** exactly-once——
+        重复到达是**正常现象**，不是故障；去重义务在消费端。
+        去重不需要额外的状态查询：同一个 `event_id` 再来一次就丢掉。
+
+        **注意**：SSE 的 `data:` 载荷是**裸事件**（本对象本身），
+        **不是**统一包络（[响应包络](./response-envelope.schema.json)）。
       required: [event_id, event_type, occurred_at]
       properties:
         event_id: { type: string }
@@ -4394,6 +4444,19 @@ paths:
       description: |
         事件进入平台事件总线。**日志与指标不走此接口**——
         日志走 OTel Collector，指标走 Prometheus remote-write 直连。
+
+        **只接受 19 种事件类型的白名单**：`agent.online` / `agent.offline` /
+        `agent.degraded` / `agent.disabled` / `agent.registered` / `agent.updated` /
+        `credential.rotated` / `credential.revoked` / `call.started` /
+        `call.finished` / `call.failed` / `task.created` / `task.updated` /
+        `task.finished` / `alert.triggered` / `alert.resolved` / `config.updated` /
+        `orchestration.started` / `orchestration.finished`。
+        **智能体自造的类型不予受理**（`10001 INVALID_PARAM`，`details.reason` 列出允许取值）。
+
+        **幂等**：同一智能体上报**完全相同**的内容（`event_type` + 客户端给的
+        `occurred_at` + `payload`，按键序规范化后取指纹）只入队**一次**；
+        重复上报返回 **202** 且 `accepted=false`、`event_id` 是**既有**那一条。
+        受理**不阻断**于事件总线不可用——事件先落发件箱，投递由后台推进（ADR-0010 决策 4）。
       security:
         - agentKey: []
       requestBody:
@@ -4403,13 +4466,21 @@ paths:
             schema: { $ref: '#/components/schemas/AgentEvent' }
       responses:
         "202":
-          description: 已受理
+          description: |
+            已受理。`accepted=false` 表示**幂等命中**（本次没有新建事件）。
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Envelope' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data: { $ref: '#/components/schemas/AgentEventAccepted' }
+        "400": { $ref: '#/components/responses/BadRequest' }
         "401": { $ref: '#/components/responses/Unauthorized' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "404": { $ref: '#/components/responses/NotFound' }
         "429": { $ref: '#/components/responses/RateLimited' }
-
         "413": { $ref: '#/components/responses/PayloadTooLarge' }
         "415": { $ref: '#/components/responses/UnsupportedMediaType' }
         "500": { $ref: '#/components/responses/InternalError' }
@@ -4425,23 +4496,47 @@ paths:
       summary: 实时事件流（SSE 兜底通道）
       description: |
         与 WebSocket 通道推送同一批事件。SSE 不可用时的降级方案。
-        支持 `Last-Event-ID` 断线续传。
+
+        **断线续传**：请求头 `Last-Event-ID` 携带**上一条事件的 `event_id`**，
+        服务端在**项目范围**内解析它并从该位置**之后**续传。
+        游标不存在 / 已过保留期 / 不在项目范围内 → `400`（`10001 INVALID_PARAM`，
+        `details.field = "Last-Event-ID"`）——**不**静默从头开始，
+        那会把保留期内的历史一次性灌给客户端。
+        **不带**游标的**新连接**从**数据库时钟**减 1 秒安全余量起。
+
+        **帧格式**：`id: <event_id>` + `data: <RealtimeEvent 的 JSON>` + 空行，
+        **没有** `event:` 字段；keepalive 是注释帧 `: ping`。
+        `data:` 里是**裸事件**，**不是**统一包络。
+
+        **权限**：需要 `event:stream` 权限点（project_owner / project_admin /
+        developer / operator / viewer；**不含** invoker）。
+        **并发**：每项目最多 **50** 条并发 SSE 连接（D3），超限 → `429`（`40007 QUOTA_EXCEEDED`）。
+      security:
+        - userJwt: []
       parameters:
         - name: Last-Event-ID
           in: header
           schema: { type: string }
+          description: |
+            上一条事件的 `event_id`（`evt_` 前缀）。缺省 = **新连接**，
+            从数据库时钟减 1 秒安全余量起。
         - name: event_types
           in: query
           schema: { type: string }
-          description: 逗号分隔的事件类型过滤
+          description: |
+            逗号分隔的事件类型过滤（取值是 `RealtimeEvent.event_type` 的 19 种闭集）。
+            缺省 = 订阅全部类型。取值非法 → `400`（`10001 INVALID_PARAM`）。
       responses:
         "200":
           description: SSE 流
           content:
             text/event-stream:
               schema: { $ref: '#/components/schemas/RealtimeEvent' }
+        "400": { $ref: '#/components/responses/BadRequest' }
+        "401": { $ref: '#/components/responses/Unauthorized' }
         "403": { $ref: '#/components/responses/Forbidden' }
-
+        "404": { $ref: '#/components/responses/NotFound' }
+        "429": { $ref: '#/components/responses/RateLimited' }
         "500": { $ref: '#/components/responses/InternalError' }
   # -------------------------------------------------------------------
   # 编排

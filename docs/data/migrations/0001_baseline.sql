@@ -546,11 +546,13 @@ CREATE TABLE IF NOT EXISTS event_outbox (
   next_retry_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_error        TEXT,
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-  published_at      TIMESTAMPTZ
+  published_at      TIMESTAMPTZ,
+  dead_lettered_at  TIMESTAMPTZ
 );
 CREATE UNIQUE INDEX uq_event_outbox_dedupe ON event_outbox (dedupe_key);
 CREATE INDEX idx_event_outbox_pending ON event_outbox (status, next_retry_at)
   WHERE status IN ('pending','failed');
+CREATE INDEX idx_event_outbox_project_stream ON event_outbox (tenant_id, project_id, created_at, id);
 COMMENT ON TABLE event_outbox IS
   '事件发件箱。交付语义 at-least-once，消费端必须按 event_id 幂等。';
 

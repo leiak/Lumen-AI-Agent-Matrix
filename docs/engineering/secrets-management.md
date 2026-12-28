@@ -185,7 +185,7 @@ vault write transit/encrypt/agentvisor-kek plaintext=$(printf '%s' '<出向密�
 
 | 项                   | 口径                                                                 | 依据                                                                    |
 | -------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 客户端证书有效期     | 90 天                                                                | 与 `config-env.md` §14 敏感变量的 90 天轮换周期对齐                     |
+| 客户端证书有效期     | 90 天                                                                | 与 `config-env.md` §16 敏感变量的 90 天轮换周期对齐                     |
 | 续期提前量           | 30 天                                                                | 与 `KMS_DEK_ROTATION_DAYS` 默认 30 天对齐：到期前 30 天即开始签发新证书 |
 | 平台侧记录的到期时刻 | `agent_credentials_outbound.expires_at`                              | DDL 已有列                                                              |
 | 证书过期的错误码     | `20004 CREDENTIAL_EXPIRED`（HTTP 410），`details.direction=outbound` | 错误码真源                                                              |

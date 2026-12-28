@@ -263,6 +263,39 @@ export const baseEnvSchema = z.object({
   /** 信任的反向代理跳数（取真实客户端 IP 用）。 */
   RATE_LIMIT_TRUSTED_PROXY_HOPS: z.coerce.number().int().nonnegative().default(1),
 
+  // ---- 实时事件流（config-env.md §14）----
+  /**
+   * 事件流的**轮询间隔**（毫秒）。
+   *
+   * 事件流的数据源是 `event_outbox`（事务发件箱），平台**没有**"把发件箱推给
+   * SSE 连接"的那条管道，所以流是**按游标读库**的。这个数字直接决定
+   * "事件 → 客户端"的延迟，也决定数据库的轮询压力。
+   */
+  EVENT_STREAM_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1000),
+  /**
+   * 事件流**单批**最多取多少条。
+   *
+   * 一条连接一次轮询会取回这个数量的事件；剩下的留给下一轮。
+   * 太大会在事件洪峰时把一整批塞进一帧，太小会让轮询次数暴涨。
+   */
+  EVENT_STREAM_BATCH_SIZE: z.coerce.number().int().positive().default(100),
+  /**
+   * 事件流的**心跳间隔**（毫秒）。
+   *
+   * 空闲超过这个时间就发一个 SSE 注释帧（`: ping`）。反向代理与负载均衡器
+   * 通常有 30~60 秒的空闲超时，没有心跳的话一条安静的流会被悄悄掐掉，
+   * 而客户端只看到"连接莫名断了"。
+   */
+  EVENT_STREAM_KEEPALIVE_MS: z.coerce.number().int().positive().default(15000),
+  /**
+   * 一条事件流**最长存活**（毫秒）。
+   *
+   * 长连接必须有上限：一条流要占一个连接、一个轮询协程与一个游标，
+   * 无限期挂着会累积成"谁也关不掉的连接"。到期后客户端应带
+   * `Last-Event-ID` 重连续传（至少一次，不是恰好一次）。
+   */
+  EVENT_STREAM_MAX_DURATION_MS: z.coerce.number().int().positive().default(1800000),
+
   // ---- KMS / 信封加密（config-env.md §8）----
   /** `vault` = 走 Vault Transit；`local` = 本地主密钥文件（**仅限** local/dev）。 */
   KMS_PROVIDER: z.enum(["vault", "local"]).default("vault"),
@@ -547,6 +580,11 @@ export function loadConfig(options: LoadOptions = {}): LoadResult {
     RATE_LIMIT_REGISTER_PER_MIN_PER_PROJECT: source["RATE_LIMIT_REGISTER_PER_MIN_PER_PROJECT"],
     RATE_LIMIT_REDIS_KEY_PREFIX: source["RATE_LIMIT_REDIS_KEY_PREFIX"],
     RATE_LIMIT_TRUSTED_PROXY_HOPS: source["RATE_LIMIT_TRUSTED_PROXY_HOPS"],
+
+    EVENT_STREAM_POLL_INTERVAL_MS: source["EVENT_STREAM_POLL_INTERVAL_MS"],
+    EVENT_STREAM_BATCH_SIZE: source["EVENT_STREAM_BATCH_SIZE"],
+    EVENT_STREAM_KEEPALIVE_MS: source["EVENT_STREAM_KEEPALIVE_MS"],
+    EVENT_STREAM_MAX_DURATION_MS: source["EVENT_STREAM_MAX_DURATION_MS"],
 
     KMS_PROVIDER: source["KMS_PROVIDER"],
     KMS_VAULT_ADDR: source["KMS_VAULT_ADDR"],

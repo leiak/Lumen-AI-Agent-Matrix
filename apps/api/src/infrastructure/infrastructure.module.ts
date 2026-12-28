@@ -64,6 +64,7 @@ import { LokiLogQuery } from "./observability/loki-log-query";
 import { PrometheusMetricQuery } from "@agentvisor/metrics";
 import { PostgresAgentCatalogRepository } from "./catalog/postgres-agent-catalog.repository";
 import { PostgresConfigRepository } from "./config/postgres-config.repository";
+import { PostgresEventRepository } from "./events/postgres-event.repository";
 import { PostgresDeploymentRepository } from "./lifecycle/postgres-deployment.repository";
 import { PostgresVersionLifecycleRepository } from "./lifecycle/postgres-version-lifecycle.repository";
 import { PostgresIdempotencyStore } from "./registration/postgres-idempotency.store";
@@ -271,6 +272,13 @@ function buildSecretCipher(): SecretCipher {
     {
       provide: PostgresConfigRepository,
       useFactory: (pool: Pool): PostgresConfigRepository => new PostgresConfigRepository(pool),
+      inject: [DATABASE_POOL],
+    },
+
+    // ---- 实时事件（发件箱读写）----
+    {
+      provide: PostgresEventRepository,
+      useFactory: (pool: Pool): PostgresEventRepository => new PostgresEventRepository(pool),
       inject: [DATABASE_POOL],
     },
 
@@ -560,6 +568,7 @@ function buildSecretCipher(): SecretCipher {
     PostgresAgentCatalogRepository,
     PostgresDeploymentRepository,
     PostgresConfigRepository,
+    PostgresEventRepository,
     PostgresHealthEvidenceRepository,
     PostgresAgentInstanceRepository,
     PostgresAgentProjectScopeRepository,

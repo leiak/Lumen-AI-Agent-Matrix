@@ -9,6 +9,7 @@ import { ObservabilityModule } from "./interface/observability/observability.mod
 import { MetricQueryModule } from "./metric-query/metric-query.module";
 import { AlertingModule } from "./interface/alerting/alerting.module";
 import { ConfigModule } from "./interface/config/config.module";
+import { EventsModule } from "./interface/events/events.module";
 import { OrchestrationModule } from "./interface/orchestration/orchestration.module";
 import { ProjectsModule } from "./interface/projects/projects.module";
 
@@ -41,6 +42,7 @@ import { ProjectsModule } from "./interface/projects/projects.module";
     ObservabilityModule,
     AlertingModule,
     ConfigModule,
+    EventsModule,
     OrchestrationModule,
     ProjectsModule,
     ProjectScopeModule,

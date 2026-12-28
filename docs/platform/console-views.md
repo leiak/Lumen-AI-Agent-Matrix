@@ -51,7 +51,7 @@
 | 项目设置   | V-11  | `/projects/:projectId/settings`                         | `project:read`              | `GET /v1/projects/{project_id}`                                        |
 | 环境设置   | V-11b | `/projects/:projectId/environments`                     | `env:read`                  | `GET /v1/projects/{project_id}/environments`                           |
 | 成员管理   | V-11c | `/projects/:projectId/members`                          | `member:read`               | `GET /v1/projects/{project_id}/members`                                |
-| 实时事件流 | V-12  | `/projects/:projectId/events`                           | `agent:read`                | `GET /v1/projects/{project_id}/events/stream`（SSE）                   |
+| 实时事件流 | V-12  | `/projects/:projectId/events`                           | `event:stream`              | `GET /v1/projects/{project_id}/events/stream`（SSE）                   |
 | 自举凭证   | V-13  | `/projects/:projectId/bootstrap-credentials`            | `bootstrap_credential:read` | `GET /v1/projects/{project_id}/bootstrap-credentials`                  |
 
 > **规则 CV-02**：视图与端点**一对一**。本文 §14 给出完整对照，任何新增端点若没有对应视图（或不属于本文覆盖范围，如机器对机器端点）必须在 §14 的"非控制台端点"清单中显式列出。
@@ -1105,38 +1105,66 @@ python docs/platform/_check_console_coverage.py
 
 ### 15.2 实时事件流（SSE）
 
-**端点**：`GET /v1/projects/{project_id}/events/stream` → SSE 消息 = `SseMessage`
+平台有**两条** SSE 通道，**帧格式不同**，消费方别混：
 
-| 字段路径                  | 呈现                                |
-| ------------------------- | ----------------------------------- |
-| `data.event`              | 事件名（决定前端处理器）            |
-| `data.data`               | 事件负载（具名，字段见下）          |
-| `data.data.trace_id`      | 链路链接                            |
-| `data.data.span_id`       | 等宽截断                            |
-| `data.data.seq`           | 序号（用于检测丢帧）                |
-| `data.data.content`       | 文本增量（流式调用场景）            |
-| `data.data.code`          | 业务码                              |
-| `data.data.message`       | 消息文本                            |
-| `data.data.finish_reason` | 结束原因                            |
-| `data.data.usage{}`       | 自由形状 → 用量（token 等），键不定 |
+| 通道           | 端点                                                             | 帧                                       | `data:` 载荷                     |
+| -------------- | ---------------------------------------------------------------- | ---------------------------------------- | -------------------------------- |
+| 调用流         | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke/stream` | `event: <类型>` + `data: <JSON>` + 空行  | `SseMessage.data`（见下表）      |
+| **项目事件流** | `GET /v1/projects/{project_id}/events/stream`                    | `id: <event_id>` + `data: <JSON>` + 空行 | **裸 `RealtimeEvent`**（见下表） |
 
-**`RealtimeEvent` 负载字段**（平台事件流，元素为 `RealtimeEvent`）
+> **最容易误解的一条**：两条通道的 `data:` 里都**不是**统一包络——
+> 没有 `code` / `data` / `message` / `request_id` / `timestamp` / `trace_id` 六个包络字段。
+> 包络只出现在**普通 JSON 响应**里；SSE 是长连接，HTTP 响应头早已发出，包络既无处安放也无意义。
+>
+> 因此下面两张表的路径都只有**一层** `data` 前缀（形如 `data.event_id`），**不是**两层 `data` 嵌套。
+> 控制台源码正是这么解析的：`apps/console/src/api/events.ts` 的 `parseRealtimeEvent()`
+> 在顶层读 `event_id` / `event_type` / `aggregate.id`。
 
-| 字段路径                   | 呈现                                         |
-| -------------------------- | -------------------------------------------- |
-| `data.data.event_id`       | 事件去重键（前端按此去重）                   |
-| `data.data.event_type`     | 事件类型（决定图标与刷新目标）               |
-| `data.data.occurred_at`    | 时间                                         |
-| `data.data.trace_id`       | 链接                                         |
-| `data.data.aggregate.type` | 变更对象类型（`agent` / `alert` / `task` …） |
-| `data.data.aggregate.id`   | 变更对象标识                                 |
-| `data.data.payload{}`      | 自由形状 → 变更详情                          |
+**调用流的 `data:` 字段**（`SseMessage.data`）
 
-> **规则 CV-36**：SSE 事件是 **at-least-once** 投递（[`audit-events.md`](./audit-events.md)），前端**必须**按 `data.data.event_id` 做**幂等去重**——同一事件重复到达时只应用一次（否则计数会漂移）。
+| 字段路径             | 呈现                                |
+| -------------------- | ----------------------------------- |
+| `data.trace_id`      | 链路链接                            |
+| `data.span_id`       | 等宽截断                            |
+| `data.seq`           | 序号（用于检测丢帧）                |
+| `data.content`       | 文本增量（流式调用场景）            |
+| `data.code`          | 业务码                              |
+| `data.message`       | 消息文本                            |
+| `data.finish_reason` | 结束原因                            |
+| `data.usage{}`       | 自由形状 → 用量（token 等），键不定 |
+
+**项目事件流的 `data:` 字段**（裸 `RealtimeEvent`）
+
+| 字段路径              | 呈现                                         |
+| --------------------- | -------------------------------------------- |
+| `data.event_id`       | 事件去重键（前端按此去重）                   |
+| `data.event_type`     | 事件类型（决定图标与刷新目标）               |
+| `data.occurred_at`    | 时间                                         |
+| `data.trace_id`       | 链接                                         |
+| `data.aggregate.type` | 变更对象类型（`agent` / `alert` / `task` …） |
+| `data.aggregate.id`   | 变更对象标识                                 |
+| `data.payload{}`      | 自由形状 → 变更详情                          |
+
+> **规则 CV-36**：SSE 事件是 **at-least-once** 投递（[`audit-events.md`](./audit-events.md)），前端**必须**按 `data.event_id` 做**幂等去重**——同一事件重复到达时只应用一次（否则计数会漂移）。
 >
 > **规则 CV-37**：前端**不得**在 SSE 事件里假定字段一定存在。事件负载按"至少含 `event_id` / `event_type` / `occurred_at`"处理，其余按可选处理。
 >
-> **规则 CV-40**：`data.data.seq` 用于**检测丢帧**。前端发现序号不连续时，必须提示"实时流可能丢失事件"，并触发一次全量刷新——**不得**静默继续。
+> **规则 CV-40**：`data.seq` 用于**检测丢帧**。前端发现序号不连续时，必须提示"实时流可能丢失事件"，并触发一次全量刷新——**不得**静默继续。
+
+### 15.3 上报受理响应（`AgentEventAccepted`）
+
+`POST /v1/agents/{agent_id}/events`（智能体侧上报）返回的是**受理结果**，不是事件本体。
+控制台**不展示**它，但它的字段决定了控制台**会看到什么**，所以在此登记：
+
+| 字段路径           | 含义与控制台的关系                                               |
+| ------------------ | ---------------------------------------------------------------- |
+| `data.event_id`    | 事件 id（`evt_` 前缀）。**幂等命中**时是**既有**那一条的 id      |
+| `data.event_type`  | 事件类型（19 种闭集之一）                                        |
+| `data.accepted`    | 是否**新建**了事件。`false` = **幂等命中**（同一上报此前已入队） |
+| `data.occurred_at` | 事件**发生**的时刻（不是入库时刻）                               |
+
+> **规则 CV-51**：`data.accepted` 为 `false` 表示这次上报**没有**新建事件，**也没有**产生第二条审计行（A-28）。
+> 因此控制台的**事件流**与**审计列表**都**不会**因为一次重试而多出一条——前端**不得**再按上报次数自行补计数。
 
 ---
 
@@ -1201,6 +1229,7 @@ python docs/platform/_check_console_coverage.py
 | **CV-48**  | 枚举值必须逐字取自契约（文档 / 前端代码 / i18n 三处对齐，CE-1~CE-3 机检）                                                          |
 | **CV-49**  | 概览九张卡共用**一个** UTC 自然日窗口；`success_rate` 是**百分数**，字段缺失时显示 `—` 而不是 `0%`；前端**不得**自行换算窗口或比例 |
 | **CV-50**  | 拓扑的节点类型 / 边类型图标与线型必须取自契约枚举；两类依赖必须用**不同**线型（实线 `depends_on` / 虚线 `invokes`），不得合并      |
+| **CV-51**  | 上报幂等命中（`accepted=false`）不产生第二条事件与第二条审计行；前端不得按上报次数自行补计数                                       |
 
 ---
 
@@ -1227,6 +1256,7 @@ python docs/platform/_check_console_coverage.py
 - [ ] 所有枚举值逐字取自契约：文档 / 前端代码 / i18n 三处对齐（CV-48；`_check_console_coverage.py` 的 CE-1~CE-3 全绿）
 - [ ] 概览九张卡的口径与 §3 一致：`success_rate` 是百分数、缺失显示 `—`、不按本地时区换算窗口（CV-49）
 - [ ] 拓扑的节点 / 边图标与线型取自契约枚举，两类依赖线型不同（CV-50）
+- [ ] 上报幂等命中不产生第二条事件与审计行，前端不自行补计数（CV-51）
 
 ---
 

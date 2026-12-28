@@ -2,14 +2,14 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：77 篇 Markdown（35,600 行，含 6 篇归档快照）+ 8 份机器可读契约产物（7,942 行）+ 27 个校验脚本 + 5 个生成器。
+**规模**：77 篇 Markdown（35,978 行，含 6 篇归档快照）+ 8 份机器可读契约产物（8,039 行）+ 27 个校验脚本 + 5 个生成器。
 
 ## 相关
 
 - [项目入口 README](../README.md) —— 项目定位、现状、按角色的阅读路径
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每一项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 138 条契约级冲突的唯一裁决落点
-- [未决问题台账](./open-issues.md) —— 7 条登记条目，每条带阻塞对象与负责人
+- [冲突裁决台账](./conflict-ledger.md) —— 139 条契约级冲突的唯一裁决落点
+- [未决问题台账](./open-issues.md) —— 8 条登记条目（OI-08 未裁决），每条带阻塞对象与负责人
 - [ADR 索引](./adr/README.md) —— 19 篇架构决策记录
 
 ---
@@ -46,8 +46,8 @@
 docs/
 ├── README.md                 ← 本文件：索引 / 真源矩阵 / 变更流程
 ├── glossary.md               术语、枚举、ID 前缀、命名约定
-├── conflict-ledger.md        138 条冲突 → 唯一裁决落点（机检）
-├── open-issues.md            7 条登记条目（阻塞对象 + 负责人 + 截止）
+├── conflict-ledger.md        139 条冲突 → 唯一裁决落点（机检）
+├── open-issues.md            8 条登记条目（阻塞对象 + 负责人 + 截止）
 ├── adr/                      19 篇 ADR + 索引
 ├── contracts/                契约层：接口、Manifest、包络、错误码、Adapter、适配器宿主、健康、流式异步、编排
 ├── domain/                   领域层：模型、状态机、时序、租户隔离、生命周期与漂移
@@ -66,14 +66,14 @@ docs/
 
 | 文档                                                     | 定位                                                                           | 行数 |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------ | ---- |
-| [api-index.md](./contracts/api-index.md)                 | 平台 HTTP 接口清单与横切语义（认证主体 / 幂等 / 分页 / 限流）；旧→新路径迁移表 | 674  |
+| [api-index.md](./contracts/api-index.md)                 | 平台 HTTP 接口清单与横切语义（认证主体 / 幂等 / 分页 / 限流）；旧→新路径迁移表 | 691  |
 | [agent-manifest.md](./contracts/agent-manifest.md)       | Manifest 字段语义、必填/条件必填、校验规则、版本化                             | 650  |
 | [response-envelope.md](./contracts/response-envelope.md) | 包络恒定字段集、错误形态、分页/异步/流式体                                     | 325  |
 | [error-codes.md](./contracts/error-codes.md)             | 错误码分区、命名规则、HTTP 映射原则、retryable、details 结构、如何新增         | 327  |
 | [adapter-contract.md](./contracts/adapter-contract.md)   | 双 `contract_mode`、6 类 Profile、错误翻译、插件注册                           | 467  |
 | [adapter-runtime.md](./contracts/adapter-runtime.md)     | 适配器宿主的内部 RPC 契约：端点、请求体、认证、错误口径、超时归属、健康探针    | 352  |
 | [health-heartbeat.md](./contracts/health-heartbeat.md)   | 证据模型、Health Evaluator、探测参数、离线/降级                                | 583  |
-| [stream-async.md](./contracts/stream-async.md)           | SSE 事件状态机、seq 规则、断连、取消、24h 上限、结果外置                       | 543  |
+| [stream-async.md](./contracts/stream-async.md)           | SSE 事件状态机、seq 规则、断连、取消、24h 上限、结果外置                       | 649  |
 | [orchestration.md](./contracts/orchestration.md)         | DSL 语义、节点/边/表达式方言、并行、与 Temporal 的映射边界                     | 867  |
 | [version-compat.md](./contracts/version-compat.md)       | SemVer、`schema_version`、API 版本、弃用窗口、兼容矩阵、破坏性检测             | 661  |
 | [samples/README.md](./contracts/samples/README.md)       | 正/反样例语料清单与期望结论                                                    | 224  |
@@ -92,7 +92,7 @@ docs/
 
 | 文档                                                                      | 定位                                                       | 行数 |
 | ------------------------------------------------------------------------- | ---------------------------------------------------------- | ---- |
-| [data-model-notes.md](./data/data-model-notes.md)                         | DDL 的逐表注解：用途、索引、租户列、分区与查询模式         | 429  |
+| [data-model-notes.md](./data/data-model-notes.md)                         | DDL 的逐表注解：用途、索引、租户列、分区与查询模式         | 430  |
 | [migration.md](./data/migration.md)                                       | 迁移流程、向后兼容规则、回滚判定、seed 规范                | 330  |
 | [auth-security.md](./security/auth-security.md)                           | 认证主体矩阵、JWT claims、Agent Key 生命周期、签名         | 664  |
 | [roles-permissions.md](./security/roles-permissions.md)                   | 角色、权限点全表、全量矩阵、invoker 数据范围、求值算法     | 572  |
@@ -106,11 +106,11 @@ docs/
 | 文档                                                                           | 定位                                                                 | 行数 |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ---- |
 | [observability.md](./platform/observability.md)                                | 指标目录、平台能力名语义、属性字典、采样、基数治理                   | 396  |
-| [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 461  |
+| [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 497  |
 | [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 424  |
-| [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1251 |
+| [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1281 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 588  |
-| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 792  |
+| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 829  |
 | [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 631  |
 | [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 531  |
 | [deployment-topology.md](./engineering/deployment-topology.md)                 | 部署形态、组件副本、HPA、迁移 Job、可用区与 RPO/RTO                  | 554  |
@@ -119,13 +119,13 @@ docs/
 | [release-rollout.md](./engineering/release-rollout.md)                         | 发布流程、版本号与制品、灰度开关、影子流量、回滚手册                 | 468  |
 | [secrets-management.md](./engineering/secrets-management.md)                   | KMS/Vault、KEK/DEK 轮换、证书签发、应急吊销                          | 443  |
 | [sdk-spec.md](./engineering/sdk-spec.md)                                       | SDK 功能矩阵、幂等/重试/超时/熔断、trace 注入、异常层级              | 389  |
-| [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 573  |
-| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 3416 |
+| [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 598  |
+| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 3502 |
 | [testing/acceptance-criteria.md](./engineering/testing/acceptance-criteria.md) | M0~M5 逐条验收：度量口径、执行方式、判据、证据形式                   | 273  |
 | [runbooks/onboarding-agent.md](./engineering/runbooks/onboarding-agent.md)     | 智能体接入的操作步骤与自检清单                                       | 690  |
 | [runbooks/troubleshooting.md](./engineering/runbooks/troubleshooting.md)       | 症状 → 排查路径索引                                                  | 494  |
 | [runbooks/incident-response.md](./engineering/runbooks/incident-response.md)   | 事故分级、止损手段、升级沟通、恢复验证、复盘与演练                   | 521  |
-| [operations/config-env.md](./operations/config-env.md)                         | 平台环境变量名、类型、默认值、必填性、来源与生效范围                 | 440  |
+| [operations/config-env.md](./operations/config-env.md)                         | 平台环境变量名、类型、默认值、必填性、来源与生效范围                 | 475  |
 
 ### 2.5 决策与路线 `docs/adr/` `docs/roadmap/`
 
@@ -139,8 +139,8 @@ docs/
 | ------------------------------------------ | ---------------------------------------------------------- | --------------------------- |
 | [README.md](./README.md)                   | 本文件：索引、真源矩阵、变更流程、门禁不变量               | —（本文件，行数随编辑变动） |
 | [glossary.md](./glossary.md)               | 术语、枚举、ID 前缀、命名约定                              | 204                         |
-| [conflict-ledger.md](./conflict-ledger.md) | 138 条冲突 → 唯一裁决落点（机检）                          | 207                         |
-| [open-issues.md](./open-issues.md)         | 7 条未决问题（阻塞对象 + 负责人 + 截止 + 保守默认）        | 262                         |
+| [conflict-ledger.md](./conflict-ledger.md) | 139 条冲突 → 唯一裁决落点（机检）                          | 208                         |
+| [open-issues.md](./open-issues.md)         | 7 条未决问题（阻塞对象 + 负责人 + 截止 + 保守默认）        | 266                         |
 | [_archive/README.md](./_archive/README.md) | 归档说明与《迁移映射表》（旧文一级章节 → 现行文档）        | 155                         |
 | [_archive/ 5 篇原文](./_archive/)          | 原始设计的**逐字节**快照（只读、豁免区；不再作为裁决依据） | 2,625                       |
 
@@ -227,11 +227,11 @@ docs/
 | 产物                 | 路径                                           | 规模      |
 | -------------------- | ---------------------------------------------- | --------- |
 | 错误码真源           | `docs/contracts/error-codes.yaml`              | 28,864 B  |
-| OpenAPI 3.1 全量端点 | `docs/contracts/openapi.yaml`                  | 195,126 B |
+| OpenAPI 3.1 全量端点 | `docs/contracts/openapi.yaml`                  | 200,927 B |
 | Manifest Schema      | `docs/contracts/agent-manifest.schema.json`    | 20,788 B  |
 | 编排 DSL Schema      | `docs/contracts/orchestration.schema.json`     | 9,861 B   |
 | 响应包络 Schema      | `docs/contracts/response-envelope.schema.json` | 7,133 B   |
-| 数据库基线 DDL       | `docs/data/database-ddl.sql`                   | 42,953 B  |
+| 数据库基线 DDL       | `docs/data/database-ddl.sql`                   | 43,088 B  |
 | DDL 冒烟测试         | `docs/data/ddl-smoke-test.sql`                 | 18,400 B  |
 | 本地演示种子         | `docs/data/local-dev-seed.sql`                 | 3,316 B   |
 

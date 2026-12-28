@@ -91,6 +91,14 @@ import type {
   DeploymentConfigWrite,
   DeploymentConfigWriteResult,
 } from "../../src/application/config/config.repository";
+import type {
+  AgentEventWrite,
+  AgentEventWriteResult,
+  EventCursor,
+  EventRepository,
+  ProjectEventQuery,
+} from "../../src/application/events/event.repository";
+import type { StoredRealtimeEvent } from "../../src/domain/events/realtime-event";
 
 /**
  * 观测态（切片 D）的夹具与假实现住在 `@agentvisor/health` 包里——
@@ -963,4 +971,127 @@ export function configRow(
     version,
     updated_at: "2026-12-27T00:00:00.000Z",
   };
+}
+
+// ------------------------------------------------------------------ 实时事件
+
+/** 一次 `appendAgentEvent` 收到的写入与审计（断言"审计与事件同一次调用"）。 */
+export interface FakeEventAppend {
+  readonly ctx: RequestContext;
+  readonly write: AgentEventWrite;
+  readonly audit: AuditEvent;
+}
+
+/** 造一条存储形态的实时事件。 */
+export function storedEvent(overrides: Partial<StoredRealtimeEvent> = {}): StoredRealtimeEvent {
+  return {
+    event_id: "evt_01HZY7K9Q2M4N6P8R0T2V4X6Y8",
+    event_type: "task.updated",
+    occurred_at: "2026-12-27T00:00:00.000Z",
+    trace_id: undefined,
+    aggregate_type: "agent",
+    aggregate_id: FIXTURE.agent_id,
+    payload: { hello: "world" },
+    created_at: "2026-12-27T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/**
+ * 实时事件仓储的假实现（`EventRepository`）。
+ *
+ * 纪律：**必须实现真实端口**（端口一改，测试就编译不过）；
+ * **不做业务判断**——只回放预置答案与记录调用。
+ *
+ * 它住在共享的假实现文件里，是因为**三个测试族**都要用它：
+ * 应用层用例测试（`TC-EVENT-APP-*`）、基础设施层的 SQL 纪律对照组
+ * （`TC-EVENT-REPO-*`）与 HTTP 表面测试（`TC-EVENT-HTTP-*`）。
+ *
+ * `listProjectEvents` **按真实语义过滤**（游标行式比较 / 水位线 / 类型过滤 /
+ * `limit`），这样用例层的"翻页"断言才有意义——否则游标永远停在第一条。
+ */
+export class FakeEventRepository implements EventRepository {
+  /** `appendAgentEvent` 的调用记录（每次调用都带审计）。 */
+  readonly appends: FakeEventAppend[] = [];
+  /** `listProjectEvents` 的查询记录。 */
+  readonly listCalls: ProjectEventQuery[] = [];
+  /** `findEventCursor` 的查询记录。 */
+  readonly cursorCalls: { readonly project_id: string; readonly event_id: string }[] = [];
+
+  /** 预置的事件行（按 `created_at` 升序）。 */
+  events: StoredRealtimeEvent[] = [];
+  /** 预置的游标位置；`null` = 不在本项目范围内（不存在 / 属于别的项目）。 */
+  cursor: EventCursor | null = null;
+  /** 预置的**数据库**时钟（不是应用时钟）。 */
+  databaseNow: string = "2026-12-27T00:00:00.000Z";
+  /** 新建事件时返回的事件 id。 */
+  newEventId: string = "evt_01HZY7K9Q2M4N6P8R0T2V4X6Y8";
+  /** 新建事件时返回的入库时刻。 */
+  newCreatedAt: string = "2026-12-27T00:00:01.000Z";
+  /** 是否模拟**幂等命中**（同一 `dedupe_key` 此前已入队）。 */
+  duplicate = false;
+  /** 幂等命中时回报的**既有**事件 id。 */
+  existingEventId: string = "evt_01HZY7K9Q2M4N6P8R0T2V4X6Y9";
+  /** 幂等命中时回报的**既有**事件发生时刻。 */
+  existingOccurredAt: string = "2026-12-26T09:00:00.000Z";
+
+  async appendAgentEvent(
+    ctx: RequestContext,
+    write: AgentEventWrite,
+    audit: AuditEvent,
+  ): Promise<AgentEventWriteResult> {
+    this.appends.push({ ctx, write, audit });
+    if (this.duplicate) {
+      return {
+        event_id: this.existingEventId,
+        created_at: this.newCreatedAt,
+        occurred_at: this.existingOccurredAt,
+        duplicate: true,
+      };
+    }
+    return {
+      event_id: this.newEventId,
+      created_at: this.newCreatedAt,
+      occurred_at: write.occurred_at,
+      duplicate: false,
+    };
+  }
+
+  async listProjectEvents(
+    _ctx: RequestContext,
+    query: ProjectEventQuery,
+  ): Promise<readonly StoredRealtimeEvent[]> {
+    this.listCalls.push(query);
+    let rows = [...this.events];
+    const after = query.after;
+    const since = query.since;
+    if (after !== undefined) {
+      // 行式比较：`(created_at, id) > (游标)`——同一时刻插入的多条也不会漏。
+      rows = rows.filter(
+        (row) =>
+          row.created_at > after.created_at ||
+          (row.created_at === after.created_at && row.event_id > after.event_id),
+      );
+    } else if (since !== undefined) {
+      rows = rows.filter((row) => row.created_at >= since);
+    }
+    if (query.event_types !== undefined) {
+      const wanted = new Set<string>(query.event_types);
+      rows = rows.filter((row) => wanted.has(row.event_type));
+    }
+    return rows.slice(0, query.limit);
+  }
+
+  async findEventCursor(
+    _ctx: RequestContext,
+    projectId: string,
+    eventId: string,
+  ): Promise<EventCursor | null> {
+    this.cursorCalls.push({ project_id: projectId, event_id: eventId });
+    return this.cursor;
+  }
+
+  async currentTimestamp(_ctx: RequestContext): Promise<string> {
+    return this.databaseNow;
+  }
 }

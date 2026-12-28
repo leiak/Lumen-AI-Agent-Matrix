@@ -89,7 +89,7 @@
 | 镜像标签   | **不可变 sha 标签**：`registry.internal/agentvisor-<service>:<git-short-sha>`；同 sha 永不重建（重建即视为新制品） |
 | 语义化标签 | 仅作**别名**指向 digest（`:1.4.0`），**禁止**使用 `latest`；生产部署必须写 digest                                  |
 | 部署引用   | 生产部署清单写 `image@sha256:<digest>`，确保回滚可精确到制品                                                       |
-| 敏感信息   | 镜像与部署清单中**不得**出现明文敏感变量，一律由密钥服务注入（config-env §13）                                     |
+| 敏感信息   | 镜像与部署清单中**不得**出现明文敏感变量，一律由密钥服务注入（config-env §16）                                     |
 | 迁移产物   | `docs/data/migrations/NNNN_<snake_case>.sql`，**只前滚不修改**（migration N-08），文件名四位数连续不跳号（N-06）   |
 | 制品清单   | 每个发布单必须记录：版本号、git tag、commit、镜像 digest 列表、迁移文件列表                                        |
 

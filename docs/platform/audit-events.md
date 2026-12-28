@@ -111,60 +111,68 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 
 命名规则：`<resource>.<verb>`，全小写，下划线分词。保留期统一取 `platform_settings.retention.default` 的 `audit_events_days`（默认 **365 天**）。
 
-| action                      | 触发者                | 资源类型      | 记录 detail               | 保留期 |
-| --------------------------- | --------------------- | ------------- | ------------------------- | ------ |
-| `tenant.create`             | user                  | tenant        | 是                        | 365 天 |
-| `tenant.update`             | user                  | tenant        | 是                        | 365 天 |
-| `tenant.suspend`            | user / system         | tenant        | 是                        | 365 天 |
-| `project.create`            | user                  | project       | 是                        | 365 天 |
-| `project.update`            | user                  | project       | 是                        | 365 天 |
-| `project.archive`           | user                  | project       | 是                        | 365 天 |
-| `project.delete`            | user                  | project       | 是                        | 365 天 |
-| `environment.create`        | user / system         | environment   | 是                        | 365 天 |
-| `environment.update`        | user                  | environment   | 是                        | 365 天 |
-| `environment.delete`        | user                  | environment   | 是                        | 365 天 |
-| `member.add`                | user                  | member        | 是                        | 365 天 |
-| `member.remove`             | user                  | member        | 是                        | 365 天 |
-| `member.role_change`        | user                  | member        | 是                        | 365 天 |
-| `agent.register`            | user / agent          | agent         | 是                        | 365 天 |
-| `agent.register_failed`     | user / agent          | agent         | 是                        | 365 天 |
-| `agent.update`              | user                  | agent         | 是                        | 365 天 |
-| `agent.archive`             | user                  | agent         | 是                        | 365 天 |
-| `agent.delete`              | user                  | agent         | 是                        | 365 天 |
-| `agent_version.create`      | user / agent          | agent_version | 是                        | 365 天 |
-| `agent_version.deprecate`   | user                  | agent_version | 是                        | 365 天 |
-| `agent_version.retire`      | user / system         | agent_version | 是                        | 365 天 |
-| `deployment.create`         | user                  | deployment    | 是                        | 365 天 |
-| `deployment.update`         | user                  | deployment    | 是                        | 365 天 |
-| `deployment.enable`         | user                  | deployment    | 是                        | 365 天 |
-| `deployment.disable`        | user                  | deployment    | 是                        | 365 天 |
-| `agent.offline`             | user                  | agent         | 是                        | 365 天 |
-| `agent.online`              | user                  | agent         | 是                        | 365 天 |
-| `deployment.delete`         | user                  | deployment    | 是                        | 365 天 |
-| `credential.create`         | user                  | credential    | 是（**不含明文**）        | 365 天 |
-| `credential.rotate`         | user                  | credential    | 是（**不含明文**）        | 365 天 |
-| `credential.revoke`         | user                  | credential    | 是                        | 365 天 |
-| `credential.used`           | system                | credential    | 是                        | 365 天 |
-| `config.update`             | user / system         | config        | 是                        | 365 天 |
-| `agent.invoke`              | user / agent / system | call          | 是                        | 365 天 |
-| `agent.debug_invoke`        | user                  | call          | 是                        | 365 天 |
-| `task.cancel`               | user                  | task          | 是                        | 365 天 |
-| `task.create`               | user / agent          | task          | 是                        | 365 天 |
-| `alert_rule.create`         | user                  | alert_rule    | 是                        | 365 天 |
-| `alert_rule.update`         | user                  | alert_rule    | 是                        | 365 天 |
-| `alert_rule.delete`         | user                  | alert_rule    | 是                        | 365 天 |
-| `alert.trigger`             | system                | alert         | 是                        | 365 天 |
-| `alert.ack`                 | user                  | alert         | 是                        | 365 天 |
-| `alert.resolve`             | system                | alert         | 是                        | 365 天 |
-| `orchestration.create`      | user                  | orchestration | 是                        | 365 天 |
-| `orchestration.update`      | user                  | orchestration | 是                        | 365 天 |
-| `orchestration.run`         | user / system         | orchestration | 是                        | 365 天 |
-| `orchestration.validate`    | user                  | orchestration | 否                        | 365 天 |
-| `authorization.denied`      | user / agent          | system        | 是                        | 365 天 |
-| `tenant_boundary.violation` | system                | system        | 是                        | 365 天 |
-| `system.retention.cleanup`  | system                | system        | 是（`table` / `deleted`） | 365 天 |
+| action                      | 触发者                | 资源类型      | 记录 detail                     | 保留期 |
+| --------------------------- | --------------------- | ------------- | ------------------------------- | ------ |
+| `tenant.create`             | user                  | tenant        | 是                              | 365 天 |
+| `tenant.update`             | user                  | tenant        | 是                              | 365 天 |
+| `tenant.suspend`            | user / system         | tenant        | 是                              | 365 天 |
+| `project.create`            | user                  | project       | 是                              | 365 天 |
+| `project.update`            | user                  | project       | 是                              | 365 天 |
+| `project.archive`           | user                  | project       | 是                              | 365 天 |
+| `project.delete`            | user                  | project       | 是                              | 365 天 |
+| `environment.create`        | user / system         | environment   | 是                              | 365 天 |
+| `environment.update`        | user                  | environment   | 是                              | 365 天 |
+| `environment.delete`        | user                  | environment   | 是                              | 365 天 |
+| `member.add`                | user                  | member        | 是                              | 365 天 |
+| `member.remove`             | user                  | member        | 是                              | 365 天 |
+| `member.role_change`        | user                  | member        | 是                              | 365 天 |
+| `agent.register`            | user / agent          | agent         | 是                              | 365 天 |
+| `agent.register_failed`     | user / agent          | agent         | 是                              | 365 天 |
+| `agent.update`              | user                  | agent         | 是                              | 365 天 |
+| `agent.archive`             | user                  | agent         | 是                              | 365 天 |
+| `agent.delete`              | user                  | agent         | 是                              | 365 天 |
+| `agent_version.create`      | user / agent          | agent_version | 是                              | 365 天 |
+| `agent_version.deprecate`   | user                  | agent_version | 是                              | 365 天 |
+| `agent_version.retire`      | user / system         | agent_version | 是                              | 365 天 |
+| `deployment.create`         | user                  | deployment    | 是                              | 365 天 |
+| `deployment.update`         | user                  | deployment    | 是                              | 365 天 |
+| `deployment.enable`         | user                  | deployment    | 是                              | 365 天 |
+| `deployment.disable`        | user                  | deployment    | 是                              | 365 天 |
+| `agent.offline`             | user                  | agent         | 是                              | 365 天 |
+| `agent.online`              | user                  | agent         | 是                              | 365 天 |
+| `agent.event_report`        | agent                 | agent         | 是（`agent_id` / `event_type`） | 365 天 |
+| `deployment.delete`         | user                  | deployment    | 是                              | 365 天 |
+| `credential.create`         | user                  | credential    | 是（**不含明文**）              | 365 天 |
+| `credential.rotate`         | user                  | credential    | 是（**不含明文**）              | 365 天 |
+| `credential.revoke`         | user                  | credential    | 是                              | 365 天 |
+| `credential.used`           | system                | credential    | 是                              | 365 天 |
+| `config.update`             | user / system         | config        | 是                              | 365 天 |
+| `agent.invoke`              | user / agent / system | call          | 是                              | 365 天 |
+| `agent.debug_invoke`        | user                  | call          | 是                              | 365 天 |
+| `task.cancel`               | user                  | task          | 是                              | 365 天 |
+| `task.create`               | user / agent          | task          | 是                              | 365 天 |
+| `alert_rule.create`         | user                  | alert_rule    | 是                              | 365 天 |
+| `alert_rule.update`         | user                  | alert_rule    | 是                              | 365 天 |
+| `alert_rule.delete`         | user                  | alert_rule    | 是                              | 365 天 |
+| `alert.trigger`             | system                | alert         | 是                              | 365 天 |
+| `alert.ack`                 | user                  | alert         | 是                              | 365 天 |
+| `alert.resolve`             | system                | alert         | 是                              | 365 天 |
+| `orchestration.create`      | user                  | orchestration | 是                              | 365 天 |
+| `orchestration.update`      | user                  | orchestration | 是                              | 365 天 |
+| `orchestration.run`         | user / system         | orchestration | 是                              | 365 天 |
+| `orchestration.validate`    | user                  | orchestration | 否                              | 365 天 |
+| `authorization.denied`      | user / agent          | system        | 是                              | 365 天 |
+| `tenant_boundary.violation` | system                | system        | 是                              | 365 天 |
+| `system.retention.cleanup`  | system                | system        | 是（`table` / `deleted`）       | 365 天 |
 
 **规则 A-12**：新增 action 必须在本表新增一行，**不得**在代码中临时拼接新动作名。
+
+**`agent.event_report` 的语义**（C-145 裁决 ④）：由 `POST /v1/agents/{agent_id}/events`
+（`reportAgentEvent`）落地——**智能体自报**一条实时事件时留痕。
+`resource_type = agent`、`resource_id = agent_id`，`detail` **只有** `agent_id` 与
+`event_type` 两个键，**不写上报载荷**（A-16：载荷是业务数据，不是审计元信息）。
+触发者是 `agent`（B 类路径，机器主体），与 `agent.register` 的 `user / agent` 不同——
+上报是**智能体自己**发起的，不需要人工参与。
 
 **实现状态**：本表是**闭集**（A-12），但「在表里」不等于「已写进代码」——
 截至当前，**调用族**（`agent.invoke` / `agent.debug_invoke`）已经由调用链落地
@@ -243,6 +251,7 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `deployment.enable` / `deployment.disable`         | `from_status`、`to_status`、`reason`（可选）                                                                                                                          |
 | `config.update`                                    | `agent_id`、`deployment_id`、`scope`、`scope_id`、`changed_fields`（**只有键名**——`before` / `after` 快照**不写**，值里可能有 `secret://` 引用）                      |
 | `agent.offline` / `agent.online`                   | `reason`（可选）                                                                                                                                                      |
+| `agent.event_report`                               | `agent_id`、`event_type`（**不含**上报载荷——A-16）                                                                                                                    |
 | `credential.*`                                     | `credential_type`、`direction`、`key_prefix`、`rotated_from`                                                                                                          |
 | `agent.invoke` / `agent.debug_invoke`              | `call_kind`、`result`、`duration_ms`、`biz_code`（**当前实现只写这四个**——A-15 白名单；`http_status` / `capability` / `version_id` 为**预留**，尚未写入）             |
 | `task.*`                                           | `task_status`、`error_code`                                                                                                                                           |
@@ -343,24 +352,25 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 
 ### 8.1 `event_outbox` 表字段
 
-| 字段             | 类型        | 约束                                                                              | 说明                     |
-| ---------------- | ----------- | --------------------------------------------------------------------------------- | ------------------------ |
-| `id`             | TEXT        | PK，`^evt_[0-9A-HJKMNP-TV-Z]{26}$`                                                | 事件 ID，前缀 `evt_`     |
-| `tenant_id`      | TEXT        | NOT NULL，FK → `tenants(id)`                                                      | 租户边界                 |
-| `project_id`     | TEXT        | 可空                                                                              | 平台级事件为空           |
-| `event_type`     | TEXT        | NOT NULL                                                                          | 事件类型，取值见 §8.3    |
-| `aggregate_type` | TEXT        | NOT NULL                                                                          | 聚合根类型（如 `agent`） |
-| `aggregate_id`   | TEXT        | NOT NULL                                                                          | 聚合根 ID                |
-| `payload`        | JSONB       | NOT NULL                                                                          | 事件正文                 |
-| `dedupe_key`     | TEXT        | NOT NULL，**UNIQUE**                                                              | 去重键                   |
-| `status`         | TEXT        | NOT NULL DEFAULT `pending`，CHECK ∈ `{pending, published, failed, dead_lettered}` | 投递状态                 |
-| `attempts`       | INT         | NOT NULL DEFAULT 0                                                                | 已尝试次数               |
-| `next_retry_at`  | TIMESTAMPTZ | NOT NULL DEFAULT `now()`                                                          | 下次重试时间             |
-| `last_error`     | TEXT        | 可空                                                                              | 最近一次失败原因         |
-| `created_at`     | TIMESTAMPTZ | NOT NULL DEFAULT `now()`                                                          | 创建时间                 |
-| `published_at`   | TIMESTAMPTZ | 可空                                                                              | 成功投递时间             |
+| 字段               | 类型        | 约束                                                                              | 说明                                           |
+| ------------------ | ----------- | --------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `id`               | TEXT        | PK，`^evt_[0-9A-HJKMNP-TV-Z]{26}$`                                                | 事件 ID，前缀 `evt_`                           |
+| `tenant_id`        | TEXT        | NOT NULL，FK → `tenants(id)`                                                      | 租户边界                                       |
+| `project_id`       | TEXT        | 可空                                                                              | 平台级事件为空                                 |
+| `event_type`       | TEXT        | NOT NULL                                                                          | 事件类型，取值见 §8.3                          |
+| `aggregate_type`   | TEXT        | NOT NULL                                                                          | 聚合根类型（如 `agent`）                       |
+| `aggregate_id`     | TEXT        | NOT NULL                                                                          | 聚合根 ID                                      |
+| `payload`          | JSONB       | NOT NULL                                                                          | 事件正文                                       |
+| `dedupe_key`       | TEXT        | NOT NULL，**UNIQUE**                                                              | 去重键                                         |
+| `status`           | TEXT        | NOT NULL DEFAULT `pending`，CHECK ∈ `{pending, published, failed, dead_lettered}` | 投递状态                                       |
+| `attempts`         | INT         | NOT NULL DEFAULT 0                                                                | 已尝试次数                                     |
+| `next_retry_at`    | TIMESTAMPTZ | NOT NULL DEFAULT `now()`                                                          | 下次重试时间                                   |
+| `last_error`       | TEXT        | 可空                                                                              | 最近一次失败原因                               |
+| `created_at`       | TIMESTAMPTZ | NOT NULL DEFAULT `now()`                                                          | 创建时间                                       |
+| `published_at`     | TIMESTAMPTZ | 可空                                                                              | 成功投递时间                                   |
+| `dead_lettered_at` | TIMESTAMPTZ | 可空                                                                              | 投递彻底失败（`status='dead_lettered'`）的时刻 |
 
-索引：`uq_event_outbox_dedupe`（UNIQUE）、`idx_event_outbox_pending`（`status IN ('pending','failed')` 部分索引）。
+索引：`uq_event_outbox_dedupe`（UNIQUE）、`idx_event_outbox_pending`（`status IN ('pending','failed')` 部分索引）、`idx_event_outbox_project_stream`（`(tenant_id, project_id, created_at, id)`，项目事件流的翻页索引）。
 
 ### 8.2 投递语义（C-58）
 
@@ -376,14 +386,29 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 dedupe_key = "<event_type>:<aggregate_type>:<aggregate_id>:<discriminator>"
 ```
 
-- `discriminator` 为业务判别串：状态变更用 `to:<new_state>`，命令类用 `cmd:<command_id>`。
+- `discriminator` 为业务判别串，有**三种**形态：
+  - `to:<new_state>` —— 状态变更；
+  - `cmd:<command_id>` —— 命令类；
+  - `rep:<指纹>` —— **智能体自报**的事件（`reportAgentEvent`）：上报本身既没有外部命令 id，
+    也没有状态迁移，判别串取**上报内容的指纹**。
 - 例：`agent.registered:agent:agt_1K2P91GHFKZVE0G9F31RQ3HABX:to:active`
+- 例：`task.created:agent:agt_1K2P91GHFKZVE0G9F31RQ3HABX:rep:9f2c1ab34d5e6f708192a3b4c5d6e7f8`
+
+**`rep:` 指纹的两条硬要求**（C-145 裁决 ⑤）：
+
+1. **只覆盖客户端提交的字段**（`event_type` / 客户端给的 `occurred_at` / `payload`），
+   **不覆盖**服务端补的时间戳——否则每次重试都算出不同的指纹，幂等直接失效。
+2. **先按键序规范化再哈希**：等价载荷若键序不同（`{"a":1,"b":2}` vs `{"b":2,"a":1}`），
+   必须算出**同一个**指纹；否则一次「重试」会被当成「上报了两次」。
+
+指纹取 `sha256` 的**前 32 位十六进制**（128 位）：完整 64 位塞进 `dedupe_key` 太长，
+而 128 位远低于同一智能体同一类型事件量级的生日碰撞可观测区间。
 
 **规则 A-28**：同一业务动作重复执行且 `discriminator` 相同时，**不得**产生第二条 outbox 记录；唯一索引冲突即视为"该事件已入队"，业务侧按幂等成功处理。
 
 **规则 A-29**：重试采用**指数退避**：`next_retry_at = now() + base * 2^(attempts-1)`，并加抖动，上限封顶。平台默认 `base = 30s`、封顶 `1h`。
 
-**规则 A-30**：`attempts` 达到平台上限（默认 **10**）后置 `status='dead_lettered'`，写 `last_error`，并产生一条 `system` 类型的审计事件（资源 `system`）提示人工介入。
+**规则 A-30**：`attempts` 达到平台上限后置 `status='dead_lettered'`，写 `last_error` 与 `dead_lettered_at`，并产生一条 `system` 类型的审计事件（资源 `system`）提示人工介入。上限**由配置项决定**（ADR-0010 决策 14），平台默认 `EVENT_BUS_PUBLISH_MAX_ATTEMPTS = 5`（C-145 裁决 ⑥：此前本文写「默认 10」、配置清单写「默认 5」，现统一以配置清单为准）。
 
 **规则 A-31**：`dead_lettered` 的事件**不自动重放**；重放必须由人工触发，且重放前需先修正下游问题。
 
@@ -404,6 +429,14 @@ dedupe_key = "<event_type>:<aggregate_type>:<aggregate_id>:<discriminator>"
 | 编排           | `orchestration.started`、`orchestration.finished`                                                        |
 
 **规则 A-33**：新增事件类型必须同步修改 `openapi.yaml` 的枚举与本表，两处不一致视为契约漂移。
+
+本表的 **19 种**同时是 `reportAgentEvent` 的**受理白名单**（ADR-0010 开放项 7）：
+智能体自造的类型**一律拒绝**（`10001 INVALID_PARAM`），
+`details.reason` 会把允许的取值列出来——调用方不必翻文档就知道该传什么。
+
+**为什么不给智能体开「私有事件类型」**：事件流消费方按**类型前缀**分派
+（`task.` 刷新任务视图、`alert.` 刷新告警视图）。若平台另开一套「智能体私有类型」，
+消费方就要维护两套分派逻辑，而「这条事件该不该刷新页面」往往只取决于前缀。
 
 ### 8.4 outbox 状态机
 
@@ -458,4 +491,7 @@ stateDiagram-v2
 - [ ] `member.*` 的 `detail` 键集合与 §6 一致（`user_id` / `role` / `from_role` / `to_role`）。
 - [ ] `environment.delete` 的 `detail.cascade` 恒为 `0`（外键无 `ON DELETE CASCADE`）。
 - [ ] 调用族的审计与 `call_records` **同事务**（A-41）：审计写失败 → 调用记录一起回滚。
+- [ ] `agent.event_report` 的 `detail` 只有 `agent_id` 与 `event_type`，**不含**上报载荷（A-16）。
+- [ ] 幂等命中（同一 `dedupe_key`）时**不写第二条审计行**（A-28）。
+- [ ] `dead_lettered` 的行有 `dead_lettered_at`，不是从 `created_at` 推的。
 - [ ] 调用族审计的 `detail` 只剩 `call_kind` / `result` / `duration_ms` / `biz_code`（A-15 白名单裁剪）。

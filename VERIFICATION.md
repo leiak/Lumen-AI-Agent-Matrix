@@ -4251,15 +4251,168 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
-## 39. 相关文档
+## 39. V-39 实时事件切片（第 17 项落地 · `reportAgentEvent` / `streamEvents`）
+
+### 39.1 这一轮做完了什么
+
+剩余 **7** 个 API 操作里的**最后两个**：`reportAgentEvent`
+（`POST /v1/agents/{agent_id}/events`）与 `streamEvents`
+（`GET /v1/projects/{project_id}/events/stream`）。
+
+这一轮真正做的不是「把接口写出来」，而是**把十二处从来没人裁决的契约漂移裁决掉**
+（[C-145](./docs/conflict-ledger.md)）。其中有四处，**实现前不裁决就一定会做错**：
+
+| 口径       | 裁决                                                                                                                                                                                                                                             | 编号               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ |
+| **续传**   | [流式契约 §5.2](../../docs/contracts/stream-async.md)写「平台**不支持** `Last-Event-ID`」，与事件流必须支持断线续传的实际需求**相反**——不续传 = 断线期间的事件**永久丢失**→ 改写为**支持**，游标非法 → `10001` + `details.field="Last-Event-ID"` | **C-145 ①**        |
+| **分隔符** | `dedupe_key` 的分隔符实现与契约不一致（A-27 与 `worker-alert` 用 `:`，配置写入侧用 `\|`）→ **全局统一为 `:`**（四段格式）                                                                                                                        | **C-145 ②**        |
+| **范围**   | 智能体走 **B 类路径**，落库时 `project_id` 是 `NULL` → 事件流的项目范围是**两支**：本项目的事件 **加上** 部署在本项目的智能体上报的事件                                                                                                          | **C-145 ⑫**        |
+| **顺序**   | 事件流的判定顺序固定：**非法游标 `10001` → D1 项目级 QPS `10006` → D3 项目级并发 `40007`**                                                                                                                                                       | **C-145 / CT-127** |
+
+### 39.2 「项目范围是两支」为什么必须裁决
+
+事件表的 `project_id` 是**可空**的，而智能体上报走的是 **B 类路径**（路径里没有
+`project_id`），按 AI-24，`ctx.project_id` **恒为空串**，落库时 `project_id` 写 `NULL`。
+
+于是"这个项目的事件流"到底包含什么，有两种答案：
+
+1. **只看 `project_id = :pid`** —— 那智能体上报的事件**永远进不了任何项目的事件流**，
+   因为它们的 `project_id` 是 `NULL`。功能等于没有。
+2. **看 `project_id = :pid` 或 `project_id IS NULL`** —— 那就把**全平台**所有智能体
+   的事件都放进来了。**跨项目泄漏**：A 项目的控制台会看到 B 项目智能体的事件。
+
+正确的答案是**两支**：本项目的事件（`project_id = :pid`）**加上**
+`project_id IS NULL` **且**聚合根是**部署在本项目**的智能体的事件。第三支靠
+`project_agents` 反查兜住——这就是 `listProjectEvents` 里那个 `project_agents` CTE 的
+全部理由（**AI-36**）。
+
+而**游标查询的判定必须与列表查询完全一致**：如果列表按两支、游标按一支，
+客户端续传时就会得到一个"在列表里可见、在游标里查不到"的 `event_id`，
+续传从此断链。`TC-EVENT-REPO-14` 就是逐条比对这两段 SQL 的范围条件。
+
+### 39.3 「判定顺序」为什么必须裁决
+
+事件流一次连接要占**一个**项目级并发名额（D3，每项目 **50** 条）。而判定有三处可能失败：
+
+- 游标非法 → `10001`；
+- D1 项目级 QPS 超限（每项目 **100** QPS）→ `10006`；
+- D3 项目级并发连接超限 → `40007`。
+
+顺序**不能换**。先占额度再判错的话，一个带着坏游标的客户端会**白占**一个名额，
+而名额是**按项目**计的——一次误报（或一个脚本）就能把整个项目的并发额度吃光，
+而**后面连正常的控制台都连不上**。
+
+所以顺序固定为**先判错，再占额度**；D3 自己超限时，刚占用的额度**立刻归还**
+（`TC-EVENT-APP-14`）。
+
+### 39.4 「闭集要拦两道」
+
+事件类型是一个**恰好 19 种**的闭集（`RealtimeEvent.event_type`）。接口层拦一道
+（非法值 → `10001` + `details.field="event_type"`），用例层**再拦一道**
+（纵深防御）。
+
+为什么值得多写一道：事件类型一旦漏进发件箱，**控制台的表现是静默丢弃**——
+不是报错，不是 400，而是"这条事件没来"。用户会以为智能体没上报，
+运维会去查智能体，而**根因在平台这一侧**。既然代价只是多一个 `if`，就多写一个 `if`。
+
+闭集本身还有两处一致性要求：**与 `openapi.yaml` 的枚举逐字且逐序一致**（A-33），
+以及**新增事件类型必须两处同改**——否则控制台的分派逻辑会"不认识"某个类型。
+
+### 39.5 落点
+
+| 单元                   | 位置                                                               | 承担什么                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| **领域（纯函数）**     | `apps/api/src/domain/events/realtime-event.ts`                     | 19 种事件类型闭集、`isRealtimeEventType`、`event_types` 过滤解析（去重 / 空白 / 非法 / 非字符串）               |
+| **应用（用例）**       | `apps/api/src/application/events/report-agent-event.usecase.ts`    | 上报：闭集纵深防御、四段幂等键、审计 `agent.event_report`、载荷入库                                             |
+|                        | `apps/api/src/application/events/project-event-stream.usecase.ts`  | 事件流：游标解析、水位线、D1 / D3 判定与额度归还、帧产出（事件 / keepalive）                                    |
+|                        | `apps/api/src/application/events/event-dedupe.ts`                  | 载荷指纹（键序规范化）与四段幂等键构造                                                                          |
+| **端口**               | `apps/api/src/application/events/event.repository.ts`              | 仓储接口与写入 / 查询 / 游标类型（纯 TS，无基础设施依赖）                                                       |
+| **仓储（PostgreSQL）** | `apps/api/src/infrastructure/events/postgres-event.repository.ts`  | ES-56 租户纪律、ES-54 无 `SELECT *`、`ON CONFLICT (dedupe_key) DO NOTHING` 幂等、事件与审计同事务、项目范围两支 |
+| **接口（HTTP 表面）**  | `apps/api/src/interface/events/agent-event.controller.ts`          | 入参校验（未知字段 / 类型 / 闭集）、B 类路径的主体口径、包络恒定 6 键、`202` 受理语义                           |
+|                        | `apps/api/src/interface/events/project-event-stream.controller.ts` | SSE 响应头、帧格式、keepalive / 错误帧、`Last-Event-ID` 与 `event_types` 透传                                   |
+| **装配**               | `apps/api/src/interface/events/events.module.ts`                   | 注册两个控制器、两个用例与仓储实现                                                                              |
+
+### 39.6 用例与统计
+
+| 层                   | 套件                                                             | 用例   | 覆盖率（语句 / 分支 / 函数 / 行）             |
+| -------------------- | ---------------------------------------------------------------- | ------ | --------------------------------------------- |
+| 领域（纯函数）       | `apps/api/test/domain/events.test.ts`                            | **12** | **100.00 % / 100.00 % / 100.00 % / 100.00 %** |
+| 应用（用例）         | `apps/api/test/application/events.test.ts`                       | **18** | **98.88 % / 95.23 % / 100.00 % / 98.88 %**    |
+| 仓储（PostgreSQL）   | `apps/api/test/infrastructure/postgres-event.repository.test.ts` | **14** | **86.53 % / 70.96 % / 85.71 % / 86.53 %**     |
+| 接口（HTTP 表面）    | `apps/api/test/interface/events.controller.test.ts`              | **26** | **77.98 % / 77.77 % / 73.33 % / 78.43 %**     |
+| **合计（编号用例）** | **4**                                                            | **70** | —                                             |
+
+应用层是 `report-agent-event.usecase.ts` + `project-event-stream.usecase.ts` +
+`event-dedupe.ts` 三个文件的合并统计；接口层含 `agent-event.controller.ts` +
+`project-event-stream.controller.ts` + `events.module.ts`——**装配文件**
+（`events.module.ts`）只在进程启动时接线一次，**没有业务分支**，因此它把接口层的
+数字拉低了（按 ES-41 / ES-43 的口径，不用 `istanbul ignore` 排除，也不为覆盖率
+写假用例）。
+
+**低于全局门槛（分支 75 %）的是两处**：仓储层 **70.96 %** 与接口层 **77.77 %**
+（后者已过线）。仓储层的缺口全在**读侧的防御分支**——发件箱行的 `payload`
+**不是对象**时的兜底、`trace_id` **缺失或不是字符串**时的降级、数据库时钟查询
+**没有返回行**时的**响亮失败**。要触发它们，得让假连接池返回一个"形状不对"的行，
+那是**为覆盖率造数据**，不是为契约写断言。按 **ES-42**，本轮**不动**任何门槛。
+
+事件流的用例**不靠真实时钟**：`ProjectEventStreamUseCase` 的 `now` / `sleep`
+由用例注入，于是 SSE 流在**毫秒**级内结束，而不是跑满 `maxDurationMs`；
+只有"客户端断开"那一条用真实时钟。
+
+### 39.7 文档侧同步
+
+- [冲突裁决台账](./docs/conflict-ledger.md) —— 新增 **C-145**（十二处漂移的逐条裁决）；
+  台账在本轮增至 **139** 条（编号范围 `C-01 ~ C-145`）。
+- [流式与异步](./docs/contracts/stream-async.md) —— §5.2 补**范围声明**（「本节只讲
+  **调用流**」，事件流**支持** `Last-Event-ID`）；新增 **§13「项目事件流（`streamEvents`）」**
+  与 §13.1「两条 SSE 通道的区别」（帧格式、keepalive、错误帧、`event_types` 过滤、
+  D3 上限、"`data:` 里是**裸事件**"这条最容易被误解的口径）。
+- [OpenAPI](./docs/contracts/openapi.yaml) —— `reportAgentEvent` 补 **19 种白名单**
+  与「自造类型不予受理」、`202` 响应、`400`；`streamEvents` 补 `security` 与
+  400 / 401 / 403 / 404 / 429；`RealtimeEvent` 补 **at-least-once + 按 `event_id` 去重**。
+- [审计事件](./docs/platform/audit-events.md) —— §5 新增 `agent.event_report`
+  （闭集随之**增至 51** 条，OI-08 的「53」已修正为「51」）；§8 补 `rep:<指纹>`
+  的指纹规则与 A-30 的重试上限**改为引用配置项**。
+- [配置清单 §14](./docs/operations/config-env.md) —— 新增 `EVENT_STREAM_` 分组
+  （`POLL_INTERVAL_MS` / `BATCH_SIZE` / `KEEPALIVE_MS` / `MAX_DURATION_MS`）
+  与规则 **CF-22 ~ CF-24**；原 §14 ~ §16 顺延为 §15 ~ §17。
+- [数据模型](./docs/data/data-model-notes.md) —— §3.9 补
+  `idx_event_outbox_project_stream`、**M-18** 补第三条索引**带 `tenant_id` 前缀**的口径；
+  新增迁移 `0002_add_event_outbox_delivery_columns.sql`（补 `dead_lettered_at`）；
+  [审计事件 §8.1](./docs/platform/audit-events.md) 同步 `event_outbox` 字段表。
+- [角色与权限 §3.7](./docs/security/roles-permissions.md) —— 权限矩阵新增第 57 / 58 行
+  （`reportAgentEvent` / `streamEvents`，权限点 `event:stream`）。
+- [契约测试 §11.27](./docs/engineering/testing/contract-testing.md) —— 新增「实时事件的
+  切片用例」：四单元表 + **4** 个系列表 + 两张矩阵；新增 **CT-127**；
+  §13.1 补 `EVENT` 域、§13.2 登记 **4** 个系列；§15 改为 `CT-01` ~ `CT-127`。
+- [测试策略 §5.1 / §5.2](./docs/engineering/testing/test-strategy.md) —— 场景族表新增
+  「实时事件」一行（**下限 70**，族前缀由十八个增至**十九个**），§5.2 补里程碑归属
+  （**M5-4** + **M5-5** + **M4-5**）。
+- [工程规范 §5](./docs/engineering/engineering-standards.md) —— 补本切片的**实测水位**
+  （按 ES-42，本轮**不动**任何门槛）。
+- [ADR-0010](./docs/adr/0010-event-bus-and-outbox.md) —— 开放项 **1 / 2 / 3 / 4 / 7 / 8 / 9**
+  标注为**已解决**（各自附落点）；仍开放的是 **5**（投递器的可观测指标）与
+  **6**（消费端幂等的公共组件）。
+
+### 39.8 复现
+
+```bash
+node node_modules/jest/bin/jest.js --testPathPattern='event'
+node node_modules/jest/bin/jest.js --coverage        # 全仓覆盖率（子集跑的数字没有意义，见 §33.4）
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+---
+
+## 40. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 138 条冲突与唯一落点
-- [未决问题台账](docs/open-issues.md) —— 7 条登记（**全部已裁决**，条目一律保留以留痕）
+- [冲突裁决台账](docs/conflict-ledger.md) —— 139 条冲突与唯一落点
+- [未决问题台账](docs/open-issues.md) —— 8 条登记（**OI-01 ~ OI-07 已裁决**、**OI-08 未裁决**；条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）
 - [ADR-0019 适配器宿主进程与内部 RPC](docs/adr/0019-adapter-host-process-and-internal-rpc.md) —— 适配器的进程归属 / 内部 RPC 形状 / 超时只算一次

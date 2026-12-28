@@ -83,10 +83,12 @@ export interface AgentDeploymentRef {
  * `DeploymentConfigWrite` 的说明）。所以由仓储在事务里构造：
  *
  * ```
- * dedupe_key = `${event_type}|${aggregate_type}|${aggregate_id}|${scope_version}`
+ * dedupe_key = `${event_type}:${aggregate_type}:${aggregate_id}:${scope_version}`
  * ```
  *
- * 这与 `apps/worker-alert` 的做法一致（幂等键在存储层按 ADR-0010 规则拼）。
+ * 分隔符是**冒号**（A-27 规定的四段格式），这与 `apps/worker-alert` 与
+ * 智能体上报事件的写法**逐字一致**——幂等键的格式必须全局只有一种，
+ * 否则两处算出来的键对不上，去重就成了"各去各的"（C-145 裁决 ②）。
  */
 export interface ConfigOutboxEvent {
   readonly event_type: string;

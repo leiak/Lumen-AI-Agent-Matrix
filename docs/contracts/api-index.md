@@ -341,6 +341,22 @@
 合并算法与 ETag 规则见 [secrets-config.md §1.2 / §6.4](../security/secrets-config.md)，
 审计动作见 [audit-events.md §6](../platform/audit-events.md)。
 
+### 4.5 实时事件端点的专属规则（AI-35 ~ AI-37）
+
+`reportAgentEvent`（`POST /v1/agents/{agent_id}/events`）与 `streamEvents`
+（`GET /v1/projects/{project_id}/events/stream`）是**一对**端点：
+前者是**写入**（B 类路径，智能体自报），后者是**读取**（A 类路径，用户订阅）。
+
+| 规则      | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AI-35** | **白名单与幂等**（C-145）：上报的 `event_type` 必须是 **19 种闭集**之一（`RealtimeEvent.event_type` 的枚举，与 `audit-events.md` §8.3 的表**逐字一致**，规则 A-33）；闭集外的类型 → `10001 INVALID_PARAM` + `details.field='event_type'`，`details.reason` 列出允许取值——**不**静默丢弃。顶层**不接受未知字段**（→ `10001`）；`payload` 必须是 JSON **对象**（数组 / 标量 → 拒）。**幂等**由**内容指纹**裁决：同一智能体上报**完全相同**的内容（`event_type` + 客户端给的 `occurred_at` + `payload`，按键序规范化后取 `sha256` 前 32 位十六进制）只入队**一次**；重复上报返回 **202** 且 `accepted=false`、`event_id` 是**既有**那一条，**不写第二条审计行**（A-28）。该端点**不接受** `Idempotency-Key`（AI-06）——幂等键是**内容**派生的，不是调用方给的 |
+| **AI-36** | **事件流的项目范围与续传**（C-145）：`Last-Event-ID` 请求头携带**上一条事件的 `event_id`**，服务端在**项目范围**内解析它并从该位置**之后**续传；游标不存在 / 已过保留期 / 不属于本项目 → `10001 INVALID_PARAM` + `details.field='Last-Event-ID'`（**不**静默从头开始，那会把保留期内的历史一次性灌给客户端）。**不带**游标的**新连接**从**数据库时钟**减 1 秒安全余量起。项目范围的判定是**两类**：`project_id = :pid` 的事件，**加上** `project_id IS NULL` 且聚合根是**部署在本项目**的智能体的事件——智能体上报走 B 类路径，**没有项目上下文**（B 类的 `ctx.project_id` 恒为空串，AI-24）                                                                                                                                                               |
+| **AI-37** | **权限、并发与帧格式**（C-145）：`streamEvents` 需要 `event:stream` 权限点（project_owner / project_admin / developer / operator / viewer；**不含** invoker），命中 D3（每项目 **50** 条并发 SSE 连接，超限 → `40007 QUOTA_EXCEEDED`，HTTP 429）。帧格式 = `id: <event_id>` + `data: <RealtimeEvent>` + 空行，**没有** `event:` 字段；keepalive 是注释帧 `: ping`；**`data:` 里是裸事件，不是统一包络**（消费方读 `data.event_id` / `data.event_type` / `data.aggregate.id`，**不是** `data.data.*`）。`event_types` 是**逗号分隔**的类型过滤，缺省 = 全部类型，闭集外取值 → `10001 INVALID_PARAM` + `details.field='event_types'`                                                                                                                        |
+
+完整裁决见 [冲突台账 C-145](../conflict-ledger.md)，
+帧格式与断线续传的完整口径见 [stream-async.md §13](./stream-async.md)，
+事件类型闭集见 [audit-events.md §8.3](../platform/audit-events.md)。
+
 ---
 
 ## 5. 幂等
@@ -359,11 +375,12 @@
 
 ### 5.2 适用范围
 
-| 端点                 | 幂等语义                | 冲突码                                   |
-| -------------------- | ----------------------- | ---------------------------------------- |
-| `registerAgent`      | Manifest 内容哈希       | `20002`（内容冲突）/ `10010`（key 冲突） |
-| `createAgentVersion` | Manifest 内容哈希       | `20002`（内容冲突）                      |
-| `invokeAgent`        | 请求体哈希 + 调用方身份 | `10010`                                  |
+| 端点                 | 幂等语义                     | 冲突码                                        |
+| -------------------- | ---------------------------- | --------------------------------------------- |
+| `registerAgent`      | Manifest 内容哈希            | `20002`（内容冲突）/ `10010`（key 冲突）      |
+| `createAgentVersion` | Manifest 内容哈希            | `20002`（内容冲突）                           |
+| `invokeAgent`        | 请求体哈希 + 调用方身份      | `10010`                                       |
+| `reportAgentEvent`   | **上报内容指纹**（见 AI-35） | `—`（重复上报返回 **202**，`accepted=false`） |
 
 > **不幂等的写操作**（重复调用会产生第二次副作用，调用方需自行去重）：
 > `createProject`、`createEnvironment`、`upsertMember`、`createCredential`、
@@ -615,19 +632,19 @@ W3C trace-id 是 **16 字节 = 128 位**——与 ULID 有效载荷**等宽**。
 
 ## 11. 端点分组速查
 
-| 分组           | operationId                                                                                                                                                                                                                                                                                        | 端点数 |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| 项目           | `createProject` `listProjects` `getProject` `updateProject` `deleteProject`                                                                                                                                                                                                                        | 5      |
-| 环境           | `listEnvironments` `createEnvironment` `updateEnvironment` `deleteEnvironment`                                                                                                                                                                                                                     | 4      |
-| 成员           | `listMembers` `upsertMember` `removeMember`                                                                                                                                                                                                                                                        | 3      |
-| 注册与生命周期 | `registerAgent` `validateManifest` `listProjectAgents` `getAgent` `updateAgent` `deleteAgent` `listAgentVersions` `createAgentVersion` `getAgentVersion` `deprecateAgentVersion` `enableDeployment` `disableDeployment` `offlineAgent` `onlineAgent` `updateDeployment` `heartbeat` `reportStatus` | 17     |
-| 凭证           | `listCredentials` `createCredential` `rotateCredential` `revokeCredential`                                                                                                                                                                                                                         | 4      |
-| 调用与任务     | `invokeAgent` `invokeAgentStream` `debugAgent` `getTask` `cancelTask`                                                                                                                                                                                                                              | 5      |
-| 观测           | `getAgentMetrics` `getAgentLogs` `listCalls` `getCallTrace` `getTopology` `getProjectOverview`                                                                                                                                                                                                     | 6      |
-| 告警 / 审计    | `listAlertRules` `createAlertRule` `updateAlertRule` `deleteAlertRule` `listAlerts` `ackAlert` `listAuditEvents`                                                                                                                                                                                   | 7      |
-| 配置 / 事件    | `getAgentConfig` `putAgentConfig` `reportAgentEvent` `streamEvents`                                                                                                                                                                                                                                | 4      |
-| 编排           | `listOrchestrations` `createOrchestration` `getOrchestration` `updateOrchestration` `validateOrchestration` `runOrchestration` `listOrchestrationExecutions`                                                                                                                                       | 7      |
-| **合计**       |                                                                                                                                                                                                                                                                                                    | **62** |
+| 分组            | operationId                                                                                                                                                                                                                                                                                        | 端点数 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| 项目            | `createProject` `listProjects` `getProject` `updateProject` `deleteProject`                                                                                                                                                                                                                        | 5      |
+| 环境            | `listEnvironments` `createEnvironment` `updateEnvironment` `deleteEnvironment`                                                                                                                                                                                                                     | 4      |
+| 成员            | `listMembers` `upsertMember` `removeMember`                                                                                                                                                                                                                                                        | 3      |
+| 注册与生命周期  | `registerAgent` `validateManifest` `listProjectAgents` `getAgent` `updateAgent` `deleteAgent` `listAgentVersions` `createAgentVersion` `getAgentVersion` `deprecateAgentVersion` `enableDeployment` `disableDeployment` `offlineAgent` `onlineAgent` `updateDeployment` `heartbeat` `reportStatus` | 17     |
+| 凭证 / 自举凭证 | `listCredentials` `createCredential` `rotateCredential` `revokeCredential` `createBootstrapCredential` `listBootstrapCredentials` `revokeBootstrapCredential`                                                                                                                                      | 7      |
+| 调用与任务      | `invokeAgent` `invokeAgentStream` `debugAgent` `getTask` `cancelTask`                                                                                                                                                                                                                              | 5      |
+| 观测            | `getAgentMetrics` `getAgentLogs` `listCalls` `getCallTrace` `getTopology` `getProjectOverview`                                                                                                                                                                                                     | 6      |
+| 告警 / 审计     | `listAlertRules` `createAlertRule` `updateAlertRule` `deleteAlertRule` `listAlerts` `ackAlert` `listAuditEvents`                                                                                                                                                                                   | 7      |
+| 配置 / 事件     | `getAgentConfig` `putAgentConfig` `reportAgentEvent` `streamEvents`                                                                                                                                                                                                                                | 4      |
+| 编排            | `listOrchestrations` `createOrchestration` `getOrchestration` `updateOrchestration` `validateOrchestration` `runOrchestration` `listOrchestrationExecutions`                                                                                                                                       | 7      |
+| **合计**        |                                                                                                                                                                                                                                                                                                    | **65** |
 
 > 分组边界与 [roles-permissions.md §3](../security/roles-permissions.md) 的小节一一对应，
 > 两处的分组编号可直接对照。

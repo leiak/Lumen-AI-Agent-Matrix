@@ -175,10 +175,10 @@
 
 ### 3.9 审计与事件
 
-| 表             | 关键索引                                                                                                                             | 外键行为                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `audit_events` | `idx_audit_tenant_time`；`idx_audit_project_time`；`idx_audit_resource` `(tenant_id, resource_type, resource_id)`；`idx_audit_trace` | `tenant_id → tenants(id)` NO ACTION；`project_id` **无 FK**（可空，允许项目删除后审计仍在） |
-| `event_outbox` | `uq_event_outbox_dedupe` UNIQUE `(dedupe_key)`；`idx_event_outbox_pending` 部分索引 `WHERE status IN ('pending','failed')`           | `tenant_id → tenants(id)` NO ACTION；`project_id` **无 FK**                                 |
+| 表             | 关键索引                                                                                                                                                                                                                        | 外键行为                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `audit_events` | `idx_audit_tenant_time`；`idx_audit_project_time`；`idx_audit_resource` `(tenant_id, resource_type, resource_id)`；`idx_audit_trace`                                                                                            | `tenant_id → tenants(id)` NO ACTION；`project_id` **无 FK**（可空，允许项目删除后审计仍在） |
+| `event_outbox` | `uq_event_outbox_dedupe` UNIQUE `(dedupe_key)`；`idx_event_outbox_pending` 部分索引 `WHERE status IN ('pending','failed')`；`idx_event_outbox_project_stream` `(tenant_id, project_id, created_at, id)`（项目事件流的翻页索引） | `tenant_id → tenants(id)` NO ACTION；`project_id` **无 FK**                                 |
 
 - `audit_events` 与 `event_outbox` 的 `project_id` **不建外键**：审计与事件的生存期独立于项目。
 - `dedupe_key` 是**全局唯一**（不带 `tenant_id` 前缀），因为去重语义跨租户统一。
@@ -241,33 +241,33 @@
 
 ## 5. 租户列矩阵
 
-| 表                           | `tenant_id` | RLS | 租户打头的索引                                                                                                          |
-| ---------------------------- | ----------- | --- | ----------------------------------------------------------------------------------------------------------------------- |
-| `tenants`                    | —           | 否  | —                                                                                                                       |
-| `platform_settings`          | —           | 否  | —                                                                                                                       |
-| `projects`                   | 有          | 是  | `uq_projects_tenant_name`、`idx_projects_tenant`                                                                        |
-| `environments`               | 有          | 是  | `idx_environments_tenant_project`                                                                                       |
-| `project_members`            | 有          | 是  | `idx_project_members_tenant`                                                                                            |
-| `agents`                     | 有          | 是  | `uq_agents_tenant_name`、`idx_agents_tenant_type`                                                                       |
-| `agent_versions`             | 有          | 是  | `idx_agent_versions_tenant_agent`                                                                                       |
-| `capabilities`               | 有          | 是  | `idx_capabilities_tenant`                                                                                               |
-| `agent_deployments`          | 有          | 是  | `uq_agent_deployments_active`、`idx_agent_deployments_route`、`idx_agent_deployments_version`                           |
-| `agent_instances`            | 有          | 是  | `idx_agent_instances_tenant_agent`、`idx_agent_instances_deployment`                                                    |
-| `agent_credentials_inbound`  | 有          | 是  | `idx_cred_inbound_agent`、`idx_cred_inbound_lookup`                                                                     |
-| `agent_credentials_outbound` | 有          | 是  | `idx_cred_outbound_agent`                                                                                               |
-| `agent_health_evidence`      | 有          | 是  | `idx_health_evidence_lookup`、`idx_health_evidence_agent_time`                                                          |
-| `agent_dependencies`         | 有          | 是  | `uq_agent_dependencies`、`idx_agent_dependencies_src`、`idx_agent_dependencies_tgt`                                     |
-| `agent_config_items`         | 有          | 是  | `uq_agent_config_items`、`idx_agent_config_scope`                                                                       |
-| `call_records`               | 有          | 是  | `idx_call_records_trace`、`idx_call_records_project_time`、`idx_call_records_agent_time`、`idx_call_records_capability` |
-| `tasks`                      | 有          | 是  | `idx_tasks_tenant_status`、`idx_tasks_call`、`idx_tasks_agent_time`                                                     |
-| `audit_events`               | 有          | 是  | `idx_audit_tenant_time`、`idx_audit_project_time`、`idx_audit_resource`、`idx_audit_trace`                              |
-| `event_outbox`               | 有          | 是  | `uq_event_outbox_dedupe`（**不带** tenant_id 前缀）、`idx_event_outbox_pending`（**不带** tenant_id 前缀）              |
-| `alert_rules`                | 有          | 是  | `idx_alert_rules_project`、`idx_alert_rules_target`                                                                     |
-| `alerts`                     | 有          | 是  | `idx_alerts_project_status`、`idx_alerts_rule_status`                                                                   |
-| `orchestrations`             | 有          | 是  | `uq_orchestrations_name_version`、`idx_orchestrations_project`                                                          |
-| `orchestration_executions`   | 有          | 是  | `idx_orch_exec_project`                                                                                                 |
+| 表                           | `tenant_id` | RLS | 租户打头的索引                                                                                                                                                         |
+| ---------------------------- | ----------- | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tenants`                    | —           | 否  | —                                                                                                                                                                      |
+| `platform_settings`          | —           | 否  | —                                                                                                                                                                      |
+| `projects`                   | 有          | 是  | `uq_projects_tenant_name`、`idx_projects_tenant`                                                                                                                       |
+| `environments`               | 有          | 是  | `idx_environments_tenant_project`                                                                                                                                      |
+| `project_members`            | 有          | 是  | `idx_project_members_tenant`                                                                                                                                           |
+| `agents`                     | 有          | 是  | `uq_agents_tenant_name`、`idx_agents_tenant_type`                                                                                                                      |
+| `agent_versions`             | 有          | 是  | `idx_agent_versions_tenant_agent`                                                                                                                                      |
+| `capabilities`               | 有          | 是  | `idx_capabilities_tenant`                                                                                                                                              |
+| `agent_deployments`          | 有          | 是  | `uq_agent_deployments_active`、`idx_agent_deployments_route`、`idx_agent_deployments_version`                                                                          |
+| `agent_instances`            | 有          | 是  | `idx_agent_instances_tenant_agent`、`idx_agent_instances_deployment`                                                                                                   |
+| `agent_credentials_inbound`  | 有          | 是  | `idx_cred_inbound_agent`、`idx_cred_inbound_lookup`                                                                                                                    |
+| `agent_credentials_outbound` | 有          | 是  | `idx_cred_outbound_agent`                                                                                                                                              |
+| `agent_health_evidence`      | 有          | 是  | `idx_health_evidence_lookup`、`idx_health_evidence_agent_time`                                                                                                         |
+| `agent_dependencies`         | 有          | 是  | `uq_agent_dependencies`、`idx_agent_dependencies_src`、`idx_agent_dependencies_tgt`                                                                                    |
+| `agent_config_items`         | 有          | 是  | `uq_agent_config_items`、`idx_agent_config_scope`                                                                                                                      |
+| `call_records`               | 有          | 是  | `idx_call_records_trace`、`idx_call_records_project_time`、`idx_call_records_agent_time`、`idx_call_records_capability`                                                |
+| `tasks`                      | 有          | 是  | `idx_tasks_tenant_status`、`idx_tasks_call`、`idx_tasks_agent_time`                                                                                                    |
+| `audit_events`               | 有          | 是  | `idx_audit_tenant_time`、`idx_audit_project_time`、`idx_audit_resource`、`idx_audit_trace`                                                                             |
+| `event_outbox`               | 有          | 是  | `uq_event_outbox_dedupe`（**不带** tenant_id 前缀）、`idx_event_outbox_pending`（**不带** tenant_id 前缀）、`idx_event_outbox_project_stream`（**带** tenant_id 前缀） |
+| `alert_rules`                | 有          | 是  | `idx_alert_rules_project`、`idx_alert_rules_target`                                                                                                                    |
+| `alerts`                     | 有          | 是  | `idx_alerts_project_status`、`idx_alerts_rule_status`                                                                                                                  |
+| `orchestrations`             | 有          | 是  | `uq_orchestrations_name_version`、`idx_orchestrations_project`                                                                                                         |
+| `orchestration_executions`   | 有          | 是  | `idx_orch_exec_project`                                                                                                                                                |
 
-**规则 M-18**：`event_outbox` 的两个索引是**唯一不带** `tenant_id` 前缀的索引——`dedupe_key` 需要全局唯一，`idx_event_outbox_pending` 是投递调度索引（跨租户扫描是投递器的正当职责）。
+**规则 M-18**：`event_outbox` 的 `uq_event_outbox_dedupe` 与 `idx_event_outbox_pending` 是**唯一两个不带** `tenant_id` 前缀的索引——`dedupe_key` 需要全局唯一，`idx_event_outbox_pending` 是投递调度索引（跨租户扫描是投递器的正当职责）。第三个索引 `idx_event_outbox_project_stream` **带** `tenant_id` 前缀：项目事件流是**项目作用域**的读侧，翻页索引必须跟着租户条件走（ES-56）。
 
 ---
 
@@ -423,6 +423,7 @@ erDiagram
 - [ ] 新表主键带前缀 CHECK，且前缀已在 [术语表 §7](../glossary.md) 登记。
 - [ ] 所有枚举列有 CHECK；未使用 PG ENUM 类型。
 - [ ] 唯一索引以 `tenant_id` 打头（`event_outbox` 的 `dedupe_key` 除外，且已显式记录）。
+- [ ] 非唯一索引同样带 `tenant_id`（唯一例外是 `event_outbox` 的 `dedupe_key` 与投递调度索引，见 M-18）。
 - [ ] 外键的 `ON DELETE` 行为与 §3 一致（CASCADE / SET NULL / 默认 NO ACTION）。
 - [ ] `capabilities` 未被业务代码直接写入。
 - [ ] 应用角色为 `NOSUPERUSER NOBYPASSRLS`。

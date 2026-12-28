@@ -665,6 +665,43 @@ pnpm --filter @agentvisor/console test
 > 还没被覆盖。这是本表的**已知缺口**，不是通过；补测在配置切片的下一轮验收里跟进。
 > 按 **ES-42**，本轮**不下调也不上调**任何门槛，只登记实测水位。
 
+> **本轮新增的「实时事件」切片**（`reportAgentEvent` / `streamEvents`）
+> 把 B 类路径上的**上报端点**与 A 类路径上的**项目事件流**补齐了，
+> 实测水位（2026-12-28，语句 / 分支 / 函数 / 行）：
+>
+> | 文件                                 | 语句     | 分支     | 函数     | 行       |
+> | ------------------------------------ | -------- | -------- | -------- | -------- |
+> | `realtime-event.ts`                  | 100.00 % | 100.00 % | 100.00 % | 100.00 % |
+> | `event-dedupe.ts`                    | 100.00 % | 100.00 % | 100.00 % | 100.00 % |
+> | `report-agent-event.usecase.ts`      | 100.00 % | 100.00 % | 100.00 % | 100.00 % |
+> | `project-event-stream.usecase.ts`    | 98.46 %  | 93.75 %  | 100.00 % | 98.46 %  |
+> | `postgres-event.repository.ts`       | 86.53 %  | 70.96 %  | 85.71 %  | 86.53 %  |
+> | `agent-event.controller.ts`          | 95.83 %  | 83.87 %  | 100.00 % | 95.55 %  |
+> | `project-event-stream.controller.ts` | 92.85 %  | 72.72 %  | 100.00 % | 92.50 %  |
+>
+> 领域层（`realtime-event`）与上报用例（`report-agent-event`）已经是**四项全 100 %**；
+> 事件流用例只差 `toIsoString` 的**一个兜底分支**。剩余缺口集中在四处，
+> 且**每一处都有理由**：
+>
+> - `events.module.ts` 是**装配文件**——它只在进程启动时接线一次，**没有业务分支**；
+>   按 ES-41 / ES-43 的口径，这类文件**不靠 `istanbul ignore` 排除**，
+>   也不用为覆盖率写假用例。
+> - `postgres-event.repository.ts` 的缺口在**读侧的防御分支**：发件箱行的 `payload`
+>   **不是对象**时的兜底（`{}`）、`trace_id` **缺失或不是字符串**时的降级（`undefined`）、
+>   数据库时钟查询**没有返回行**时的**响亮失败**。要触发它们，得让假连接池返回一个
+>   "形状不对"的行——那是**为覆盖率造数据**，不是为契约写断言。
+> - `project-event-stream.controller.ts` 的分支缺口在**客户端断开的那一支**
+>   （`: error` 注释帧已经写不出去）与 `switch` 的兜底分支——断开是**真实网络事件**，
+>   用例里用 `res.destroy()` 覆盖了主路径。
+> - `agent-event.controller.ts` 的两行是 `occurred_at` **不是字符串**（被"不是
+>   ISO-8601"那条用例**提前挡住**了）与**主体缺失**（Guard 已挂 `req.auth`，
+>   这一支是防御性的）。
+>
+> **低于全局门槛的是两处的分支覆盖率**：`postgres-event.repository.ts` 的 **70.96 %**
+> 与 `project-event-stream.controller.ts` 的 **72.72 %**（全局门槛 75 %）。
+> 这是本表的**已知缺口**，不是通过；按 **ES-42**，本轮**不下调也不上调**任何门槛，
+> 只登记实测水位。
+
 ```ts
 // jest.config.ts（节选）
 export default {

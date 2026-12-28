@@ -16,11 +16,12 @@
 
 ## 1. 适用范围
 
-| 交互            | 端点                                                             | 触发条件                    | 返回形态                                  |
-| --------------- | ---------------------------------------------------------------- | --------------------------- | ----------------------------------------- |
-| 流式调用        | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke/stream` | 端点本身（`stream` 可省略） | `text/event-stream`                       |
-| 异步调用        | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`        | `options.async=true`        | 包络 `data = {task_id, status, poll_url}` |
-| 任务查询 / 取消 | `GET /v1/tasks/{task_id}` / `POST /v1/tasks/{task_id}/cancel`    | 凭 `task_id`                | 包络 `data = Task`                        |
+| 交互            | 端点                                                             | 触发条件                    | 返回形态                                              |
+| --------------- | ---------------------------------------------------------------- | --------------------------- | ----------------------------------------------------- |
+| 流式调用        | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke/stream` | 端点本身（`stream` 可省略） | `text/event-stream`                                   |
+| 异步调用        | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`        | `options.async=true`        | 包络 `data = {task_id, status, poll_url}`             |
+| 任务查询 / 取消 | `GET /v1/tasks/{task_id}` / `POST /v1/tasks/{task_id}/cancel`    | 凭 `task_id`                | 包络 `data = Task`                                    |
+| **项目事件流**  | `GET /v1/projects/{project_id}/events/stream`                    | 端点本身                    | `text/event-stream`（**裸 `RealtimeEvent`**，见 §13） |
 
 能力是否允许流式 / 异步，由 Manifest 的**能力级开关**为准，`runtime` 级为上界（C-28、R-04 / R-05）：`runtime.streaming=false` ⇒ 所有 `capabilities[].supports_stream` 必须为 `false`；`runtime.async_task=false` ⇒ 所有 `capabilities[].supports_async` 必须为 `false`。
 
@@ -189,6 +190,11 @@ data: {"trace_id":"tr_01HZY3K9MNPQRSTVWXYZ01234AB","span_id":"sp_01HZY3K9MNPQRST
 客户端断开**不产生**平台侧错误包络——HTTP 响应头早已发出，无法再改写状态码；断流信息只体现在调用记录与链路追踪中。
 
 ### 5.2 `Last-Event-ID` 续传的边界
+
+> **本节的范围**：只讲**调用流**（`invokeAgentStream`）。
+> **项目事件流**（`streamEvents`）是**另一条通道**，它的事件**持久化**在 `event_outbox` 里，
+> 因此**支持** `Last-Event-ID` 断线续传——详见 [§13](#13-项目事件流streamevents)。
+> 两条通道的差别见 [§13.1](#131-两条-sse-通道的区别)。
 
 **平台不支持从任意 `seq` 断点续传。** SSE 的 `Last-Event-ID` 要求服务端保留并重放历史事件，而平台**不保留**流式增量事件的持久化副本。客户端携带 `Last-Event-ID` 重连时，平台**不会**据此补发历史 `delta`：要么重新发起一次完整调用，要么由**业务层自行重放**已消费的内容。需要"断点续传"语义的能力（如长文档分块处理），应走**异步任务 + 对象存储**路线，而非流式重连。
 
@@ -541,3 +547,103 @@ traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
 > **规则 SA-01**：本契约的实现落点遵守 [工程规范 §2.2](../engineering/engineering-standards.md) 的包依赖表——`packages/task-runtime` 只依赖 `protocol`、`db`、`tenancy`，**不依赖** `packages/agent-runtime`。两个垂直切片之间的协作走**结构化类型**（端口是形状，不是引用），不需要适配器类，也不需要包间 import。
 >
 > **规则 SA-02**：受理侧（`apps/api`）与执行侧（`apps/worker-task`）的**轮询周期是同一个旋钮** `PLATFORM_TASK_POLL_INTERVAL_SEC`（默认 1 秒）。`PLATFORM_TASK_POLLER_ENABLED` **只管 api 进程内要不要轮询**（本地形态），管不到 `worker-task`。
+
+---
+
+## 13. 项目事件流（`streamEvents`）
+
+> **本节是 C-145 裁决 ① 的落点**：§5.2 说的"平台不支持 `Last-Event-ID`"**只针对调用流**。
+> 项目事件流是**另一条通道**，它的事件落在 `event_outbox` 表里、是**持久化**的，
+> 因此**支持**断线续传。
+
+### 13.1 两条 SSE 通道的区别
+
+| 维度            | 调用流 `invokeAgentStream`                                       | 项目事件流 `streamEvents`                          |
+| --------------- | ---------------------------------------------------------------- | -------------------------------------------------- |
+| 端点            | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke/stream` | `GET /v1/projects/{project_id}/events/stream`      |
+| 主体            | 用户 / 智能体 / 内部                                             | **用户**（需 `event:stream` 权限点）               |
+| 事件来源        | 智能体侧的生成增量                                               | `event_outbox` 表（平台业务事件 + 智能体上报事件） |
+| 事件是否持久化  | **否**                                                           | **是**（保留期 `events_days`，默认 30 天）         |
+| `Last-Event-ID` | **不支持**（§5.2）                                               | **支持**（§13.3）                                  |
+| 帧的 `event:`   | 有（`start` / `delta` / `ping` / `error` / `end`）               | **无**                                             |
+| `data:` 载荷    | `SseMessage`                                                     | **裸 `RealtimeEvent`**（**不是**统一包络）         |
+| 并发上限        | 按调用侧的限流口径                                               | 每项目 **50** 条并发连接（D3），超限 `40007`       |
+
+**最容易误解的一条**：项目事件流的 `data:` 里是**裸事件对象**，
+**没有** `code` / `data` / `message` / `request_id` / `timestamp` / `trace_id` 这六个包络字段。
+消费方读的是 `data.event_id` / `data.event_type` / `data.aggregate.id` / `data.payload`，
+**不是** `data.data.event_id`。
+
+### 13.2 帧格式
+
+```text
+id: evt_01K2P91GHFKZVE0G9F31RQ3HABX
+data: {"event_id":"evt_01K2P91GHFKZVE0G9F31RQ3HABX","event_type":"task.created","occurred_at":"2026-12-27T03:21:44.000Z","aggregate":{"type":"agent","id":"agt_01K2P91GHFKZVE0G9F31RQ3HABX"},"payload":{...}}
+
+```
+
+| 帧           | 形态                   | 说明                                                           |
+| ------------ | ---------------------- | -------------------------------------------------------------- |
+| 事件帧       | `id:` + `data:` + 空行 | **没有** `event:` 字段；`id` 就是 `event_id`（续传游标）       |
+| keepalive 帧 | `: ping` + 空行        | **注释帧**，SSE 客户端会**忽略**它——它不产生事件，也不推进游标 |
+| 错误帧       | `: error` + 空行       | 同上；错误以**关闭连接**的方式表达，而不是塞进一帧里           |
+
+**为什么 keepalive 是注释帧而不是事件帧**：注释帧不进入客户端的事件队列，
+于是它既不会被当成业务事件（触发一次无意义的刷新），
+也不会污染 `Last-Event-ID` 的游标语义。
+
+### 13.3 断线续传
+
+请求头 `Last-Event-ID` 携带**上一条事件的 `event_id`**：
+
+| 情形                                           | 行为                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------------- |
+| 游标在**项目范围内**且未过保留期               | 从该位置**之后**续传（按 `(created_at, id)` 全序翻页）           |
+| 游标**不存在** / 已过保留期 / **不属于本项目** | `400` + `10001 INVALID_PARAM`，`details.field = "Last-Event-ID"` |
+| **不带**游标（新连接）                         | 从**数据库时钟**减 1 秒安全余量起                                |
+
+**为什么非法游标要报错而不是静默从头开始**：静默从头开始会把保留期（默认 30 天）里的
+历史一次性灌给客户端——客户端以为只漏了几条，实际收到的是几万条。
+"报错"与"灌历史"两种失败里，前者至少有明确的信号。
+
+**为什么水位线取数据库时钟**：事件行的 `created_at` 也是数据库写的。
+用应用时钟去比，两边不一致会让水位线落在"未来"（**丢事件**）
+或"过去"（**灌历史**）——后者就是上面那个问题。
+
+### 13.4 项目范围怎么算
+
+事件流读的是 `event_outbox`，**没有**另一张"项目事件表"。落在某项目范围内的事件有**两类**：
+
+| 类别                 | 判定                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| 平台业务事件         | `project_id = :pid`                                                                                   |
+| **智能体上报**的事件 | `project_id IS NULL` **且** `aggregate_type='agent'` **且** `aggregate_id` 是**部署在本项目**的智能体 |
+
+第二类是必须的：智能体上报走的是 **B 类路径**（`/v1/agents/{agent_id}/events`），
+**没有项目上下文**（B 类的 `ctx.project_id` 恒为空串，AI-24），
+所以它落库时 `project_id` 是 `NULL`。
+若不按"部署在本项目"回查，A 项目就能读到 B 项目智能体上报的事件——那是越权读。
+
+### 13.5 类型过滤
+
+查询参数 `event_types` 是**逗号分隔**的事件类型列表（取值 = `RealtimeEvent.event_type` 的 19 种闭集）：
+
+- 缺省 / 空串 → 订阅**全部**类型；
+- 重复的类型 → 去重；
+- 闭集外的类型 → `400` + `10001 INVALID_PARAM`，`details.field = "event_types"`，
+  `details.reason` 列出允许的取值。
+
+**为什么不静默丢弃非法类型**：静默丢弃会让调用方以为"我订阅了 `alert.trigged`"，
+实际收到的是**未过滤**的全量——"结果多了一倍"比"请求被拒"难查得多。
+
+### 13.6 落点
+
+| 关注点                | 落点                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 事件类型闭集（19 种） | `apps/api/src/domain/events/realtime-event.ts`                                                                       |
+| 幂等键构造（`rep:`）  | `apps/api/src/application/events/event-dedupe.ts`                                                                    |
+| 事件仓储端口          | `apps/api/src/application/events/event.repository.ts`                                                                |
+| 发件箱读写（SQL）     | `apps/api/src/infrastructure/events/postgres-event.repository.ts`                                                    |
+| SSE 控制器            | `apps/api/src/interface/events/project-event-stream.controller.ts`                                                   |
+| 上报端点              | `apps/api/src/interface/events/agent-event.controller.ts`                                                            |
+| 事件类型清单（真源）  | `docs/platform/audit-events.md` §8.3 与 `openapi.yaml` 的 `RealtimeEvent.event_type` 枚举（**逐字一致**，规则 A-33） |

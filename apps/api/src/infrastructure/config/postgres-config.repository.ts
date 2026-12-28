@@ -45,8 +45,14 @@ const CONFIG_ITEM_COLUMNS = `scope_type, scope_id, key, value_json, version, upd
 /** `agent_deployments` 的显式列清单（ES-54）。 */
 const DEPLOYMENT_COLUMNS = `id, project_id, environment_id`;
 
-/** 幂等键的分隔符（与 `apps/worker-alert` 一致）。 */
-const DEDUPE_SEPARATOR = "|";
+/**
+ * 幂等键的分隔符。
+ *
+ * **必须是 `:`** —— A-27 规定的四段格式用的就是冒号，`apps/worker-alert`
+ * 与智能体上报事件也一直用冒号。这里历史上用的是 `|`，属于实现与契约漂移，
+ * 已在 **C-145** 统一为 `:`。
+ */
+const DEDUPE_SEPARATOR = ":";
 
 /** `agent_config_items` 的一行。 */
 interface ConfigItemDbRow {
