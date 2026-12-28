@@ -204,6 +204,30 @@ CONSOLE_ENUM_TYPES = [
         "schema": "OrchestrationExecution",
         "property": "node_states[].status",
     },
+    {
+        "id": "CE-2e",
+        "desc": "控制台 ProjectStatus 闭集 ≡ openapi Project.status.enum",
+        "file": os.path.join("apps", "console", "src", "api", "projects.ts"),
+        "pattern": r"export\s+const\s+PROJECT_STATUSES\s*=\s*\[([^\]]+)\]",
+        "schema": "Project",
+        "property": "status",
+    },
+    {
+        "id": "CE-2f",
+        "desc": "控制台 MemberRole 闭集 ≡ openapi Member.role.enum",
+        "file": os.path.join("apps", "console", "src", "api", "members.ts"),
+        "pattern": r"export\s+const\s+MEMBER_ROLES\s*=\s*\[([^\]]+)\]",
+        "schema": "Member",
+        "property": "role",
+    },
+    {
+        "id": "CE-2g",
+        "desc": "控制台 BootstrapCredentialStatus 闭集 ≡ openapi BootstrapCredential.status.enum",
+        "file": os.path.join("apps", "console", "src", "api", "bootstrap-credentials.ts"),
+        "pattern": r"export\s+const\s+BOOTSTRAP_CREDENTIAL_STATUSES\s*=\s*\[([^\]]+)\]",
+        "schema": "BootstrapCredential",
+        "property": "status",
+    },
 ]
 
 # i18n 枚举文案键前缀 → 契约 schema 的属性（必须**覆盖每一个**枚举值）。
@@ -247,6 +271,39 @@ CONSOLE_I18N_ENUMS = [
         "prefix": "enum.orchestration.node.status.",
         "schema": "OrchestrationExecution",
         "property": "node_states[].status",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3e",
+        "desc": "i18n 枚举文案键覆盖 openapi Project.status.enum 的每个值",
+        "prefix": "enum.project.status.",
+        "schema": "Project",
+        "property": "status",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3f",
+        "desc": "i18n 枚举文案键覆盖 openapi Member.role.enum 的每个值",
+        "prefix": "enum.member.role.",
+        "schema": "Member",
+        "property": "role",
+        "files": [
+            os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
+            os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
+        ],
+    },
+    {
+        "id": "CE-3g",
+        "desc": "i18n 枚举文案键覆盖 openapi BootstrapCredential.status.enum 的每个值",
+        "prefix": "enum.bootstrap.status.",
+        "schema": "BootstrapCredential",
+        "property": "status",
         "files": [
             os.path.join("apps", "console", "src", "i18n", "locales", "zh-CN.ts"),
             os.path.join("apps", "console", "src", "i18n", "locales", "en-US.ts"),
@@ -387,6 +444,30 @@ ENUM_CLAIMS = [
         "schema": "OrchestrationExecution",
         "property": "node_states[].status",
     },
+    {
+        "id": "CE-1.16",
+        "desc": "V-11 项目状态徽章",
+        "heading": "#### V-11 项目设置",
+        "row": r"\|\s*项目状态\s*\|\s*`data\.status`",
+        "schema": "Project",
+        "property": "status",
+    },
+    {
+        "id": "CE-1.17",
+        "desc": "V-11c 成员角色徽章",
+        "heading": "#### V-11c 成员管理",
+        "row": r"\|\s*角色\s*\|\s*`data\.items\[\]\.role`",
+        "schema": "Member",
+        "property": "role",
+    },
+    {
+        "id": "CE-1.18",
+        "desc": "V-13 自举凭证状态徽章",
+        "heading": "### 12.6 V-13 自举凭证（Bootstrap Credentials）",
+        "row": r"\|\s*状态\s*\|\s*`data\.items\[\]\.status`",
+        "schema": "BootstrapCredential",
+        "property": "status",
+    },
 ]
 
 
@@ -521,6 +602,21 @@ def check_console_enum_types(schemas):
     return problems
 
 
+def enum_i18n_segment(value):
+    """
+    枚举值 → i18n 键的一段。
+
+    控制台的 `t.enum(namespace, value)` 把**命名空间**与**取值**里的下划线
+    都折成点（见 `apps/console/src/i18n/index.ts` 的 `normalizeEnumSegment`），
+    所以 `project_owner` 对应的键尾段是 `project.owner`，**不是** `project_owner`。
+
+    这里必须复刻同一套折叠规则，否则契约里带下划线的枚举值（成员角色
+    `project_owner` / `project_admin`）会被判成"缺文案键"——那是**误报**，
+    而误报会让门禁失去意义。
+    """
+    return str(value).replace("_", ".")
+
+
 def check_i18n_enum_keys(schemas):
     problems = []
     for claim in CONSOLE_I18N_ENUMS:
@@ -533,7 +629,11 @@ def check_i18n_enum_keys(schemas):
             except OSError as exc:
                 problems.append((claim["id"], "读不到 %s：%s" % (rel, exc)))
                 continue
-            missing = [v for v in expected if ('"%s%s"' % (claim["prefix"], v)) not in src]
+            missing = [
+                v
+                for v in expected
+                if ('"%s%s"' % (claim["prefix"], enum_i18n_segment(v))) not in src
+            ]
             if missing:
                 problems.append((claim["id"], "%s 缺枚举文案键：%s" % (rel, missing)))
     return problems

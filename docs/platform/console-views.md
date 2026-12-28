@@ -110,13 +110,31 @@
 
 不同角色能看到**不同的视图**，但**同一个视图内不隐藏单个字段**（避免"半张表"的认知负担）。唯一例外是**凭证类字段**，永远只显示 `key_prefix`，任何角色都不显示明文（[`secrets-management.md`](../engineering/secrets-management.md)）。
 
-| 角色          | 可达视图                                                                                                                                                                |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| owner / admin | 全部                                                                                                                                                                    |
-| operator      | V-01 ~ V-10（不含 V-11c 成员管理中的"移除成员"动作）                                                                                                                    |
-| developer     | V-01 ~ V-09b + V-10（不含 V-11 设置写操作）                                                                                                                             |
-| invoker       | **仅** V-05 / V-05b / V-06，且 `data.items[]` 只含 `caller_id = ctx.subject` 的记录（服务端强制过滤，见 [`roles-permissions.md`](../security/roles-permissions.md) §4） |
-| viewer        | V-01 ~ V-09b 只读                                                                                                                                                       |
+| 角色            | 可达视图                                                                                                                                                                | 写动作                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `project_owner` | **全部 18 个视图**                                                                                                                                                      | 全部写动作（含 `project:delete`、`bootstrap_credential:*`）      |
+| `project_admin` | 全部 18 个视图**除 V-13**（`bootstrap_credential:*` 只授予 `project_owner`，RP-14）                                                                                     | 全部写动作**除** `project:delete` 与 `bootstrap_credential:*`    |
+| `operator`      | V-01 / V-02 / V-03 / V-04 / V-05 / V-05b / V-06 / V-07 / V-07b / V-08 / V-09 / V-09b / V-11 / V-11b / V-12                                                              | V-11 / V-11b **只读**（`project:update` / `env:*` 不在其权限内） |
+| `developer`     | V-01 / V-02 / V-03 / V-04 / V-05 / V-05b / V-06 / V-09 / V-09b / V-10 / V-11 / V-11b / V-12                                                                             | V-10（`agent:register`）、V-11 / V-11b **只读**                  |
+| `invoker`       | **仅** V-05 / V-05b / V-06，且 `data.items[]` 只含 `caller_id = ctx.subject` 的记录（服务端强制过滤，见 [`roles-permissions.md`](../security/roles-permissions.md) §4） | 无                                                               |
+| `viewer`        | V-01 / V-02 / V-03 / V-04 / V-07 / V-09 / V-09b / V-11 / V-11b / V-12                                                                                                   | 无（全部只读）                                                   |
+
+> **不可达 ≠ 隐藏**：上表说"可达"，指的是**服务端**会不会放行这个权限点
+> （[`roles-permissions.md`](../security/roles-permissions.md) §6 的角色 × 权限点速查是唯一真源）。
+> 前端**不**据此隐藏**单个字段**——那是 §2.3 的前半句；整页的可达性由服务端裁决，
+> 前端只负责**不渲染无权项**（VS-16）。
+>
+> **为什么 `project_admin` 看不到 V-13**：`bootstrap_credential:read` / `:create` /
+> `:revoke` 三个权限点**只授予 `project_owner`**（RP-14）——签发出去的是一把
+> **租户级**、可转交他人的长期共享秘密，其授权面**大于**"在本项目里注册智能体"，
+> 因此要求**项目最终责任人**签发。
+>
+> **为什么 `operator` 看不到 V-11c**：`member:read` / `:write` / `:delete` 三个权限点
+> **只授予 `project_owner` 与 `project_admin`**——成员名册本身是敏感面。
+>
+> **当前实现的取舍**：侧导航**按权限过滤**（VS-16）依赖 JWT 里的角色 claim，而该
+> claim 目前**还不存在**（后端未读、前端拿不到）。所以导航暂时只渲染**已实现**的
+> 视图——这是"不渲染无权项"的一个保守子集，而不是"全部渲染再按权限置灰"。
 
 > **规则 CV-05**：`invoker` 的数据范围过滤**必须由服务端完成**（`call_records.caller_id = ctx.subject`），前端**不得**拿到全量后再过滤——那会泄露他人调用数据。
 
@@ -969,8 +987,9 @@
 
 #### V-11 项目设置
 
+**路由**：`/projects/:projectId/settings`
 **端点**：`GET /v1/projects/{project_id}` → `data` = `Project`
-**写端点**：`PATCH /v1/projects/{project_id}`（`ProjectUpdate`）、`POST /v1/projects`（`ProjectCreate`）、`DELETE /v1/projects/{project_id}`
+**写端点**：`PATCH /v1/projects/{project_id}`（`ProjectUpdate`）
 
 | 视图元素 | 字段路径            | 呈现                                                                                        |
 | -------- | ------------------- | ------------------------------------------------------------------------------------------- |
@@ -979,15 +998,34 @@
 | 展示名   | `data.display_name` | 可编辑输入                                                                                  |
 | 描述     | `data.description`  | 多行输入                                                                                    |
 | 拥有者   | `data.owner_id`     | 文本（OIDC `sub`），不可编辑                                                                |
-| 项目状态 | `data.status`       | 徽章（`active` / `archived`）                                                               |
+| 项目状态 | `data.status`       | 徽章：`active` / `archived` / `deleted`                                                     |
 | 项目配置 | `data.settings`     | 自由形状 → JSON 编辑器（含 `rate_limits`，见 [`rate-quota.md`](../security/rate-quota.md)） |
 | 创建时间 | `data.created_at`   | 时间                                                                                        |
 | 更新时间 | `data.updated_at`   | 时间                                                                                        |
 
+**写动作**
+
+| 动作 | 端点                              | 请求体          | 权限点           | 成功后的前端行为                      |
+| ---- | --------------------------------- | --------------- | ---------------- | ------------------------------------- |
+| 保存 | `PATCH /v1/projects/{project_id}` | `ProjectUpdate` | `project:update` | 重新拉取项目详情（不乐观更新，CV-10） |
+
+> **只读边界**：`ProjectUpdate.additionalProperties: false`——只允许 `display_name` /
+> `description` / `settings` 三个键。`name`（内部名）、`owner_id`（OIDC `sub`）与
+> `status` **不可改**：内部名改了会让既有数据全部对不上，所有者只能经平台运营通道变更，
+> 项目状态由软删除驱动而不是编辑出来的。页面把这三项**只读展示**并说明原因，
+> **不**提供"改内部名 / 改所有者 / 改状态"的动作（CV-01）。
+>
+> **CV-10**：保存**不做乐观更新**——成功后重新 `GET` 项目详情，表单回到服务端给的值。
+>
+> **CV-08**：`settings` 是自由形状对象（契约 `type: object`，无 `properties`），键由数据
+> 决定。控制台给一个 JSON 编辑器但**不解析语义**；JSON 不合法（或不是对象）时在本地
+> 拦下并说明，**不发请求**。
+
 #### V-11b 环境设置
 
+**路由**：`/projects/:projectId/environments`
 **端点**：`GET /v1/projects/{project_id}/environments` → `data.items[]` = `Environment`
-**写端点**：`POST /v1/projects/{project_id}/environments`、`PATCH /v1/projects/{project_id}/environments/{env_id}`、`DELETE ...`
+**写端点**：`POST /v1/projects/{project_id}/environments`、`PATCH /v1/projects/{project_id}/environments/{env_id}`、`DELETE /v1/projects/{project_id}/environments/{env_id}`
 
 | 视图元素 | 字段路径                    | 呈现                                       |
 | -------- | --------------------------- | ------------------------------------------ |
@@ -998,19 +1036,61 @@
 | 默认环境 | `data.items[].is_default`   | 布尔；一个项目至多一个默认环境             |
 | 环境配置 | `data.items[].config`       | 自由形状 → JSON 编辑器                     |
 | 创建时间 | `data.items[].created_at`   | 时间                                       |
+| 更新时间 | `data.items[].updated_at`   | 时间                                       |
+| 操作     | —                           | 行内动作：编辑 / 删除（CV-52）             |
+
+**写动作**
+
+| 动作 | 端点                                                     | 请求体              | 权限点       | 备注                                                                         |
+| ---- | -------------------------------------------------------- | ------------------- | ------------ | ---------------------------------------------------------------------------- |
+| 新建 | `POST /v1/projects/{project_id}/environments`            | `EnvironmentCreate` | `env:create` | 请求体只有 `name` / `display_name` / `is_default`                            |
+| 编辑 | `PATCH /v1/projects/{project_id}/environments/{env_id}`  | `EnvironmentUpdate` | `env:update` | 请求体只有 `display_name` / `config`——**没有** `name`、**没有** `is_default` |
+| 删除 | `DELETE /v1/projects/{project_id}/environments/{env_id}` | —                   | `env:delete` | 物理删除；仍被引用时服务端回 `20012` 并说明被什么挡住                        |
+
+> **列表没有分页**：契约的 `data` **只有** `items`，没有 `page` / `page_size` /
+> `total` / `has_next`。因此本页**不渲染**分页控件——套一层假分页元数据会让用户
+> 以为能翻页，而服务端根本没有这个能力。
+>
+> **创建体与更新体不一样**：`EnvironmentCreate` 收 `name` / `display_name` /
+> `is_default`；`updateEnvironment` 只收 `display_name` / `config`——环境名是 Manifest
+> 里用的标识，改了会让既有部署对不上。因此控制台**不提供**"把已有环境设为默认 /
+> 取消默认"的按钮：契约里**没有**这个动作，前端自造一个就等于凭空造语义（CV-01）。
+> `is_default` **只在创建时**可设。
+>
+> **删除被拒时原样展示服务端的消息**：仍被部署 / 调用记录 / 编排引用时服务端回
+> `20012`（HTTP 409）并说明 `current_state`。控制台**不**在前端复刻引用关系
+> （CV-01）。
 
 #### V-11c 成员管理
 
+**路由**：`/projects/:projectId/members`
 **端点**：`GET /v1/projects/{project_id}/members` → `data.items[]` = `Member`
-**写端点**：`PUT /v1/projects/{project_id}/members/{user_id}`（`MemberUpsert`）、`DELETE ...`
+**写端点**：`PUT /v1/projects/{project_id}/members/{user_id}`（`MemberUpsert`）、`DELETE /v1/projects/{project_id}/members/{user_id}`
 
-| 视图元素    | 字段路径                  | 呈现                                                                      |
-| ----------- | ------------------------- | ------------------------------------------------------------------------- |
-| 成员记录 ID | `data.items[].id`         | 等宽截断 ID                                                               |
-| 所属项目    | `data.items[].project_id` | 文本                                                                      |
-| 用户 ID     | `data.items[].user_id`    | 文本（OIDC `sub`）                                                        |
-| 角色        | `data.items[].role`       | 徽章：`owner` / `admin` / `operator` / `developer` / `invoker` / `viewer` |
-| 加入时间    | `data.items[].created_at` | 时间                                                                      |
+| 视图元素    | 字段路径                  | 呈现                                                                                      |
+| ----------- | ------------------------- | ----------------------------------------------------------------------------------------- |
+| 成员记录 ID | `data.items[].id`         | 等宽截断 ID                                                                               |
+| 所属项目    | `data.items[].project_id` | 文本                                                                                      |
+| 用户 ID     | `data.items[].user_id`    | 文本（OIDC `sub`）                                                                        |
+| 角色        | `data.items[].role`       | 徽章：`project_owner` / `project_admin` / `developer` / `operator` / `invoker` / `viewer` |
+| 加入时间    | `data.items[].created_at` | 时间                                                                                      |
+| 操作        | —                         | 行内动作：修改角色 / 移除（CV-52）                                                        |
+
+**写动作**
+
+| 动作     | 端点                                                 | 请求体         | 权限点          | 备注                                           |
+| -------- | ---------------------------------------------------- | -------------- | --------------- | ---------------------------------------------- |
+| 添加成员 | `PUT /v1/projects/{project_id}/members/{user_id}`    | `MemberUpsert` | `member:write`  | 有则改角色、无则建一条——**同一个端点**做两件事 |
+| 修改角色 | `PUT /v1/projects/{project_id}/members/{user_id}`    | `MemberUpsert` | `member:write`  | 同上；`user_id` 是 OIDC `sub`，**不可改**      |
+| 移除成员 | `DELETE /v1/projects/{project_id}/members/{user_id}` | —              | `member:delete` | 移除最后一个 owner 时服务端回 `10005`          |
+
+> **分页**：成员列表**有**分页字段（`data.page` / `data.page_size` / `data.total` /
+> `data.has_next`），翻页是**服务端 offset 分页**——前端**不得**在本地切片。
+>
+> **前端不预判角色高低**（CV-01）：服务端的三条硬约束（目标角色**不得高于**操作者、
+> **不得**授予 `project_owner`、**不得**降级 / 移除最后一个 owner）由服务端裁决。
+> 控制台**不**在表单里复刻这些规则——角色只是一个下拉，失败时**原样展示服务端的消息**。
+> 注意下拉里的 `project_owner` **不禁用**：它是契约闭集里的一员，能不能给由服务端说了算。
 
 > **规则 CV-38**：环境列表的"默认环境"标记与环境名必须**同时可见**——Manifest 用**环境名**（C-07），而调用与部署用**环境 ID**。控制台必须让用户同时看到二者（ID 与名称并列），否则用户无法判断 Manifest 里该填哪个。
 >
@@ -1035,6 +1115,11 @@
 | 过期时间 | `data.items[].expires_at`   | 时间                                   |
 | 最近使用 | `data.items[].last_used_at` | 时间；空 → `—`                         |
 | 创建时间 | `data.items[].created_at`   | 时间                                   |
+| 操作     | —                           | 行内动作：吊销（CV-52）                |
+
+> **分页**：自举凭证列表**有**分页字段（`data.page` / `data.page_size` /
+> `data.total` / `data.has_next`），翻页是**服务端 offset 分页**——前端**不得**在
+> 本地切片。
 
 **动作**
 
@@ -1053,8 +1138,10 @@
 > bootstrap 没有轮换语义，重新签发一把新的才是唯一的"换钥"方式。
 >
 > **规则 CV-47**：自举凭证的**有效期由服务端定死**（`AUTH_BOOTSTRAP_KEY_TTL_SEC`）。
-> 签发表单里的 `expires_at` 输入框**只能填更早的时刻**，超限时后端返回 `10001`
-> ——前端**不得**静默截断到上限（CT-31）。
+> 服务端只接受**不晚于**自身 TTL 的到期时刻，超限时后端返回 `10001`。
+> 前端**不知道**这个 TTL 的具体数值，所以**不得**静默截断用户填的 `expires_at`
+> ——那是"猜"一个上限并悄悄改掉用户的输入。正确做法是**原样提交**，让服务端裁决，
+> 再**原样展示**服务端的拒绝消息（CT-31）。
 
 ---
 
@@ -1351,6 +1438,13 @@ python docs/platform/_check_console_coverage.py
 - [ ] 列表的行级入口统一在最末的「操作」列，且不占 `#` 编号（CV-52）
 - [ ] 编排的三个枚举闭集（编排状态 / 执行状态 / 节点状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.12~CE-1.15）
 - [ ] 编排执行态只读：页面**没有**「重试执行」入口，`node_states[]` 缺字段逐条兜底且不丢数组（CV-27 / CV-28）
+- [ ] 写动作的请求体**只**含契约允许的键（四个 schema 都是 `additionalProperties: false`）——多送一个键就是 422
+- [ ] `is_default` **只在创建时**可设：编辑对话框里**根本没有**「设为默认环境」控件（契约的更新体不含它，CV-01）
+- [ ] 成员角色下拉**恰好 6 个**选项且**不禁用** `project_owner`——角色高低由服务端裁决，前端不预判（CV-01 / CV-39）
+- [ ] 自举凭证：明文**只**显示一次（AS-22）、**没有**「轮换」按钮、**没有**「宽限」文案（CV-45 / CV-46）
+- [ ] 自举凭证的 `expires_at` **原样提交**——前端不知道服务端 TTL，**不**静默截断（CV-47）
+- [ ] 环境列表**不渲染**分页控件（契约的 `data` 里没有分页字段），成员 / 自举凭证翻页走**服务端** offset 分页（VS-22）
+- [ ] 三个新枚举闭集（项目状态 / 成员角色 / 自举凭证状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.16~CE-1.18）
 
 ---
 

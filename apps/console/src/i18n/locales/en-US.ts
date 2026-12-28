@@ -795,4 +795,136 @@ export const enUS: Record<string, string> = {
   "enum.orchestration.node.status.failed": "Failed",
   "enum.orchestration.node.status.skipped": "Skipped",
   "enum.orchestration.node.status.canceled": "Canceled",
+
+  // ---- Project settings (V-11) ----
+  "project.settings.title": "Project settings",
+  "project.settings.subtitle":
+    "Review the project basics and edit the display name, description and settings.",
+  "project.settings.info.title": "Basics",
+  "project.settings.readonly.hint":
+    "The internal name, the owner and the project status are managed by the platform and cannot be changed here.",
+  "project.settings.field.id": "Project ID",
+  "project.settings.field.name": "Internal name",
+  "project.settings.field.owner": "Owner",
+  "project.settings.field.status": "Project status",
+  "project.settings.field.created.at": "Created at",
+  "project.settings.field.updated.at": "Updated at",
+  "project.settings.field.display.name": "Display name",
+  "project.settings.field.description": "Description",
+  "project.settings.field.settings": "Project settings",
+  "project.settings.edit.title": "Editable fields",
+  "project.settings.edit.hint":
+    "Only the display name, the description and the project settings can be changed; the settings are edited as JSON and submitted verbatim.",
+  "project.settings.settings.invalid": "Project settings must be a valid JSON object.",
+  "project.settings.action.save": "Save",
+
+  // ---- Environments (V-11b) ----
+  "environment.title": "Environments",
+  "environment.subtitle":
+    "Maintain the environments of the project. The environment name is used in manifests, the environment ID in calls and deployments.",
+  "environment.column.id": "Environment ID",
+  "environment.column.project": "Project",
+  "environment.column.name": "Environment name",
+  "environment.column.display.name": "Display name",
+  "environment.column.is.default": "Default",
+  "environment.column.config": "Configuration",
+  "environment.column.created.at": "Created at",
+  "environment.column.updated.at": "Updated at",
+  "environment.config.summary": "Show configuration",
+  "environment.action.create": "New environment",
+  "environment.form.create.title": "New environment",
+  "environment.form.edit.title": "Edit environment",
+  "environment.form.name": "Environment name",
+  "environment.form.name.hint":
+    "The environment name is used in manifests (C-07) and cannot be changed afterwards; the format is validated by the server.",
+  "environment.form.name.required": "The environment name cannot be empty.",
+  "environment.form.display.name": "Display name",
+  "environment.form.is.default": "Set as the default environment",
+  "environment.form.config": "Configuration (JSON)",
+  "environment.form.config.invalid": "The configuration must be a valid JSON object.",
+  "environment.empty": "This project has no environment yet",
+  "environment.empty.hint":
+    "Create an environment so that deployments and calls can be isolated per environment.",
+  "environment.delete.title": "Delete environment",
+  "environment.delete.hint": "The environment “{name}” will be deleted.",
+  "environment.delete.confirm.hint":
+    "Deletion is physical: an environment still referenced by a deployment, a call record or an orchestration is rejected by the server, which also explains what blocks it.",
+
+  // ---- Members (V-11c) ----
+  "member.title": "Members",
+  "member.subtitle":
+    "Maintain the project members and their roles. Roles are the platform's permission input; every change is audited.",
+  "member.column.id": "Member record ID",
+  "member.column.project": "Project",
+  "member.column.user": "User ID",
+  "member.column.role": "Role",
+  "member.column.created.at": "Joined at",
+  "member.action.add": "Add member",
+  "member.action.change.role": "Change role",
+  "member.action.remove": "Remove",
+  "member.form.add.title": "Add member",
+  "member.form.change.role.title": "Change role",
+  "member.form.user": "User ID",
+  "member.form.user.required": "The user ID cannot be empty.",
+  "member.form.role": "Role",
+  "member.empty": "This project has no member yet",
+  "member.empty.hint": "Add a member so that they can access the project with their role.",
+  "member.remove.title": "Remove member",
+  "member.remove.hint": "The user “{user}” will be removed from this project.",
+
+  // ---- Bootstrap credentials (V-13) ----
+  "bootstrap.title": "Bootstrap credentials",
+  "bootstrap.subtitle": "Issue and revoke the bootstrap credentials used to register agents.",
+  "bootstrap.hint.tenant":
+    "This is a tenant-scoped resource: the credential applies to the whole tenant, so this page is not filtered by project.",
+  "bootstrap.column.id": "Credential ID",
+  "bootstrap.column.type": "Type",
+  "bootstrap.column.scope": "Scope",
+  "bootstrap.column.status": "Status",
+  "bootstrap.column.key.prefix": "Key prefix",
+  "bootstrap.column.expires.at": "Expires at",
+  "bootstrap.column.last.used.at": "Last used at",
+  "bootstrap.column.created.at": "Created at",
+  "bootstrap.action.issue": "Issue credential",
+  "bootstrap.action.revoke": "Revoke",
+  "bootstrap.issue.title": "Issue a bootstrap credential",
+  "bootstrap.issue.hint":
+    "The plaintext key is returned only in the issuance response; no endpoint can return it afterwards.",
+  "bootstrap.issue.warning":
+    "A bootstrap credential's blast radius is the tenant-wide registration endpoint: leaking one key lets an attacker register agents as anyone. Save it in your secret manager right away.",
+  "bootstrap.issue.expires.at": "Expiry (optional)",
+  "bootstrap.issue.expires.at.hint":
+    "The lifetime is fixed by the server: you may only ask for an earlier moment; asking for a later one is rejected.",
+  "bootstrap.issue.expires.at.invalid": "The expiry is not a valid moment.",
+  "bootstrap.issued.title": "Issued",
+  "bootstrap.issued.hint":
+    "This is the one and only time the plaintext key is shown. Once you dismiss it, the platform can never return it.",
+  "bootstrap.issued.copy": "Copy the plaintext key",
+  "bootstrap.issued.dismiss": "I have saved it",
+  "bootstrap.empty": "There is no bootstrap credential yet",
+  "bootstrap.empty.hint": "Issue one to register your first agent.",
+  "bootstrap.revoke.title": "Revoke bootstrap credential",
+  "bootstrap.revoke.hint": "The bootstrap credential prefixed with “{prefix}” will be revoked.",
+  "bootstrap.revoke.no.window":
+    "The revocation takes effect immediately; agents already registered with that key are not revoked and must be taken offline separately.",
+
+  // ---- Batch D enums (contract closed sets, verbatim) ----
+  "enum.project.status.active": "Active",
+  "enum.project.status.archived": "Archived",
+  "enum.project.status.deleted": "Deleted",
+  "enum.member.role.project.owner": "Project owner",
+  "enum.member.role.project.admin": "Project admin",
+  "enum.member.role.developer": "Developer",
+  "enum.member.role.operator": "Operator",
+  "enum.member.role.invoker": "Invoker",
+  "enum.member.role.viewer": "Viewer",
+  "enum.bootstrap.status.active": "Active",
+  "enum.bootstrap.status.revoked": "Revoked",
+  "enum.bootstrap.status.expired": "Expired",
+
+  // ---- Batch D navigation ----
+  "nav.project.settings": "Project settings",
+  "nav.environments": "Environments",
+  "nav.members": "Members",
+  "nav.bootstrap": "Bootstrap credentials",
 };

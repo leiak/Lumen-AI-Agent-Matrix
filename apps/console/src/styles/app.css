@@ -1520,3 +1520,96 @@ span.vs-conclusion__verdict {
   align-items: center;
   gap: var(--vs-space-2);
 }
+
+/* ---- 批次 D：设置类视图（V-11 / V-11b / V-11c / V-13） ---- */
+
+/* 页面级补充说明（如"这是租户级资源"）。 */
+.vs-page__hint {
+  margin: var(--vs-space-1) 0 0;
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+}
+
+/* 行内代码（环境名、用户 ID、密钥前缀、枚举原值）。 */
+.vs-code--inline {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--vs-fs-xs);
+  overflow-wrap: anywhere;
+}
+
+/* 项目状态：与 §2.6 的期望态同一套色。 */
+.vs-badge--project-active {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--project-archived {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--project-deleted {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+/* 成员角色：只区分"权级"三档（owner / admin / 其余），不把角色画成状态。 */
+.vs-badge--member-project_owner {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--member-project_admin {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--member-developer,
+.vs-badge--member-operator,
+.vs-badge--member-invoker,
+.vs-badge--member-viewer {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+/* 自举凭证：作用域恒为 tenant，状态三态。 */
+.vs-badge--bootstrap-scope {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--bootstrap-active {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}
+
+.vs-badge--bootstrap-revoked {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+.vs-badge--bootstrap-expired {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+/* 刚签发出来的明文：一次性的强调块。 */
+.vs-card--issued {
+  border-color: var(--vs-state-warning);
+}
+
+.vs-issued__key {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--vs-space-2);
+}
+
+.vs-issued__key .vs-code {
+  flex: 1;
+}
+
+.vs-issued__warning {
+  margin: var(--vs-space-2) 0 0;
+  color: var(--vs-state-warning);
+  font-size: var(--vs-fs-sm);
+}

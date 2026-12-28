@@ -44,6 +44,10 @@ const NAV_ITEMS: readonly { readonly path: string; readonly labelKey: string }[]
   { path: "alert-rules", labelKey: "nav.alert.rules" },
   { path: "audit-events", labelKey: "nav.audit" },
   { path: "events", labelKey: "nav.events" },
+  { path: "settings", labelKey: "nav.project.settings" },
+  { path: "environments", labelKey: "nav.environments" },
+  { path: "members", labelKey: "nav.members" },
+  { path: "bootstrap-credentials", labelKey: "nav.bootstrap" },
 ];
 
 export function Shell({ children, projectId }: ShellProps): JSX.Element {

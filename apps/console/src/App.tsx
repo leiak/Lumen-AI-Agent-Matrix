@@ -29,14 +29,18 @@ import { AgentDetailPage } from "./pages/AgentDetailPage";
 import { AlertListPage } from "./pages/AlertListPage";
 import { AlertRuleListPage } from "./pages/AlertRuleListPage";
 import { AuditEventListPage } from "./pages/AuditEventListPage";
+import { BootstrapCredentialListPage } from "./pages/BootstrapCredentialListPage";
 import { CallListPage } from "./pages/CallListPage";
 import { CallTracePage } from "./pages/CallTracePage";
+import { EnvironmentListPage } from "./pages/EnvironmentListPage";
 import { EventStreamPage } from "./pages/EventStreamPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MemberListPage } from "./pages/MemberListPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OrchestrationDetailPage } from "./pages/OrchestrationDetailPage";
 import { OrchestrationListPage } from "./pages/OrchestrationListPage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { ProjectSettingsPage } from "./pages/ProjectSettingsPage";
 import { TaskDetailPage } from "./pages/TaskDetailPage";
 import { TopologyPage } from "./pages/TopologyPage";
 
@@ -240,6 +244,39 @@ function AppRoutes(): JSX.Element {
         element={
           <ProjectShell>
             <TaskDetailPage />
+          </ProjectShell>
+        }
+      />
+      {/* 设置类视图（console-views §12.5 / §12.6）。 */}
+      <Route
+        path="/projects/:projectId/settings"
+        element={
+          <ProjectShell>
+            <ProjectSettingsPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/environments"
+        element={
+          <ProjectShell>
+            <EnvironmentListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/members"
+        element={
+          <ProjectShell>
+            <MemberListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/bootstrap-credentials"
+        element={
+          <ProjectShell>
+            <BootstrapCredentialListPage />
           </ProjectShell>
         }
       />
