@@ -997,3 +997,181 @@ span.vs-conclusion__verdict {
   gap: var(--vs-space-2);
   align-items: flex-start;
 }
+
+/* ---- 项目概览（V-01）---- */
+
+/* 九张指标卡：自适应网格，每张卡只承载"一个指标的当前值"（VS-14：不用仪表盘 / 圆环）。 */
+.vs-overview__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--vs-space-3);
+  margin: 0 0 var(--vs-space-4);
+}
+
+.vs-overview__card {
+  margin: 0;
+}
+
+/* 指标值：等宽 + 右对齐（VS-07）。 */
+.vs-overview__card-value {
+  margin: 0;
+  font-size: var(--vs-fs-metric);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--vs-fg-primary);
+}
+
+.vs-overview__card-value--ok {
+  color: var(--vs-state-success);
+}
+
+.vs-overview__card-value--bad {
+  color: var(--vs-state-danger);
+}
+
+/* Top 错误：横向条形图（VS-14：不用饼图；VS-15：数值必须同时可见）。 */
+.vs-overview__errors {
+  margin: 0 0 var(--vs-space-4);
+}
+
+.vs-overview__bars {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+}
+
+.vs-overview__bar {
+  display: grid;
+  grid-template-columns: 6ch 1fr 6ch auto;
+  align-items: center;
+  gap: var(--vs-space-2);
+}
+
+/* 码表里没有的码（CV-08）：保留条目并标注，不丢弃、不白屏。 */
+.vs-overview__bar-unknown {
+  font-size: var(--vs-fs-xs);
+}
+
+.vs-overview__bar-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--vs-fs-sm);
+  color: var(--vs-fg-secondary);
+  text-align: right;
+}
+
+.vs-overview__bar-track {
+  display: block;
+  height: 10px;
+  background: var(--vs-bg-subtle);
+  border: 1px solid var(--vs-border);
+  border-radius: var(--vs-radius-sm);
+  overflow: hidden;
+}
+
+.vs-overview__bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--vs-chart-6);
+}
+
+/* 联动的子区块（最近告警 / 最近调用 / 拓扑缩略）。 */
+.vs-overview__links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-3);
+  margin: 0 0 var(--vs-space-4);
+}
+
+.vs-overview__list {
+  margin: 0 0 var(--vs-space-2);
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--vs-space-1);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-overview__list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--vs-space-2);
+  padding: var(--vs-space-1) 0;
+  border-bottom: 1px solid var(--vs-border);
+}
+
+.vs-overview__topology-summary {
+  margin: 0 0 var(--vs-space-2);
+  color: var(--vs-fg-secondary);
+}
+
+/* ---- 实时事件流（V-12）---- */
+
+/* 通道状态：颜色承载语义（连接中 / 已连接 / 已关闭 / 失败）。 */
+.vs-event-stream__status {
+  display: inline-block;
+  padding: var(--vs-space-1) var(--vs-space-2);
+  border-radius: var(--vs-radius-sm);
+  border: 1px solid var(--vs-border);
+  background: var(--vs-bg-subtle);
+  color: var(--vs-fg-secondary);
+  font-size: var(--vs-fs-sm);
+}
+
+.vs-event-stream__status--connecting {
+  border-color: var(--vs-state-info);
+  color: var(--vs-state-info);
+}
+
+.vs-event-stream__status--open {
+  border-color: var(--vs-state-success);
+  color: var(--vs-state-success);
+}
+
+.vs-event-stream__status--closed {
+  border-color: var(--vs-state-warning);
+  color: var(--vs-state-warning);
+}
+
+.vs-event-stream__status--error {
+  border-color: var(--vs-state-danger);
+  color: var(--vs-state-danger);
+}
+
+/* ---- 告警严重度徽章 ---- */
+
+.vs-badge--alert-info {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--alert-warning {
+  background: var(--vs-badge-warning-bg);
+  color: var(--vs-badge-warning-fg);
+}
+
+.vs-badge--alert-critical {
+  background: var(--vs-badge-danger-bg);
+  color: var(--vs-badge-danger-fg);
+}
+
+/* ---- 审计操作者类型徽章 ---- */
+
+.vs-badge--actor-user {
+  background: var(--vs-badge-info-bg);
+  color: var(--vs-badge-info-fg);
+}
+
+.vs-badge--actor-system {
+  background: var(--vs-badge-neutral-bg);
+  color: var(--vs-badge-neutral-fg);
+}
+
+.vs-badge--actor-agent {
+  background: var(--vs-badge-success-bg);
+  color: var(--vs-badge-success-fg);
+}

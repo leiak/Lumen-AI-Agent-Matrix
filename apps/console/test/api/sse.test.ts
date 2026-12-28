@@ -84,7 +84,9 @@ describe("实时事件解析", () => {
 describe("任务事件过滤", () => {
   const event = {
     event_id: "evt_1",
-    event_type: "task.updated",
+    // `as const`：事件类型是契约里的**闭集**，夹具必须落在闭集内，
+    // 否则这条用例就失去了"类型漂移可被发现"的价值。
+    event_type: "task.updated" as const,
     occurred_at: "2026-12-22T07:31:00.000Z",
     aggregate: { type: "task", id: TASK_ID },
   };

@@ -144,8 +144,24 @@ export class ApiClient {
     options: {
       query?: RequestOptions["query"];
       signal?: AbortSignal;
+      /**
+       * 断线续传游标（`Last-Event-ID` 请求头）。
+       *
+       * 值是上一条事件的 `event_id`。服务端在**项目范围**内解析它并从该位置
+       * **之后**续传；游标不存在 / 已过保留期 → `400`，**不**静默从头开始
+       * （那会把保留期内的历史一次性灌给客户端）。
+       */
+      lastEventId?: string;
       /** 每收到一帧调用一次；`data` 是 `data:` 各行拼接后的负载。 */
       onMessage: (data: string, event: string) => void;
+      /**
+       * 通道**已建立**时调用一次。
+       *
+       * SSE 的响应头一发出来连接就算通了——但第一帧可能迟迟不来。
+       * 页面要显示"已连接"就必须有一个"连接已建立"的信号，
+       * 否则只能靠第一帧到达来推断，用户会以为还连着。
+       */
+      onOpen?: () => void;
     },
   ): Promise<void> {
     const url = this.buildUrl(path, options.query);
@@ -153,6 +169,9 @@ export class ApiClient {
     const token = this.getAccessToken();
     if (token !== null && token !== "") {
       headers["Authorization"] = `Bearer ${token}`;
+    }
+    if (options.lastEventId !== undefined && options.lastEventId !== "") {
+      headers["Last-Event-ID"] = options.lastEventId;
     }
 
     let response: Response;
@@ -195,6 +214,9 @@ export class ApiClient {
         kind: "serialization",
       });
     }
+
+    // 响应头已到、且确认是 SSE 流——连接此时才算真正建立。
+    options.onOpen?.();
 
     const reader = body.getReader();
     const decoder = new TextDecoder();

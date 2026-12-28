@@ -5,7 +5,7 @@
  * - **VS-16**：侧导航项按权限过滤，无权限的项**不渲染**（而不是置灰——
  *   置灰会泄露"存在这个功能"）。
  *
- * ## 当前为什么只有一项导航
+ * ## 当前为什么只列已实现的视图
  *
  * 权限过滤需要知道当前用户的角色，而角色来自 JWT 的 `roles` / `projects` claim。
  * 这两个 claim 在 realm 配置与平台侧**都还不存在**（后端未读、前端拿不到）。
@@ -25,6 +25,22 @@ export interface ShellProps {
   /** 当前项目 ID（用于导航链接）。 */
   projectId: string;
 }
+
+/**
+ * 侧导航项。
+ *
+ * 每项 = 一个**已实现**的视图。权限过滤要等 JWT 里的角色 claim 可用后再加
+ * （见文件头说明）；在那之前这里只列已实现的视图。
+ *
+ * `path` 是**相对**项目作用域的片段，最终路径是 `/projects/{projectId}/{path}`。
+ */
+const NAV_ITEMS: readonly { readonly path: string; readonly labelKey: string }[] = [
+  { path: "overview", labelKey: "nav.overview" },
+  { path: "agents", labelKey: "nav.agents" },
+  { path: "calls", labelKey: "nav.calls" },
+  { path: "audit-events", labelKey: "nav.audit" },
+  { path: "events", labelKey: "nav.events" },
+];
 
 export function Shell({ children, projectId }: ShellProps): JSX.Element {
   const { t, locale, setLocale } = useI18n();
@@ -77,24 +93,18 @@ export function Shell({ children, projectId }: ShellProps): JSX.Element {
           className={`vs-sidenav ${navOpen ? "vs-sidenav--open" : ""}`}
           aria-label={t("nav.main")}
         >
-          <NavLink
-            className="vs-sidenav__item"
-            to={`/projects/${projectId}/agents`}
-            onClick={() => {
-              setNavOpen(false);
-            }}
-          >
-            {t("nav.agents")}
-          </NavLink>
-          <NavLink
-            className="vs-sidenav__item"
-            to={`/projects/${projectId}/calls`}
-            onClick={() => {
-              setNavOpen(false);
-            }}
-          >
-            {t("nav.calls")}
-          </NavLink>
+          {NAV_ITEMS.map((item) => (
+            <NavLink
+              className="vs-sidenav__item"
+              to={`/projects/${projectId}/${item.path}`}
+              onClick={() => {
+                setNavOpen(false);
+              }}
+              key={item.path}
+            >
+              {t(item.labelKey)}
+            </NavLink>
+          ))}
         </nav>
         <main className="vs-content">{children}</main>
       </div>

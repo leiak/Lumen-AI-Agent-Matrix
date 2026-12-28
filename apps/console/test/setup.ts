@@ -12,7 +12,18 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
 
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
+
+/**
+ * 异步工具（`findBy*` / `waitFor`）的等待上限。
+ *
+ * 默认值是 **1000ms**——在 jsdom + 冷启动（首个用例要现编译 React 与图表栈）
+ * 下不够用：查询本身没问题，只是**还没渲染完**。那会让用例间歇性地红，
+ * 而失败原因与被测行为无关。
+ *
+ * 5000ms 是"足够慢也足够快"的上限：真失败时仍然会红，只是慢 4 秒。
+ */
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();

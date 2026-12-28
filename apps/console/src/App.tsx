@@ -26,10 +26,13 @@ import { DEFAULT_PROJECT_ID } from "./config/env";
 import { I18nProvider } from "./i18n/I18nContext";
 import { AgentListPage } from "./pages/AgentListPage";
 import { AgentDetailPage } from "./pages/AgentDetailPage";
+import { AuditEventListPage } from "./pages/AuditEventListPage";
 import { CallListPage } from "./pages/CallListPage";
 import { CallTracePage } from "./pages/CallTracePage";
+import { EventStreamPage } from "./pages/EventStreamPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { OverviewPage } from "./pages/OverviewPage";
 import { TaskDetailPage } from "./pages/TaskDetailPage";
 
 /**
@@ -123,6 +126,14 @@ function AppRoutes(): JSX.Element {
         element={<Navigate to={`/projects/${DEFAULT_PROJECT_ID}/agents`} replace />}
       />
       <Route
+        path="/projects/:projectId/overview"
+        element={
+          <ProjectShell>
+            <OverviewPage />
+          </ProjectShell>
+        }
+      />
+      <Route
         path="/projects/:projectId/agents"
         element={
           <ProjectShell>
@@ -151,6 +162,22 @@ function AppRoutes(): JSX.Element {
         element={
           <ProjectShell>
             <CallTracePage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/audit-events"
+        element={
+          <ProjectShell>
+            <AuditEventListPage />
+          </ProjectShell>
+        }
+      />
+      <Route
+        path="/projects/:projectId/events"
+        element={
+          <ProjectShell>
+            <EventStreamPage />
           </ProjectShell>
         }
       />
