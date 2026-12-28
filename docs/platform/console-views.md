@@ -33,31 +33,31 @@
 
 ## 1. 视图清单与路由
 
-| 视图       | 编号  | 路由                                                    | 权限点                      | 主数据端点                                                             |
-| ---------- | ----- | ------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------- |
-| 项目概览   | V-01  | `/projects/:projectId/overview`                         | `project:overview_read`     | `GET /v1/projects/{project_id}/overview`                               |
-| 智能体列表 | V-02  | `/projects/:projectId/agents`                           | `agent:read`                | `GET /v1/projects/{project_id}/agents`                                 |
-| 智能体详情 | V-03  | `/projects/:projectId/agents/:agentId`                  | `agent:read`                | `GET /v1/projects/{project_id}/agents/{agent_id}`                      |
-| 拓扑视图   | V-04  | `/projects/:projectId/topology`                         | `topology:read`             | `GET /v1/projects/{project_id}/topology`                               |
-| 调用记录   | V-05  | `/projects/:projectId/calls`                            | `call:read`                 | `GET /v1/projects/{project_id}/calls`                                  |
-| 调用链路   | V-05b | `/projects/:projectId/calls/:traceId`                   | `call:trace_read`           | `GET /v1/calls/{trace_id}`                                             |
-| 异步任务   | V-06  | `/projects/:projectId/tasks/:taskId`                    | `task:read`                 | `GET /v1/tasks/{task_id}`                                              |
-| 告警中心   | V-07  | `/projects/:projectId/alerts`                           | `alert:read`                | `GET /v1/projects/{project_id}/alerts`                                 |
-| 告警规则   | V-07b | `/projects/:projectId/alert-rules`                      | `alert_rule:read`           | `GET /v1/projects/{project_id}/alert-rules`                            |
-| 审计日志   | V-08  | `/projects/:projectId/audit-events`                     | `audit:read`                | `GET /v1/projects/{project_id}/audit-events`                           |
-| 编排定义   | V-09  | `/projects/:projectId/orchestrations`                   | `orchestration:read`        | `GET /v1/projects/{project_id}/orchestrations`                         |
-| 编排执行   | V-09b | `/projects/:projectId/orchestrations/:orcId/executions` | `orchestration:read`        | `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`     |
-| 注册向导   | V-10  | `/projects/:projectId/agents/register`                  | `agent:register`            | `POST /v1/projects/{project_id}/agents/validate` → `POST .../register` |
-| 项目设置   | V-11  | `/projects/:projectId/settings`                         | `project:read`              | `GET /v1/projects/{project_id}`                                        |
-| 环境设置   | V-11b | `/projects/:projectId/environments`                     | `env:read`                  | `GET /v1/projects/{project_id}/environments`                           |
-| 成员管理   | V-11c | `/projects/:projectId/members`                          | `member:read`               | `GET /v1/projects/{project_id}/members`                                |
-| 实时事件流 | V-12  | `/projects/:projectId/events`                           | `event:stream`              | `GET /v1/projects/{project_id}/events/stream`（SSE）                   |
-| 自举凭证   | V-13  | `/projects/:projectId/bootstrap-credentials`            | `bootstrap_credential:read` | `GET /v1/projects/{project_id}/bootstrap-credentials`                  |
+| 视图       | 编号  | 路由                                                              | 权限点                      | 主数据端点                                                             |
+| ---------- | ----- | ----------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------- |
+| 项目概览   | V-01  | `/projects/:projectId/overview`                                   | `project:overview_read`     | `GET /v1/projects/{project_id}/overview`                               |
+| 智能体列表 | V-02  | `/projects/:projectId/agents`                                     | `agent:read`                | `GET /v1/projects/{project_id}/agents`                                 |
+| 智能体详情 | V-03  | `/projects/:projectId/agents/:agentId`                            | `agent:read`                | `GET /v1/projects/{project_id}/agents/{agent_id}`                      |
+| 拓扑视图   | V-04  | `/projects/:projectId/topology`                                   | `topology:read`             | `GET /v1/projects/{project_id}/topology`                               |
+| 调用记录   | V-05  | `/projects/:projectId/calls`                                      | `call:read`                 | `GET /v1/projects/{project_id}/calls`                                  |
+| 调用链路   | V-05b | `/projects/:projectId/calls/:traceId`                             | `call:trace_read`           | `GET /v1/calls/{trace_id}`                                             |
+| 异步任务   | V-06  | `/projects/:projectId/tasks/:taskId`                              | `task:read`                 | `GET /v1/tasks/{task_id}`                                              |
+| 告警中心   | V-07  | `/projects/:projectId/alerts`                                     | `alert:read`                | `GET /v1/projects/{project_id}/alerts`                                 |
+| 告警规则   | V-07b | `/projects/:projectId/alert-rules`                                | `alert_rule:read`           | `GET /v1/projects/{project_id}/alert-rules`                            |
+| 审计日志   | V-08  | `/projects/:projectId/audit-events`                               | `audit:read`                | `GET /v1/projects/{project_id}/audit-events`                           |
+| 编排定义   | V-09  | `/projects/:projectId/orchestrations`                             | `orchestration:read`        | `GET /v1/projects/{project_id}/orchestrations`                         |
+| 编排执行   | V-09b | `/projects/:projectId/orchestrations/:orchestrationId/executions` | `orchestration:read`        | `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`     |
+| 注册向导   | V-10  | `/projects/:projectId/agents/register`                            | `agent:register`            | `POST /v1/projects/{project_id}/agents/validate` → `POST .../register` |
+| 项目设置   | V-11  | `/projects/:projectId/settings`                                   | `project:read`              | `GET /v1/projects/{project_id}`                                        |
+| 环境设置   | V-11b | `/projects/:projectId/environments`                               | `env:read`                  | `GET /v1/projects/{project_id}/environments`                           |
+| 成员管理   | V-11c | `/projects/:projectId/members`                                    | `member:read`               | `GET /v1/projects/{project_id}/members`                                |
+| 实时事件流 | V-12  | `/projects/:projectId/events`                                     | `event:stream`              | `GET /v1/projects/{project_id}/events/stream`（SSE）                   |
+| 自举凭证   | V-13  | `/projects/:projectId/bootstrap-credentials`                      | `bootstrap_credential:read` | `GET /v1/projects/{project_id}/bootstrap-credentials`                  |
 
 > **规则 CV-02**：视图与端点**一对一**。本文 §14 给出完整对照，任何新增端点若没有对应视图（或不属于本文覆盖范围，如机器对机器端点）必须在 §14 的"非控制台端点"清单中显式列出。
 >
 > **编排的路由补充**：编排的**详情**与**执行记录**是**同一个页面**——
-> `/projects/:projectId/orchestrations/:orcId`；`/projects/:projectId/orchestrations/:orcId/executions`
+> `/projects/:projectId/orchestrations/:orchestrationId`；`/projects/:projectId/orchestrations/:orchestrationId/executions`
 > 是同一页面的**执行记录区**深链（V-09b）。一个端点对一个视图的约束（CV-02）不受影响：
 > 详情端点与执行记录端点各有各的视图，只是**画在同一张页面上**（详见 §11.2）。
 
@@ -135,6 +135,12 @@
 > **当前实现的取舍**：侧导航**按权限过滤**（VS-16）依赖 JWT 里的角色 claim，而该
 > claim 目前**还不存在**（后端未读、前端拿不到）。所以导航暂时只渲染**已实现**的
 > 视图——这是"不渲染无权项"的一个保守子集，而不是"全部渲染再按权限置灰"。
+>
+> **批次 A ~ E 落地后的现状**：§1 的 **18 个视图已全部实现**，于是"已实现"这个集合
+> 已经等于全部视图——侧栏的 **14 个入口全部可见**（其余 **4 个**是详情页：V-03 /
+> V-05b / V-06 / V-09b，从各自的列表页**钻取**进入，不单独占导航位）。这是
+> "**渲染全部 + 服务端裁决**"，**不是**"渲染全部 + 按权限置灰"；真正的按权限过滤
+> 仍要等后端把角色 claim 放进 JWT。
 
 > **规则 CV-05**：`invoker` 的数据范围过滤**必须由服务端完成**（`call_records.caller_id = ctx.subject`），前端**不得**拿到全量后再过滤——那会泄露他人调用数据。
 
@@ -832,8 +838,8 @@
 | 运行 ID   | `data.run_id`       | 等宽文本（Temporal run id）      |
 | 执行 ID   | `data.execution_id` | 等宽文本（平台侧执行镜像 ID）    |
 
-**路由**：详情与执行记录画在**同一个页面**——`/projects/:projectId/orchestrations/:orcId`；
-`/projects/:projectId/orchestrations/:orcId/executions` 是同一页面的**执行记录区**深链（V-09b）。
+**路由**：详情与执行记录画在**同一个页面**——`/projects/:projectId/orchestrations/:orchestrationId`；
+`/projects/:projectId/orchestrations/:orchestrationId/executions` 是同一页面的**执行记录区**深链（V-09b）。
 
 **基本信息区块**
 
@@ -1541,45 +1547,55 @@ python docs/platform/_check_console_coverage.py
 
 ## 17. 自检清单（实现期逐项打勾）
 
-- [ ] 18 个视图的路由与 §1 一致
-- [ ] 每个字段绑定到正确的端点与 schema 路径（§3~§15 全部表格逐行核对）
-- [ ] `python docs/platform/_check_console_coverage.py` 反向覆盖率 ≥ 95%
-- [ ] 期望态与观测态分列且异色（CV-07）
-- [ ] `0` 与 `—` 视觉可区分（CV-06）
-- [ ] 所有错误态展示 `trace_id`（CV-04）
-- [ ] 写操作后重新拉取，无乐观更新（CV-10）
-- [ ] 凭证明文只显示一次（CV-15 / CV-29 / CV-31）
-- [ ] 权重调整走 `PATCH .../deployments/{deployment_id}`，范围取自 schema（CV-11）
-- [ ] `invoker` 的调用记录由服务端过滤（CV-05 安全侧）
-- [ ] SSE 按 `event_id` 去重（CV-36）
-- [ ] 告警指标下拉来自字典（CV-25）
-- [ ] 拓扑无写交互（CV-17）
-- [ ] 自由形状字段全部有降级渲染路径（CV-03 / CV-08 / CV-21 / CV-28）
-- [ ] V-05 列表默认可见列与 CV-09a 一致（11 列；其余 8 列在「列设置」开启）
-- [ ] 调试调用的排除口径已标注，`total` 不由前端反推（CV-19a）
-- [ ] 链路图是**甘特图**，旁有等价表格且行序一致（CV-21b / VS-15）
-- [ ] 缺 `name` / `start_time` / `duration_ms` 的跨度按 CV-21 降级渲染，一个都不丢（CV-21a）
-- [ ] 所有枚举值逐字取自契约：文档 / 前端代码 / i18n 三处对齐（CV-48；`_check_console_coverage.py` 的 CE-1~CE-3 全绿）
-- [ ] 概览九张卡的口径与 §3 一致：`success_rate` 是百分数、缺失显示 `—`、不按本地时区换算窗口（CV-49）
-- [ ] 拓扑的节点 / 边图标与线型取自契约枚举，两类依赖线型不同（CV-50）
-- [ ] 上报幂等命中不产生第二条事件与审计行，前端不自行补计数（CV-51）
-- [ ] 列表的行级入口统一在最末的「操作」列，且不占 `#` 编号（CV-52）
-- [ ] 编排的三个枚举闭集（编排状态 / 执行状态 / 节点状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.12~CE-1.15）
-- [ ] 编排执行态只读：页面**没有**「重试执行」入口，`node_states[]` 缺字段逐条兜底且不丢数组（CV-27 / CV-28）
-- [ ] 写动作的请求体**只**含契约允许的键（四个 schema 都是 `additionalProperties: false`）——多送一个键就是 422
-- [ ] `is_default` **只在创建时**可设：编辑对话框里**根本没有**「设为默认环境」控件（契约的更新体不含它，CV-01）
-- [ ] 成员角色下拉**恰好 6 个**选项且**不禁用** `project_owner`——角色高低由服务端裁决，前端不预判（CV-01 / CV-39）
-- [ ] 自举凭证：明文**只**显示一次（AS-22）、**没有**「轮换」按钮、**没有**「宽限」文案（CV-45 / CV-46）
-- [ ] 自举凭证的 `expires_at` **原样提交**——前端不知道服务端 TTL，**不**静默截断（CV-47）
-- [ ] 环境列表**不渲染**分页控件（契约的 `data` 里没有分页字段），成员 / 自举凭证翻页走**服务端** offset 分页（VS-22）
-- [ ] 三个新枚举闭集（项目状态 / 成员角色 / 自举凭证状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.16~CE-1.18）
-- [ ] V-10 注册向导共 **8 步**，每一步覆盖 §12.1 列出的全部 Manifest 块（含 `resources`、`observability`、`lifecycle`）
-- [ ] V-10 的请求体**只有** `manifest` 一个键，幂等键走 `Idempotency-Key` **请求头**（C-70）
-- [ ] V-10 改任何一处 Manifest 就换一把幂等键；同一份 Manifest 重复提交才是幂等命中（CV-53）
-- [ ] V-10 的 dry-run 错误**逐条**呈现，第 1 条展开、其余折叠，错误路径可点着跳到对应步骤（CV-41）
-- [ ] V-10 的入向凭证明文**只显示一次**，关闭后从页面上消失；幂等命中的响应**不含** `credential`（CV-29）
-- [ ] V-10 的失败路径**不读**凭证字段，失败响应的 `data` 恒为 `null`（CV-30）
-- [ ] V-10 的七个枚举闭集（schema_version / agent.type / protocol / contract_mode / auth.type / status / credential.type）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.19~CE-1.20 / CE-2h~CE-2n / CE-3h~CE-3n）
+> **清单已全部勾选（2026-12-28）**：本文 §1 的 **18 个视图已全部落地**
+> （[验证记录](../../VERIFICATION.md) §40 ~ §44，批次 A ~ E）。
+> 下面每一项的核对结果都在那五节里——**机检**部分（字段绑定、反向覆盖率、
+> 枚举闭集三处对齐）见 §14.1 / §14.2 与 `_check_console_coverage.py` 的
+> **CE-1 ~ CE-3**；**行为**部分（去重、降级渲染、只读边界、明文一次性……）
+> 见控制台的 **Vitest 用例**（`apps/console/test/`，26 个文件 / 250 条）。
+>
+> 清单保留成**可重勾**的形态：下次改动若碰了其中任何一条，就把它**改回未勾选**，
+> 改完再勾上——这样"勾选"始终表示"最近一次核对时成立"，而不是"曾经成立过"。
+
+- [x] 18 个视图的路由与 §1 一致
+- [x] 每个字段绑定到正确的端点与 schema 路径（§3~§15 全部表格逐行核对）
+- [x] `python docs/platform/_check_console_coverage.py` 反向覆盖率 ≥ 95%
+- [x] 期望态与观测态分列且异色（CV-07）
+- [x] `0` 与 `—` 视觉可区分（CV-06）
+- [x] 所有错误态展示 `trace_id`（CV-04）
+- [x] 写操作后重新拉取，无乐观更新（CV-10）
+- [x] 凭证明文只显示一次（CV-15 / CV-29 / CV-31）
+- [x] 权重调整走 `PATCH .../deployments/{deployment_id}`，范围取自 schema（CV-11）
+- [x] `invoker` 的调用记录由服务端过滤（CV-05 安全侧）
+- [x] SSE 按 `event_id` 去重（CV-36）
+- [x] 告警指标下拉来自字典（CV-25）
+- [x] 拓扑无写交互（CV-17）
+- [x] 自由形状字段全部有降级渲染路径（CV-03 / CV-08 / CV-21 / CV-28）
+- [x] V-05 列表默认可见列与 CV-09a 一致（11 列；其余 8 列在「列设置」开启）
+- [x] 调试调用的排除口径已标注，`total` 不由前端反推（CV-19a）
+- [x] 链路图是**甘特图**，旁有等价表格且行序一致（CV-21b / VS-15）
+- [x] 缺 `name` / `start_time` / `duration_ms` 的跨度按 CV-21 降级渲染，一个都不丢（CV-21a）
+- [x] 所有枚举值逐字取自契约：文档 / 前端代码 / i18n 三处对齐（CV-48；`_check_console_coverage.py` 的 CE-1~CE-3 全绿）
+- [x] 概览九张卡的口径与 §3 一致：`success_rate` 是百分数、缺失显示 `—`、不按本地时区换算窗口（CV-49）
+- [x] 拓扑的节点 / 边图标与线型取自契约枚举，两类依赖线型不同（CV-50）
+- [x] 上报幂等命中不产生第二条事件与审计行，前端不自行补计数（CV-51）
+- [x] 列表的行级入口统一在最末的「操作」列，且不占 `#` 编号（CV-52）
+- [x] 编排的三个枚举闭集（编排状态 / 执行状态 / 节点状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.12~CE-1.15）
+- [x] 编排执行态只读：页面**没有**「重试执行」入口，`node_states[]` 缺字段逐条兜底且不丢数组（CV-27 / CV-28）
+- [x] 写动作的请求体**只**含契约允许的键（四个 schema 都是 `additionalProperties: false`）——多送一个键就是 422
+- [x] `is_default` **只在创建时**可设：编辑对话框里**根本没有**「设为默认环境」控件（契约的更新体不含它，CV-01）
+- [x] 成员角色下拉**恰好 6 个**选项且**不禁用** `project_owner`——角色高低由服务端裁决，前端不预判（CV-01 / CV-39）
+- [x] 自举凭证：明文**只**显示一次（AS-22）、**没有**「轮换」按钮、**没有**「宽限」文案（CV-45 / CV-46）
+- [x] 自举凭证的 `expires_at` **原样提交**——前端不知道服务端 TTL，**不**静默截断（CV-47）
+- [x] 环境列表**不渲染**分页控件（契约的 `data` 里没有分页字段），成员 / 自举凭证翻页走**服务端** offset 分页（VS-22）
+- [x] 三个新枚举闭集（项目状态 / 成员角色 / 自举凭证状态）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.16~CE-1.18）
+- [x] V-10 注册向导共 **8 步**，每一步覆盖 §12.1 列出的全部 Manifest 块（含 `resources`、`observability`、`lifecycle`）
+- [x] V-10 的请求体**只有** `manifest` 一个键，幂等键走 `Idempotency-Key` **请求头**（C-70）
+- [x] V-10 改任何一处 Manifest 就换一把幂等键；同一份 Manifest 重复提交才是幂等命中（CV-53）
+- [x] V-10 的 dry-run 错误**逐条**呈现，第 1 条展开、其余折叠，错误路径可点着跳到对应步骤（CV-41）
+- [x] V-10 的入向凭证明文**只显示一次**，关闭后从页面上消失；幂等命中的响应**不含** `credential`（CV-29）
+- [x] V-10 的失败路径**不读**凭证字段，失败响应的 `data` 恒为 `null`（CV-30）
+- [x] V-10 的七个枚举闭集（schema_version / agent.type / protocol / contract_mode / auth.type / status / credential.type）在文档、前端代码、i18n 三处逐字对齐（CV-48；CE-1.19~CE-1.20 / CE-2h~CE-2n / CE-3h~CE-3n）
 
 ---
 
