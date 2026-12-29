@@ -40,6 +40,12 @@ export default defineConfig({
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
     restoreMocks: true,
+    // 超时放宽到 15s：默认 5s 在**机器有负载**时会误杀用例
+    // （实测同一文件在空载下 0.9s、在门禁全量跑时 >5s，触发 "Test timed out"）。
+    // 超时**不是断言**——放宽它不会让一个真正失败的用例变绿，只会去掉
+    // "CI 机器慢 = 随机红" 这种假阳性。断言本身仍然是硬判据。
+    testTimeout: 15000,
+    hookTimeout: 15000,
     coverage: {
       provider: "v8",
       reporter: ["text", "lcov"],

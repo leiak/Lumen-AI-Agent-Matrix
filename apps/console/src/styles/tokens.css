@@ -40,7 +40,8 @@
   --vs-bg-subtle: #f0f2f5;
   --vs-fg-primary: #1f2328;
   --vs-fg-secondary: #57606a;
-  --vs-fg-muted: #8b949e;
+  /* 弱文字也要达 4.5:1（VS-C3）：#8b949e 在页面底上只有 2.89:1，已改 #656d76。 */
+  --vs-fg-muted: #656d76;
   --vs-border: #d0d7de;
   --vs-border-strong: #afb8c1;
 
@@ -53,7 +54,8 @@
   --vs-state-observed-online: #1a7f37;
   --vs-state-observed-degraded: #bf8700;
   --vs-state-observed-offline: #cf222e;
-  --vs-state-observed-disabled: #6e7781;
+  /* disabled 与 unknown 是两个"灰"（VS-09）：明度差（CIE ΔL*）≥ 15，肉眼能一眼分开。 */
+  --vs-state-observed-disabled: #5f6771;
   --vs-state-observed-unknown: #8b949e;
 
   /* ---- 告警严重级色（§3.4）：只用于告警语义（VS-10） ---- */
@@ -77,9 +79,10 @@
   --vs-badge-info-fg: #0a4c9b;
   --vs-badge-neutral-bg: #e7eaee;
   --vs-badge-neutral-fg: #4a5259;
-  /* unknown 与 disabled 必须可区分（VS-09）：底色更浅，文字更弱但仍达 4.5:1。 */
+  /* unknown 与 disabled 必须可区分（VS-09）：底色更浅，文字更弱但仍达 4.5:1
+     （#737b84 只有 3.80:1，已改 #5d656e；由 VS-C3 机检守住）。 */
   --vs-badge-unknown-bg: #f0f1f3;
-  --vs-badge-unknown-fg: #737b84;
+  --vs-badge-unknown-fg: #5d656e;
 
   /* ---- 图表序列色（§3.6）：与状态色分属两套调色板（VS-12） ---- */
   --vs-chart-1: #0969da;
@@ -103,7 +106,8 @@
   --vs-bg-subtle: #1c2128;
   --vs-fg-primary: #e6edf3;
   --vs-fg-secondary: #8b949e;
-  --vs-fg-muted: #6e7681;
+  /* 暗色下的弱文字同样要达 4.5:1（VS-C3）：#6e7681 只有 4.12:1，已改 #848c96。 */
+  --vs-fg-muted: #848c96;
   --vs-border: #30363d;
   --vs-border-strong: #484f58;
 
@@ -114,7 +118,7 @@
   --vs-state-observed-online: #3fb950;
   --vs-state-observed-degraded: #d29922;
   --vs-state-observed-offline: #f85149;
-  --vs-state-observed-disabled: #8b949e;
+  --vs-state-observed-disabled: #9aa3ac;
   --vs-state-observed-unknown: #6e7681;
 
   --vs-state-critical: #f85149;

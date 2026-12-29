@@ -47,6 +47,7 @@ run "V1-8 契约一致性（含样例语料）" python docs/contracts/verify-con
 run "V5  Schema 镜像零漂移"     python docs/contracts/sync-openapi-schemas.py --check
 run "M0-6 OpenAPI 离线校验"     python -m openapi_spec_validator docs/contracts/openapi.yaml
 run "M0-12 控制台字段覆盖率"    python docs/platform/_check_console_coverage.py
+run "VS-C1~C3 控制台主题机检"   python docs/platform/_check_console_theme.py
 run "AI-C7 旧路径清零"          python docs/contracts/_check_legacy_paths.py
 run "M0-15 裁决台账完整性"      python tools/contract-check/check_ledger_entry.py
 run "B4-①  归档逐字节 + 迁移覆盖" python tools/contract-check/check_archive_migration.py

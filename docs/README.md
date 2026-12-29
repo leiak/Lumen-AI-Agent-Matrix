@@ -2,7 +2,7 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：77 篇 Markdown（36,342 行，含 6 篇归档快照）+ 8 份机器可读契约产物（8,069 行）+ 27 个校验脚本 + 5 个生成器。
+**规模**：77 篇 Markdown（36,388 行，含 6 篇归档快照）+ 8 份机器可读契约产物（8,069 行）+ 28 个校验脚本 + 5 个生成器。
 
 ## 相关
 
@@ -109,8 +109,8 @@ docs/
 | [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 497  |
 | [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 424  |
 | [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1620 |
-| [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 613  |
-| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 829  |
+| [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 652  |
+| [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 835  |
 | [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 631  |
 | [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 531  |
 | [deployment-topology.md](./engineering/deployment-topology.md)                 | 部署形态、组件副本、HPA、迁移 Job、可用区与 RPO/RTO                  | 554  |
@@ -235,13 +235,14 @@ docs/
 | DDL 冒烟测试         | `docs/data/ddl-smoke-test.sql`                 | 18,400 B  |
 | 本地演示种子         | `docs/data/local-dev-seed.sql`                 | 3,316 B   |
 
-### 4.2 校验脚本（26 个）+ 5 个生成器
+### 4.2 校验脚本（28 个）+ 5 个生成器
 
 | 脚本                                                | 校验内容                                                                                                                                                                                                                                                                                                                                                                                            | 退出码           |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | `docs/contracts/verify-contracts.py`                | 10 项契约一致性检查（V1~V8，含样例语料）                                                                                                                                                                                                                                                                                                                                                            | 0 = 全通过       |
 | `docs/contracts/sync-openapi-schemas.py`            | 内嵌 schema 镜像**零漂移**                                                                                                                                                                                                                                                                                                                                                                          | 0 = 无漂移       |
 | `docs/platform/_check_console_coverage.py`          | 控制台字段**反向覆盖率** ≥ 95%、无悬空字段、**枚举闭集一致**（CE-1 文档 / CE-2 前端代码 / CE-3 i18n 文案键）                                                                                                                                                                                                                                                                                        | 0 = 达标         |
+| `docs/platform/_check_console_theme.py`             | 控制台主题机检（VS-C1~VS-C3）：§3 七张色表 ↔ `tokens.css` **双向**一致（令牌名 / 亮值 / 暗值逐字相等）、状态色**族内**唯一（含 VS-09 的 `unknown` / `disabled` 明度差 ΔL\* ≥ 15）、徽章与正文对比度 ≥ 4.5:1（阈值从 §3.8 对比度表**读出**）                                                                                                                                                         | 0 = 全通过       |
 | `docs/contracts/_check_legacy_paths.py`             | 旧路径字面量清零（26 条）                                                                                                                                                                                                                                                                                                                                                                           | 0 = 0 命中       |
 | `docs/_lint_docs.py`                                | 文档体系 7 组不变量（L0~L6）                                                                                                                                                                                                                                                                                                                                                                        | 0 = 全通过       |
 | `tools/contract-check/check_ledger_entry.py`        | 裁决台账完整性（唯一落点 + 无悬空引用）                                                                                                                                                                                                                                                                                                                                                             | 0 = 通过         |

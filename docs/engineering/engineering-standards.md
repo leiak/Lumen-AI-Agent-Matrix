@@ -397,6 +397,12 @@ Temporal 不是 `require` 你的工作流文件，而是用 webpack 把它**打�
 > **规则 ES-86**：前端用 **Vitest**（Vite 原生、jsdom）跑组件测试，**不并入 Jest**——
 > Jest 是 Node 运行时，跑不了 DOM 环境。控制台的用例由 `pnpm --filter @agentvisor/console test`（`vitest run`）执行，
 > 该门禁写在 `tools/contract-check/run_all_gates.sh` 里，因此**本地与 CI 同源**（CI-27 / CI-31）。
+>
+> **超时预算（前端）**：控制台用例的超时设为 **15s**（`apps/console/vitest.config.ts` 的 `testTimeout` / `hookTimeout`），
+> 而**不是** Vitest 默认的 5s。理由：门禁把 Node 侧全量单测、构建、覆盖率**串行**跑完再跑前端，
+> 此时机器处于高负载，同一份用例**空载下 0.9s**、**全量跑时可能超过 5s**，触发 `Test timed out` 的**假阳性**——
+> 它和"断言失败"是两回事。**超时不是断言**：放宽它不会让真正失败的用例变绿，只去掉"机器慢 = 随机红"。
+> 这与 Node 侧 ES-84 的"测试成本与生产成本分离"是同一个思路：**让机器噪声不进判据**。
 
 ### 3.2 关键配置片段
 
