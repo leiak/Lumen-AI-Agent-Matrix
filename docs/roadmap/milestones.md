@@ -113,13 +113,13 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 | M1-18 | 自举凭证发放可用：租户级 bootstrap key 的签发 / 列举 / 吊销三端点闭环；明文**仅签发响应返回一次**，列表与审计 100% 不含明文；有效期上限由 `AUTH_BOOTSTRAP_KEY_TTL_SEC` 定死，请求体只接受**更早**的 `expires_at`；吊销**立即生效**且**不**级联到已签发的 Agent Key；三个权限点**只授予 `project_owner`**                                                                                | TC-BOOT-DOM-2 / TC-BOOT-APP-1 / TC-BOOT-APP-5 / TC-BOOT-HTTP-4                            |
 | M1-19 | 观测态闭环：心跳 / 状态上报两条路径**只写证据**、不改 `agent_instances.health_status`；Health Evaluator 按 `status_report > heartbeat > probe` 裁决，规则 -1（人工下线）优先级最高；人工下线走 `manually_offlined` **状态位**（`offlineAgent` 置位 / `onlineAgent` 清除，心跳与状态上报**无权**清除）；无 `project_id` 的端点上 `ctx.project_id` 恒为空串且 fail-closed                 | TC-HEALTH-DOM-1 / TC-HEALTH-DOM-10 / TC-HEALTH-APP-1 / TC-HEALTH-APP-5 / TC-HEALTH-HTTP-4 |
 
-### 2.3 验收方式
+### 3.3 验收方式
 
 - 契约测试套件全绿（见 [契约测试](../engineering/testing/contract-testing.md)）。
 - 预发跑 k6 注册场景（见 [容量测试](../engineering/capacity-testing.md)）。
 - 走一遍 [智能体接入手册](../engineering/runbooks/onboarding-agent.md) 的全部步骤，无人工干预。
 
-### 2.4 阻塞项
+### 3.4 阻塞项
 
 | 阻塞项                          | 影响                  | 解除条件                                        |
 | ------------------------------- | --------------------- | ----------------------------------------------- |
@@ -181,13 +181,13 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 | 编号  | 硬指标                                                                                                                                                       | 度量口径                                                                                             |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
 | M2-1  | 同步调用端到端 **p99 < 500ms**（不含智能体自身业务耗时，只计平台开销）                                                                                       | 平台侧 `duration_ms` 扣减智能体自报耗时的差值，7 天滚动                                              |
-| M2-2  | 平台路由开销 **p99 < 50ms**                                                                                                                                  | 网关入站到转发出去的差值                                                                             |
+| M2-2  | 平台路由开销 **p99 < 50ms**                                                                                                                                  | 网关入站到转发出去的差值（**无测量载体**，见 §3.6 与 [OI-11](../open-issues.md)）                    |
 | M2-3  | 灰度分流偏差 **≤ ±2%**（配置 80/20，实测落在 78~22）                                                                                                         | `call_records.hit_weight` 加权统计，采样 ≥ 10000 次                                                  |
 | M2-4  | 智能体侧 `HTTP 200 + 非 0 code` 被 Adapter **100% 归一化**为平台侧非 2xx（ADR-0008 / C-53）                                                                  | Adapter 契约测试两套（native / adapted）全绿                                                         |
-| M2-5  | 输出 schema 校验：`data` 不符合 `output_schema` → `30013`，**误判率 0**                                                                                      | TC-ADAPT-OUTPUT-1                                                                                    |
+| M2-5  | 输出 schema 校验：`data` 不符合 `output_schema` → `30013`，**误判率 0**                                                                                      | `TC-ADAPT-DOM-4`                                                                                     |
 | M2-6  | 统一包络字段集**恒为 6 项**：`code`/`message`/`data`/`trace_id`/`request_id`/`timestamp`；失败时 `data` 恒为 `null`                                          | 包络 schema 校验 100% 通过                                                                           |
-| M2-7  | 异步任务：受理返回 `task_id` + `poll_url`，**24h** 未完成置 `timeout` 并返回 `30009`                                                                         | TC-ASYNC-1 / TC-ASYNC-2                                                                              |
-| M2-8  | 流式（SSE）事件序列 100% 满足：非 `start` 开头、`seq` 单调递增、以 `end` 或 `error` 收尾；违规 → `30015`                                                     | TC-STREAM-1 ~ TC-STREAM-3                                                                            |
+| M2-7  | 异步任务：受理返回 `task_id` + `poll_url`，**24h** 未完成置 `timeout` 并返回 `30009`                                                                         | `TC-INVOKE-APP-9` / `TC-TASK-APP-12` / `TC-ASYNC-DOM-5`                                              |
+| M2-8  | 流式（SSE）事件序列 100% 满足：非 `start` 开头、`seq` 单调递增、以 `end` 或 `error` 收尾；违规 → `30015`                                                     | `TC-STREAM-DOM-1` ~ `9` / `TC-STREAM-APP-4` ~ `5`                                                    |
 | M2-9  | 调用流水完整率 **100%**：每次调用都有 `call_records` 记录，且含 `version_id` / `hit_weight` / `tenant_id`                                                    | 对账脚本：请求数 vs 落库数                                                                           |
 | M2-10 | `adapted` 模式的适配逻辑住在**独立进程** `apps/adapter-runtime`；内部 RPC 端点**不进对外 OpenAPI**、只经内部令牌可达；生效超时**平台侧算一次**（宿主不重算） | `TC-ADAPTER-RPC-1~11` + `TC-ADAPTER-SVC-1~7` 全绿；`openapi.yaml` 中**无** `/internal/**` 路径       |
 | M2-11 | 适配器宿主进程**单列覆盖率门槛**：行 ≥ 80% / 分支 ≥ 75% / 函数 ≥ 70% / 语句 ≥ 80%（`apps/adapter-runtime` 不再只受全局门槛约束）                             | `jest.config.ts` 的 `coverageThreshold` 含 `./apps/adapter-runtime/` 一项；`pnpm test:coverage` 通过 |
@@ -206,6 +206,67 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 | -------------------------------------- | ------------------ | ------------------------------------------------ |
 | 智能体侧统一包络 schema 未下发到接入方 | M2-4/M2-6 无法验证 | 随 Manifest 发布 `response-envelope.schema.json` |
 | 灰度随机算法未在 SDK 侧统一            | M2-3 偏差不可归因  | 平台侧实现，SDK 不参与路由                       |
+
+### 3.5 M2 阶段进度（2026-12-31 更新）
+
+**M2 的 11 条硬指标里，9 条已经拿到可判定的证据**（M2-3 ~ M2-11），
+**1 条只过了功能面**（M2-1 同步调用时延，性能面要**验收档位**的 7 天滚动数据），
+**1 条连测量载体都没有**（M2-2 平台路由开销）。
+下表只记录**已落地的切片**与它对硬指标的前置作用。
+
+| 已落地内容     | 端点                                                                                                    | 用例系列                                                                                  | 对硬指标的作用                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 同步调用       | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`                                               | `TC-INVOKE-APP-1` ~ `15`、`TC-INVOKE-HTTP-1` ~ `8`                                        | M2-1 的**功能面**、M2-9 的**流水落库**（`version_id` / `hit_weight` 逐条断言）   |
+| 灰度选路       | **无 HTTP 端点**（`packages/agent-runtime` 的 `selectDeployment`）                                      | `TC-GRAY-DOM-1` ~ `6`；实栈 `TC-ROLLOUT-LIVE-3`                                           | M2-3（归一化加权随机 + 偏差自动判定）                                            |
+| Adapter 归一化 | `POST .../invoke`（`adapted` 模式，宿主 `apps/adapter-runtime`）                                        | `TC-ADAPT-DOM-1` ~ `6`、`TC-ADAPTER-EXEC-1` ~ `4`                                         | M2-4（错误归一化）、M2-5（输出 schema）、M2-6（包络 6 字段恒定）                 |
+| 异步任务       | `POST .../invoke`（`options.async=true`）、`GET /v1/tasks/{task_id}`、`POST /v1/tasks/{task_id}/cancel` | `TC-INVOKE-APP-9`、`TC-TASK-APP-1` ~ `14`、`TC-TASK-HTTP-1` ~ `7`、`TC-ASYNC-DOM-1` ~ `6` | M2-7（受理三字段 + 24h 上限 → `timeout` + `30009`）                              |
+| 流式（SSE）    | `POST .../invoke/stream`                                                                                | `TC-STREAM-DOM-1` ~ `9`、`TC-STREAM-APP-1` ~ `11`、`TC-STREAM-HTTP-1` ~ `5`               | M2-8（序列 100% 合规，违规 → `30015`）                                           |
+| 适配器宿主进程 | **无对外 HTTP 端点**（独立进程 `apps/adapter-runtime`，内部 RPC 只经内部令牌可达）                      | `TC-ADAPTER-RPC-1` ~ `11`、`TC-ADAPTER-SVC-1` ~ `7`、`TC-ADAPTER-HOST-1` ~ `16`           | M2-10（内部 RPC 不进对外 OpenAPI、生效超时平台侧算一次）                         |
+| 单列覆盖率门槛 | **无端点**（`jest.config.ts` 的 `coverageThreshold`）                                                   | —                                                                                         | M2-11（`./apps/adapter-runtime/` 独立门槛：行 80 / 分支 75 / 函数 70 / 语句 80） |
+
+> **口径提醒（M2-1 / M2-2 是两条性能指标，本地档判不出结论）**：
+> M2-1 的口径是「平台侧 `duration_ms` **扣减**智能体自报耗时」的 **7 天滚动**值——
+> 它要的是**生产数据**，本地档既没有 7 天，也没有智能体自报耗时。
+> k6 脚本里**有** `steady_invoke` 场景（场景表已把 M2-1 登记在它名下），
+> 但它是**端到端**数字、含智能体自身耗时，**不能**当 M2-1 的结论；
+> 本轮只跑了稳态两段式（`steady_baseline` / `steady_load`），**没有**跑 `steady_invoke`。
+>
+> **M2-2（网关入站到转发出去的差值 p99 < 50ms）连载体都还没有**：
+> k6 没有对应场景，代码里也没有埋点用例，
+> [验收标准 §3](../engineering/testing/acceptance-criteria.md) 里它的「关联用例」原本也是空的。
+> 这不是"暂时没测"，是**没人测过**——已按规则 OQ-01 登记为 **[OI-11](../open-issues.md)**（未裁决）。
+
+### 3.6 M2 出口判定（2026-12-31 实测）
+
+> 下表是**逐条实测**的结论，不是"感觉做完了"。每行的证据都能在门禁输出或实栈报告里找到。
+> 判定口径见 [VERIFICATION.md](../../VERIFICATION.md) §51（V-50）。
+> 标记：**✅ 达标** / **⚠️ 部分**（有证据但口径不完整或依赖实栈）/ **❌ 未达标**（无证据或无载体）。
+
+| 编号  | 状态          | 证据与结论                                                                                                                                                                                                                                                                                            |
+| ----- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M2-1  | ⚠️ **部分**   | **功能面 ✅**：`TC-INVOKE-APP-1` ~ `15` / `TC-INVOKE-HTTP-1` ~ `8` 全绿。**性能面未验收**：口径要 7 天滚动的生产数据，本地档没有；k6 `steady_invoke` 场景**存在但本轮未跑**                                                                                                                           |
+| M2-2  | ❌ **未达标** | **无载体**：k6 无对应场景、代码无埋点用例、验收标准的「关联用例」原本为空。这不是"暂时没测"，是**没人测过**——已登记为 **[OI-11](../open-issues.md)**（未裁决：补埋点 / 判成 M2-1 的上界推论 / 撤下该硬指标）                                                                                          |
+| M2-3  | ✅ 达标       | 实现层 `TC-GRAY-DOM-1` ~ `6`（归一化加权随机、权重为 0 不接流量、只在 `enabled` 间选路）；契约层 `TC-GRAY-WEIGHT-1` / `TC-GRAY-HIT-1` / `TC-GRAY-DEVIATION-1`；**实栈** `TC-ROLLOUT-LIVE-3`：样本 **10000** 次、分流偏差 **0.420%**（上限 ±2%；演练用 **90/10** 权重，判据与 §3.2 的 80/20 同为 ±2%） |
+| M2-4  | ✅ 达标       | `TC-ADAPT-DOM-2`（智能体侧 200 + 非 0 code 被归一化为平台侧非 2xx）+ `TC-ADAPTER-EXEC-1` ~ `4`                                                                                                                                                                                                        |
+| M2-5  | ✅ 达标       | `TC-ADAPT-DOM-4`（输出 schema 校验，误判率 0）；非法包络 → `30005` 由 `TC-ADAPT-DOM-6` 兜住                                                                                                                                                                                                           |
+| M2-6  | ✅ 达标       | `TC-ADAPT-DOM-5`（包络字段集恒为 6 项，失败时 `data` 恒为 `null`）                                                                                                                                                                                                                                    |
+| M2-7  | ✅ 达标       | `TC-INVOKE-APP-9`（受理返回 `task_id` + `poll_url`，`data` 恒为三项）+ `TC-TASK-APP-12`（超过 24h → `timeout` + `30009`）+ `TC-ASYNC-DOM-5`（24 小时上限）                                                                                                                                            |
+| M2-8  | ✅ 达标       | `TC-STREAM-DOM-1` ~ `9`（首个事件必须是 `start` / `seq` 严格递增 / 必须以 `end` 或 `error` 收尾 / `ping` 不推进 `seq`）+ `TC-STREAM-APP-4` ~ `5`（违规 → `30015`）+ `TC-STREAM-HTTP-1` ~ `5`                                                                                                          |
+| M2-9  | ✅ 达标       | **实栈** `CAP-LIVE-17`：落库 **5068** == 成功 **5068**、平台提前拒绝 **0**（口径见 C-149）；**字段面**：`TC-INVOKE-APP-1` 逐条断言 `version_id` / `hit_weight`，契约层 `TC-GRAY-HIT-1` 断言落库条数 == 请求数                                                                                         |
+| M2-10 | ✅ 达标       | `TC-ADAPTER-RPC-1` ~ `11` + `TC-ADAPTER-SVC-1` ~ `7` + `TC-ADAPTER-HOST-1` ~ `16`；**对外 OpenAPI 中 `/internal/**` 路径 0 命中**（`docs/contracts/openapi.yaml` 全文）                                                                                                                               |
+| M2-11 | ✅ 达标       | `jest.config.ts` 的 `coverageThreshold` 含 `"./apps/adapter-runtime/": { lines: 80, branches: 75, functions: 70, statements: 80 }`；实测分支覆盖率 **90.41%** ≥ 75%，门禁 `test:coverage` 通过                                                                                                        |
+
+**出口判定**：11 条硬指标中 **9 条达标**（M2-3 ~ M2-11），**M2-1 只过了功能面**（性能面待验收档位），
+**M2-2 连载体都没有**。
+按 §3.3 的验收方式（Adapter 契约测试全绿 + 灰度对账 ≥ 10000 次 + SSE 违规注入），**M2 的功能面已经全绿**；
+差的是**两条性能指标**——M2-1 是**环境缺口**（缺验收档位），M2-2 是**真缺口**（没人测过）。
+
+> **M2-2 的两条候选解法**（都需要决策，裁决前**不得**擅自按其一改口径）：
+> ① **补埋点**：在调用链上打「网关入站 → 转发出去」两个时间戳，与 M2-1 的平台侧 `duration_ms` **共用**一个字段——
+> 这样两条指标有了**同一个载体**，也才谈得上"路由开销比端到端小一个数量级"；
+> ② **不单独测**：把 M2-2 判成 M2-1 的**上界推论**——端到端 p99 < 500ms 蕴含平台开销 < 500ms，
+> 但这**证不出** 50ms 那条更严的判据，只能记"M2-2 未验收"。
+> ① 是正解，② 是退路；**当前两者都没做**，所以 M2-2 判 ❌ 而不是"部分达标"。
 
 ---
 
@@ -408,7 +469,7 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 | M4-5  | 审计覆盖率 **100%**：所有写操作在 `audit_events` 留痕（含 `actor_id` / `action` / `resource_type` / `trace_id`）                                                                                                                                                                                                                                        | 对账脚本                                                                                                               |
 | M4-6  | 配置继承正确：6 层（platform→tenant→project→environment→deployment→instance）**逐层 deep-merge，数组整体替换**（C-26）                                                                                                                                                                                                                                  | 配置合并用例集                                                                                                         |
 | M4-7  | 事件总线 **at-least-once** 投递 + 消费端幂等：重复投递 0 次造成重复副作用                                                                                                                                                                                                                                                                               | outbox 去重键测试 + 消费端幂等测试                                                                                     |
-| M4-8  | 依赖拓扑正确：`runtime_dep` 由调用链自动反填，`business_dep` 由 Manifest 声明，两者不混淆                                                                                                                                                                                                                                                               | TC-TOPO-1 ~ TC-TOPO-3                                                                                                  |
+| M4-8  | 依赖拓扑正确：`runtime_dep` 由调用链自动反填，`business_dep` 由 Manifest 声明，两者不混淆                                                                                                                                                                                                                                                               | `TC-TOPO-APP-1` ~ `12` / `TC-TOPO-HTTP-1` ~ `12`                                                                       |
 | M4-9  | 危险能力（`capabilities[].dangerous=true`）在编排中**必须显式 `allow_dangerous`** 才可执行                                                                                                                                                                                                                                                              | `TC-ORC-DANGER-1` ~ `3`（C-125）：未声明 → 节点失败 `30016`、**一次 HTTP 都不发**、仍落 `result='rejected'` 的调用记录 |
 | M4-10 | 人工审批的三态分清：批准 = 成功、**拒绝 = 成功**（路由交给下游 `condition`）、**超时 = 失败** `30017`；平台**不**默认批准                                                                                                                                                                                                                               | `TC-ORC-APPROVAL-1` ~ `8`（C-126）                                                                                     |
 | M4-11 | 编排的执行模型**能被 Temporal 打成包**（沙箱准入）+ `schema_version` ↔ workflow type 由启动期守卫把守                                                                                                                                                                                                                                                   | `TC-ORC-BUNDLE-2`、`TC-ORC-REGISTRY-1` ~ `11`（ES-93 / C-127）                                                         |
@@ -481,6 +542,43 @@ M4-17 是编号纪律而非功能。下表只记录**已落地的切片**与它�
 > §5 里**没有任何动作**对应它，代码里也**没有一行**写它——
 > 这是**闭集缺项**，比"闭集里有但没写"更隐蔽，已登记为 **OI-09**（未裁决）。
 > 在 OI-09 落地前，"审计覆盖率 100%"这句话**只对已登记的写操作成立**。
+
+### 5.6 M4 出口判定（2026-12-31 实测）
+
+> 下表是**逐条实测**的结论。判定口径见 [VERIFICATION.md](../../VERIFICATION.md) §51（V-50）。
+> 标记同 §3.6：**✅ 达标** / **⚠️ 部分** / **❌ 未达标**。
+
+| 编号  | 状态          | 证据与结论                                                                                                                                                                                                                                                                                                                                               |
+| ----- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M4-1  | ✅ 达标       | `TC-ORC-O01-1` ~ `O06-1`（六类非法图各一个专号）+ `TC-ORC-EXPR-VALID-1` ~ `9`（`packages/orchestration/test/validator.test.ts`）                                                                                                                                                                                                                         |
+| M4-2  | ✅ 达标       | `TC-ORC-RUN-1` + `TC-ORC-HTTP-5`：`data` 字段集**恰好** `{workflow_id, run_id, execution_id}`，平台不执行编排（ADR-0004 / C-41）                                                                                                                                                                                                                         |
+| M4-3  | ❌ **未达标** | **无实栈证据**：口径是「镜像新鲜度打点」，仓库里**没有**这个打点，也没有一条断言 p95 < 3s 的用例。本轮推进的是 M4-5 的**度量口径**（C-146），**不是** M4-3 本身                                                                                                                                                                                          |
+| M4-4  | ⚠️ **部分**   | **`50008` 侧 ✅**：`TC-ORC-APP-49`（引擎不可用 → `50008` 冒泡且不落镜像行）、`TC-ORC-APP-55` / `56` / `57`（建连失败 / 被拒 / 无回执 → 同一句 `50008`）。**「只读定义仍可用」侧无专号用例**——它目前靠 `orchestration.module.ts` **不在模块初始化期校验 Temporal 配置**的装配纪律保证（读路径不碰引擎），但**没有**一条"引擎失效后回读编排定义"的回归用例 |
+| M4-5  | ⚠️ **部分**   | **静态机检口径已就位**（C-146 的 `AC-1` ~ `AC-8`）：51 个动作里 **44 个已落地 / 7 个未落地**（那 7 个在 65 个对外操作里**没有对应端点**，本就不该实现）。**实栈对账（抓一天写操作 vs `audit_events`）至今未做** → 本指标**尚未验收**（OI-09 的闭集缺项另计）                                                                                             |
+| M4-6  | ✅ 达标       | `TC-CONFIG-DOM-1` ~ `14` + `TC-CONFIG-APP-1` ~ `23` + `TC-CONFIG-HTTP-1` ~ `30`：6 层逐层 deep-merge、数组整体替换、`null` 删除（C-26）                                                                                                                                                                                                                  |
+| M4-7  | ⚠️ **部分**   | **写侧幂等 ✅**：`TC-EVENT-DOM-11`（`dedupe_key` = `<事件类型>:<聚合类型>:<聚合 id>:rep:<指纹>`）+ `TC-EVENT-REPO-3`（`ON CONFLICT (dedupe_key) DO NOTHING`）。**投递侧 ❌**：`apps/worker-outbox/src/` 只有 `app.module.ts` / `idle-worker.ts` / `main.ts`——**没有发布器**，"重复投递 0 次造成重复副作用"这半条**无法验证**（消费端幂等亦无用例）       |
+| M4-8  | ✅ 达标       | `TC-TOPO-APP-1` ~ `12` + `TC-TOPO-HTTP-1` ~ `12`：`runtime_dep` → `invokes`（调用链自动反填）与 `business_dep` → `depends_on`（Manifest 声明）**两类依赖不混淆**                                                                                                                                                                                         |
+| M4-9  | ✅ 达标       | `TC-ORC-DANGER-1` ~ `4`：未声明 `allow_dangerous` → 节点失败 `30016`、**一次 HTTP 都不发**、仍落 `result='rejected'` 的调用记录（C-125）                                                                                                                                                                                                                 |
+| M4-10 | ✅ 达标       | `TC-ORC-APPROVAL-1` ~ `8`：批准 = 成功、**拒绝 = 成功**（路由交给下游 `condition`）、**超时 = 失败** `30017`，平台**不**默认批准（C-126）                                                                                                                                                                                                                |
+| M4-11 | ✅ 达标       | `TC-ORC-BUNDLE-1` ~ `2`（Temporal 打包准入）+ `TC-ORC-REGISTRY-1` ~ `11`（`schema_version` ↔ workflow type 启动期守卫，ES-93 / C-127）                                                                                                                                                                                                                   |
+| M4-12 | ✅ 达标       | `TC-ORC-RETRY-1` ~ `14`：`retry_on` 白名单**优先于**真源元数据，越界参数一律**收敛**到区间内（CT-92）                                                                                                                                                                                                                                                    |
+| M4-13 | ✅ 达标       | `TC-ORC-MIR-1` ~ `11`：`node_states` 全量覆盖、终态回写**同步编排行**、镜像行缺失**静默跳过**并返回 `false`（CT-66）                                                                                                                                                                                                                                     |
+| M4-14 | ✅ 达标       | `TC-ORC-TGT-1` ~ `17`：DSL 钉死的 `agent_id` / `version` 优先、候选集按能力收窄（`capable` 只收 `enabled` 且声明该能力的部署）、缺省只认 `readInvocationRoute`、`environment_id` 显式传参不走项目默认回落（C-112）                                                                                                                                       |
+| M4-15 | ✅ 达标       | `TC-ORC-EXEC-11` ~ `35` + `TC-ORC-SVC-1` ~ `13`：节点超时 → `30017`、清单非法 → `20001`、子编排缺失 → `10004`、DSL 版本不明 → `10001`、其余 → `50001`；Activity 可选字段缺省时**整个键不出现**（CT-98）                                                                                                                                                  |
+| M4-16 | ✅ 达标       | `TC-ORC-EXEC-104` ~ `105`：外层摘掉的是**内层子树**占有的节点（只摘直接内层的话，孙层占有的节点仍会被跑两遍），契约 §9.7                                                                                                                                                                                                                                 |
+| M4-17 | ✅ 达标       | **编号纪律而非功能**：`describe` 锚点编号就是**块内第一个** `it` 的编号、其后逐个递增；既有编号**不得改名、不得改号**（危险能力放行后成功那条原本与 `DANGER-1` 撞号，修复只能新取 `DANGER-4`）。核对载体：`TC-ORC-TGT-1` ~ `17`、`TC-ORC-SVC-1` ~ `13`、`TC-ORC-DANGER-4`（契约 §13.1）                                                                  |
+
+**出口判定**：17 条硬指标中 **13 条达标**（M4-1、M4-2、M4-6、M4-8 ~ M4-17），
+**3 条部分达标**（M4-4、M4-5、M4-7），**1 条未达标**（M4-3）。
+按 [路线图 §5.4](../roadmap/roadmap.md) 的退出标准（「全部达成 M4-1 ~ M4-17」），
+**M4 尚不能宣告出口**。
+
+> **四条部分 / 未达标的共同点**：M4-3 与 M4-4 的另一半都**依赖实栈**（真实 Temporal 实例 + 故障注入），
+> M4-5 的实栈对账与 M4-7 的投递侧都**依赖尚未落地的组件**。
+> 这不是"补几条用例就能过"——**没有实栈环境，就没有实栈证据**；
+> 与 M5-3 的 [OI-10](../open-issues.md) 是同一类问题：**环境档位**。
+> 在 [路线图 §5.4](../roadmap/roadmap.md) 的退出标准被真正满足之前，
+> 本表**不得**被解读为"M4 已完成"。
 
 ---
 

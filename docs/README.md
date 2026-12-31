@@ -2,14 +2,14 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：77 篇 Markdown（37,510 行，含 6 篇归档快照）+ 8 份机器可读契约产物（8,069 行）+ 33 个校验脚本 + 5 个生成器。
+**规模**：77 篇 Markdown（37,656 行，含 6 篇归档快照）+ 8 份机器可读契约产物（8,069 行）+ 33 个校验脚本 + 5 个生成器。
 
 ## 相关
 
 - [项目入口 README](../README.md) —— 项目定位、现状、按角色的阅读路径
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每一项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 143 条契约级冲突的唯一裁决落点（C-01 ~ C-149）
-- [未决问题台账](./open-issues.md) —— 10 条登记条目（OI-01 ~ OI-08 已裁决、OI-09 与 OI-10 未裁决），每条带阻塞对象与负责人
+- [冲突裁决台账](./conflict-ledger.md) —— 144 条契约级冲突的唯一裁决落点（C-01 ~ C-150）
+- [未决问题台账](./open-issues.md) —— 11 条登记条目（OI-01 ~ OI-08 已裁决、OI-09 ~ OI-11 未裁决），每条带阻塞对象与负责人
 - [ADR 索引](./adr/README.md) —— 19 篇架构决策记录
 
 ---
@@ -46,8 +46,8 @@
 docs/
 ├── README.md                 ← 本文件：索引 / 真源矩阵 / 变更流程
 ├── glossary.md               术语、枚举、ID 前缀、命名约定
-├── conflict-ledger.md        143 条冲突 → 唯一裁决落点（机检）
-├── open-issues.md            10 条登记条目（阻塞对象 + 负责人 + 截止）
+├── conflict-ledger.md        144 条冲突 → 唯一裁决落点（机检）
+├── open-issues.md            11 条登记条目（阻塞对象 + 负责人 + 截止）
 ├── adr/                      19 篇 ADR + 索引
 ├── contracts/                契约层：接口、Manifest、包络、错误码、Adapter、适配器宿主、健康、流式异步、编排
 ├── domain/                   领域层：模型、状态机、时序、租户隔离、生命周期与漂移
@@ -121,7 +121,7 @@ docs/
 | [sdk-spec.md](./engineering/sdk-spec.md)                                       | SDK 功能矩阵、幂等/重试/超时/熔断、trace 注入、异常层级              | 389  |
 | [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 598  |
 | [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 3789 |
-| [testing/acceptance-criteria.md](./engineering/testing/acceptance-criteria.md) | M0~M5 逐条验收：度量口径、执行方式、判据、证据形式                   | 278  |
+| [testing/acceptance-criteria.md](./engineering/testing/acceptance-criteria.md) | M0~M5 逐条验收：度量口径、执行方式、判据、证据形式                   | 299  |
 | [runbooks/onboarding-agent.md](./engineering/runbooks/onboarding-agent.md)     | 智能体接入的操作步骤与自检清单                                       | 690  |
 | [runbooks/troubleshooting.md](./engineering/runbooks/troubleshooting.md)       | 症状 → 排查路径索引                                                  | 494  |
 | [runbooks/incident-response.md](./engineering/runbooks/incident-response.md)   | 事故分级、止损手段、升级沟通、恢复验证、复盘与演练                   | 585  |
@@ -139,8 +139,8 @@ docs/
 | ------------------------------------------ | ---------------------------------------------------------- | --------------------------- |
 | [README.md](./README.md)                   | 本文件：索引、真源矩阵、变更流程、门禁不变量               | —（本文件，行数随编辑变动） |
 | [glossary.md](./glossary.md)               | 术语、枚举、ID 前缀、命名约定                              | 204                         |
-| [conflict-ledger.md](./conflict-ledger.md) | 143 条冲突 → 唯一裁决落点（机检）                          | 212                         |
-| [open-issues.md](./open-issues.md)         | 10 条登记条目（阻塞对象 + 负责人 + 截止 + 保守默认）       | 328                         |
+| [conflict-ledger.md](./conflict-ledger.md) | 143 条冲突 → 唯一裁决落点（机检）                          | 213                         |
+| [open-issues.md](./open-issues.md)         | 10 条登记条目（阻塞对象 + 负责人 + 截止 + 保守默认）       | 354                         |
 | [_archive/README.md](./_archive/README.md) | 归档说明与《迁移映射表》（旧文一级章节 → 现行文档）        | 155                         |
 | [_archive/ 5 篇原文](./_archive/)          | 原始设计的**逐字节**快照（只读、豁免区；不再作为裁决依据） | 2,625                       |
 
@@ -380,7 +380,7 @@ flowchart TD
 
 - [项目入口 README](../README.md) —— 定位、现状、按角色的阅读路径、决策摘要
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 143 条冲突的唯一落点
-- [未决问题台账](./open-issues.md) —— 9 条登记条目（OI-09 未裁决）
+- [冲突裁决台账](./conflict-ledger.md) —— 144 条冲突的唯一落点
+- [未决问题台账](./open-issues.md) —— 11 条登记条目（OI-09 ~ OI-11 未裁决）
 - [ADR-0002 契约冻结与单一真源](./adr/0002-contract-freeze-and-single-source-of-truth.md) —— 冻结机制
 - [归档说明](./_archive/README.md) —— 原始 5 篇的迁移映射表
