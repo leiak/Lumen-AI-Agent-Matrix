@@ -39,8 +39,9 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { InvokeController } from "../../src/interface/runtime/invoke.controller";
-import { FakeAuthorizationRepository, FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, FakeAuthorizationRepository, principal } from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/agents/${FIXTURE.agent_id}`;
 
@@ -139,6 +140,7 @@ describe("调用端点", () => {
         { provide: StreamInvokeAgentUseCase, useValue: streamUseCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

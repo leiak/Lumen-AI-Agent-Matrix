@@ -15,9 +15,11 @@
  * 不会把 `result` 抹成 `NULL`。
  */
 
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { TenantRepository, toIsoString } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
+import { toAuditActorType } from "@agentvisor/tenancy";
+import { newId } from "@agentvisor/protocol";
 
 import type {
   TaskRecord,
@@ -26,6 +28,27 @@ import type {
   TaskScopeResolver,
   TaskTransitionPatch,
 } from "../application/task.repository";
+
+/** `task.*` 审计详情的**闭集**键（`docs/platform/audit-events.md` §6）。 */
+const TASK_AUDIT_DETAIL_KEYS = ["task_status", "error_code"] as const;
+
+/**
+ * 按**白名单**裁剪任务审计详情。
+ *
+ * 与调用族（A-41）同一套办法：白名单外的键**进不去** `detail`——
+ * 这是**结构性**保障，不依赖调用方自觉。任务详情只有两个键，
+ * 不需要脱敏管线（没有键名含 `key` / `secret` / `token`）。
+ */
+function pickTaskAuditDetail(detail: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of TASK_AUDIT_DETAIL_KEYS) {
+    const value = detail[key];
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
 
 /** `tasks` 的显式列清单（ES-54）。 */
 const TASK_COLUMNS = `tenant_id, id, call_id, project_id, deployment_id, agent_id,
@@ -95,6 +118,12 @@ export class PostgresTaskRepository extends TenantRepository implements TaskRepo
           task.finished_at ?? null,
         ],
       );
+
+      // 审计与任务行**同事务**（A-03）：审计写失败 → 任务行一起回滚。
+      await this.insertAudit(client, ctx, "task.create", task.task_id, {
+        task_status: task.status,
+        error_code: task.error_code ?? null,
+      });
     });
   }
 
@@ -197,8 +226,53 @@ export class PostgresTaskRepository extends TenantRepository implements TaskRepo
         params,
       );
       // 影响 0 行 = 期望态在"读"与"写"之间被别人改过（乐观锁未命中）。
-      return result.rowCount === 1;
+      const applied = result.rowCount === 1;
+
+      // `task.cancel` 只在**真的迁到了 canceled** 时写：乐观锁未命中意味着
+      // 状态被别人改过，这次请求没有造成状态变更——没有变更就没有事件
+      // （与 `deployment.enable` 的"目标态幂等命中时不写审计"同一口径）。
+      if (applied && patch.status === "canceled") {
+        await this.insertAudit(client, ctx, "task.cancel", taskId, {
+          task_status: patch.status,
+          error_code: null,
+        });
+      }
+      return applied;
     });
+  }
+
+  /**
+   * 写一条审计事件（与业务写**同一个事务**）。
+   *
+   * 放在仓储里而不是应用层，是因为**只有持有事务的那一层**能保证
+   * 「审计写失败 → 业务写回滚」（A-03）。应用层先写业务、再调一个
+   * 审计端口补审计的做法**保证不了**这一点——写审计的人不持有那个事务。
+   */
+  private async insertAudit(
+    client: PoolClient,
+    ctx: RequestContext,
+    action: string,
+    resourceId: string,
+    detail: Record<string, unknown>,
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO audit_events
+         (id, tenant_id, project_id, actor_id, actor_type, action,
+          resource_type, resource_id, trace_id, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)`,
+      [
+        newId("audit"),
+        ctx.tenant_id,
+        ctx.project_id,
+        ctx.subject,
+        toAuditActorType(ctx.principal_type),
+        action,
+        "task",
+        resourceId,
+        ctx.trace_id,
+        JSON.stringify(pickTaskAuditDetail(detail)),
+      ],
+    );
   }
 }
 

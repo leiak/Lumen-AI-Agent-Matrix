@@ -74,6 +74,18 @@ function sanitizeValue(value: unknown): unknown {
   return value;
 }
 
+/**
+ * `AuditSink` 的注入令牌。
+ *
+ * `AuditSink` 是**接口**——TypeScript 的 `import type` 会被擦除，
+ * 反射元数据里只剩 `Object`，NestJS 拿它当令牌会失败。
+ * 因此凡是要注入审计写入端口的地方（Guard 等），一律用这个**字符串令牌**，
+ * 再由基础设施模块 `useExisting` 到 `PostgresAuditSink`。
+ *
+ * 与 `PROJECT_REPOSITORY`（`application/projects/project.repository.ts`）同一套办法。
+ */
+export const AUDIT_SINK = "AGENTVISOR_AUDIT_SINK";
+
 /** 一条审计事件。 */
 export interface AuditEvent {
   /** 动作名（如 `agent.register`、`credential.create`）。 */

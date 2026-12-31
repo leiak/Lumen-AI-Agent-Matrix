@@ -36,6 +36,7 @@ import {
   PostgresTenantDirectoryRepository,
 } from "@agentvisor/health/infrastructure";
 
+import { AUDIT_SINK } from "../application/audit/audit-sink";
 import { PostgresAuthorizationRepository } from "./authorization/postgres-authorization.repository";
 import { PostgresAuditSink } from "./audit/postgres-audit-sink";
 import { Argon2AgentKeyIssuer } from "./credentials/agent-key-issuer";
@@ -218,6 +219,14 @@ function buildSecretCipher(): SecretCipher {
       provide: PostgresAuditSink,
       useFactory: (pool: Pool): PostgresAuditSink => new PostgresAuditSink(pool),
       inject: [DATABASE_POOL],
+    },
+    {
+      // 端口令牌 → 具体实现（与 `PROJECT_REPOSITORY` 同一套办法）。
+      // Guard 注入的是 `AuditSink` **接口**，TypeScript 的 `import type` 会被擦除，
+      // 反射元数据里只剩 `Object`——NestJS 拿它当令牌会失败，
+      // 所以接口层一律用这个字符串令牌。
+      provide: AUDIT_SINK,
+      useExisting: PostgresAuditSink,
     },
     {
       provide: PostgresIdempotencyStore,
@@ -560,6 +569,7 @@ function buildSecretCipher(): SecretCipher {
     PostgresInboundCredentialStore,
     PostgresAuthorizationRepository,
     PostgresAuditSink,
+    AUDIT_SINK,
     PostgresIdempotencyStore,
     PostgresRegistrationRepository,
     Argon2AgentKeyIssuer,

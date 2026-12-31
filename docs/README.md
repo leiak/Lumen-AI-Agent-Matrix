@@ -2,14 +2,14 @@
 
 > AgentVisor 的**规范体系入口**。本目录回答三个问题：**文档在哪**、**某个事实以哪里为准**、**改了之后走什么流程**。
 
-**规模**：77 篇 Markdown（36,388 行，含 6 篇归档快照）+ 8 份机器可读契约产物（8,069 行）+ 28 个校验脚本 + 5 个生成器。
+**规模**：77 篇 Markdown（36,663 行，含 6 篇归档快照）+ 8 份机器可读契约产物（8,069 行）+ 29 个校验脚本 + 5 个生成器。
 
 ## 相关
 
 - [项目入口 README](../README.md) —— 项目定位、现状、按角色的阅读路径
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每一项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 139 条契约级冲突的唯一裁决落点
-- [未决问题台账](./open-issues.md) —— 8 条登记条目（OI-08 未裁决），每条带阻塞对象与负责人
+- [冲突裁决台账](./conflict-ledger.md) —— 140 条契约级冲突的唯一裁决落点（C-01 ~ C-146）
+- [未决问题台账](./open-issues.md) —— 9 条登记条目（OI-01 ~ OI-08 已裁决、OI-09 未裁决），每条带阻塞对象与负责人
 - [ADR 索引](./adr/README.md) —— 19 篇架构决策记录
 
 ---
@@ -46,8 +46,8 @@
 docs/
 ├── README.md                 ← 本文件：索引 / 真源矩阵 / 变更流程
 ├── glossary.md               术语、枚举、ID 前缀、命名约定
-├── conflict-ledger.md        139 条冲突 → 唯一裁决落点（机检）
-├── open-issues.md            8 条登记条目（阻塞对象 + 负责人 + 截止）
+├── conflict-ledger.md        140 条冲突 → 唯一裁决落点（机检）
+├── open-issues.md            9 条登记条目（阻塞对象 + 负责人 + 截止）
 ├── adr/                      19 篇 ADR + 索引
 ├── contracts/                契约层：接口、Manifest、包络、错误码、Adapter、适配器宿主、健康、流式异步、编排
 ├── domain/                   领域层：模型、状态机、时序、租户隔离、生命周期与漂移
@@ -106,13 +106,13 @@ docs/
 | 文档                                                                           | 定位                                                                 | 行数 |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ---- |
 | [observability.md](./platform/observability.md)                                | 指标目录、平台能力名语义、属性字典、采样、基数治理                   | 396  |
-| [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 497  |
+| [audit-events.md](./platform/audit-events.md)                                  | 审计动作枚举、事件 schema、outbox、投递语义、保留期                  | 606  |
 | [alert-rules.md](./platform/alert-rules.md)                                    | 规则模型、metric→PromQL 语义表、默认规则、去抖恢复、告警实例生命周期 | 424  |
 | [console-views.md](./platform/console-views.md)                                | **视图字段契约**：每个字段标注来源接口与响应 schema 路径             | 1620 |
 | [console-visual-spec.md](./platform/console-visual-spec.md)                    | 配色状态色、图表选型、栅格、空/错/加载态、大屏、a11y、i18n           | 652  |
 | [engineering-standards.md](./engineering/engineering-standards.md)             | Monorepo、模块边界、分层依赖、lint、提交分支、覆盖率门槛             | 835  |
 | [local-dev.md](./engineering/local-dev.md)                                     | compose 服务清单与端口、启动顺序、seed、demo agent、常见问题         | 631  |
-| [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 531  |
+| [ci-cd.md](./engineering/ci-cd.md)                                             | 流水线阶段、门禁清单、制品策略、环境晋级、发布/回滚触发              | 534  |
 | [deployment-topology.md](./engineering/deployment-topology.md)                 | 部署形态、组件副本、HPA、迁移 Job、可用区与 RPO/RTO                  | 554  |
 | [observability-slo.md](./engineering/observability-slo.md)                     | SLI 定义、SLO 目标值、错误预算、告警规则名映射                       | 634  |
 | [capacity-testing.md](./engineering/capacity-testing.md)                       | 容量模型、k6 场景骨架、基线、性能红线                                | 476  |
@@ -120,7 +120,7 @@ docs/
 | [secrets-management.md](./engineering/secrets-management.md)                   | KMS/Vault、KEK/DEK 轮换、证书签发、应急吊销                          | 443  |
 | [sdk-spec.md](./engineering/sdk-spec.md)                                       | SDK 功能矩阵、幂等/重试/超时/熔断、trace 注入、异常层级              | 389  |
 | [testing/test-strategy.md](./engineering/testing/test-strategy.md)             | 测试分层边界、替身策略、场景编号空间、缺陷分级、准入门禁             | 598  |
-| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 3502 |
+| [testing/contract-testing.md](./engineering/testing/contract-testing.md)       | 契约测试层次、`TC-*` 用例编号、断言判据、门禁级别                    | 3584 |
 | [testing/acceptance-criteria.md](./engineering/testing/acceptance-criteria.md) | M0~M5 逐条验收：度量口径、执行方式、判据、证据形式                   | 273  |
 | [runbooks/onboarding-agent.md](./engineering/runbooks/onboarding-agent.md)     | 智能体接入的操作步骤与自检清单                                       | 690  |
 | [runbooks/troubleshooting.md](./engineering/runbooks/troubleshooting.md)       | 症状 → 排查路径索引                                                  | 494  |
@@ -139,8 +139,8 @@ docs/
 | ------------------------------------------ | ---------------------------------------------------------- | --------------------------- |
 | [README.md](./README.md)                   | 本文件：索引、真源矩阵、变更流程、门禁不变量               | —（本文件，行数随编辑变动） |
 | [glossary.md](./glossary.md)               | 术语、枚举、ID 前缀、命名约定                              | 204                         |
-| [conflict-ledger.md](./conflict-ledger.md) | 139 条冲突 → 唯一裁决落点（机检）                          | 208                         |
-| [open-issues.md](./open-issues.md)         | 7 条未决问题（阻塞对象 + 负责人 + 截止 + 保守默认）        | 266                         |
+| [conflict-ledger.md](./conflict-ledger.md) | 140 条冲突 → 唯一裁决落点（机检）                          | 209                         |
+| [open-issues.md](./open-issues.md)         | 9 条登记条目（阻塞对象 + 负责人 + 截止 + 保守默认）        | 298                         |
 | [_archive/README.md](./_archive/README.md) | 归档说明与《迁移映射表》（旧文一级章节 → 现行文档）        | 155                         |
 | [_archive/ 5 篇原文](./_archive/)          | 原始设计的**逐字节**快照（只读、豁免区；不再作为裁决依据） | 2,625                       |
 
@@ -235,7 +235,7 @@ docs/
 | DDL 冒烟测试         | `docs/data/ddl-smoke-test.sql`                 | 18,400 B  |
 | 本地演示种子         | `docs/data/local-dev-seed.sql`                 | 3,316 B   |
 
-### 4.2 校验脚本（28 个）+ 5 个生成器
+### 4.2 校验脚本（29 个）+ 5 个生成器
 
 | 脚本                                                | 校验内容                                                                                                                                                                                                                                                                                                                                                                                            | 退出码           |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
@@ -256,6 +256,7 @@ docs/
 | `tools/contract-check/check_permission_matrix.py`   | 权限矩阵一致性（PM-1~PM-4）：角色权限文档 §2 / §6 ↔ `packages/tenancy` 的 `PermissionPoint` / `ROLE_PERMISSIONS` ↔ 术语表 §5 ↔ DDL `role` CHECK 四方逐条比对                                                                                                                                                                                                                                        | 0 = 通过         |
 | `tools/contract-check/check_metric_catalog.py`      | 指标目录闭集一致性（MC-1~MC-7）：代码 `metric-catalog.ts` ↔ openapi `getAgentMetrics` 枚举 ↔ `observability.md` §4 / §4.1 **三方双向**逐字比对（指标名 / 量纲 / 标签集），并守住**高基数标签 0 命中**与 `step_sec` 的下界与缺省值                                                                                                                                                                   | 0 = 通过         |
 | `tools/contract-check/check_retention.py`           | 保留期清理一致性（RET-1~RET-9）：代码 `CLEANUP_TARGETS` ↔ 保留期与脱敏 §4.2 的表名集合 / 保留期键 / 过期方式 / 宽限期**双向**比对，六个保留期键 ↔ §1 ↔ DDL 种子 `retention.default` 三方一致，每条清理 SQL **显式带 `tenant_id`**、带显式时间谓词、按子查询 `LIMIT` 分批（不用 PostgreSQL 不支持的 `DELETE ... LIMIT`），清理审计动作在 §3.4 白名单表里                                             | 0 = 通过         |
+| `tools/contract-check/check_audit_coverage.py`      | 审计动作闭集与落地对账（AC-1~AC-8）：`audit-events.md` §5 的 51 行动作表 ↔ 后端源码**审计写入位**上的动作名**逐行对账**（A-12 逆向 + A-43），「是否已落地」列不得与代码漂移，「触发端点」列写的 HTTP 端点必须在 `openapi.yaml` 里真实存在，「资源类型」列须落在 §4 闭集内                                                                                                                           | 0 = 通过         |
 | `tools/contract-check/sync_doc_stats.py`            | 文档规模统计同步：§2 行数 / §4.1 字节数 / 规模行 / 脚本登记必须与磁盘一致（SS-1~SS-6）                                                                                                                                                                                                                                                                                                              | 0 = 一致         |
 | `tools/contract-check/run_all_gates.sh`             | 一键跑全部门禁（含 Docker 项）                                                                                                                                                                                                                                                                                                                                                                      | 0 = 全通过       |
 | `tools/contract-check/check_stack_up.py`            | 本地栈**存活**自检（ST-1~ST-9）：15 个容器的状态与健康、服务集合齐全、**从宿主**打 10 个端点探针（容器 running ≠ 宿主可达）                                                                                                                                                                                                                                                                         | 0 = 全通过       |
@@ -373,7 +374,7 @@ flowchart TD
 
 - [项目入口 README](../README.md) —— 定位、现状、按角色的阅读路径、决策摘要
 - [验证记录 VERIFICATION.md](../VERIFICATION.md) —— 每项验证的实际输出与结论
-- [冲突裁决台账](./conflict-ledger.md) —— 135 条冲突的唯一落点
-- [未决问题台账](./open-issues.md) —— 7 条未决问题
+- [冲突裁决台账](./conflict-ledger.md) —— 140 条冲突的唯一落点
+- [未决问题台账](./open-issues.md) —— 9 条登记条目（OI-09 未裁决）
 - [ADR-0002 契约冻结与单一真源](./adr/0002-contract-freeze-and-single-source-of-truth.md) —— 冻结机制
 - [归档说明](./_archive/README.md) —— 原始 5 篇的迁移映射表

@@ -31,7 +31,8 @@ import { RegisterAgentController } from "../../src/interface/agents/register-age
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
-import { FakeAuthorizationRepository, FIXTURE, principal } from "../support/fakes";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
+import { FIXTURE, FakeAuditSink, FakeAuthorizationRepository, principal } from "../support/fakes";
 
 const PROJECT_ID = FIXTURE.project_id;
 const PATH = `/v1/projects/${PROJECT_ID}/agents/register`;
@@ -82,6 +83,7 @@ describe("POST /v1/projects/{project_id}/agents/register", () => {
         { provide: RegisterAgentUseCase, useValue: useCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 
@@ -330,6 +332,7 @@ describe("POST /v1/projects/{project_id}/agents/register", () => {
           { provide: RegisterAgentUseCase, useValue: useCase },
           AuthGuard,
           PermissionGuard,
+          { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
         ],
       }).compile();
       const agentApp = moduleRef.createNestApplication();
@@ -357,6 +360,7 @@ describe("POST /v1/projects/{project_id}/agents/register", () => {
           { provide: RegisterAgentUseCase, useValue: useCase },
           AuthGuard,
           PermissionGuard,
+          { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
         ],
       }).compile();
       const viewerApp = moduleRef.createNestApplication();

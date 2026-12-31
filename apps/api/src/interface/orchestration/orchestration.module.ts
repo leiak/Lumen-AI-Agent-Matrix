@@ -134,8 +134,10 @@ function loadEnvOrThrow(): BaseEnv {
       useFactory: (
         repo: PostgresOrchestrationRepository,
         capabilities: PostgresCapabilityResolver,
-      ): ValidateOrchestrationUseCase => new ValidateOrchestrationUseCase(repo, capabilities),
-      inject: [PostgresOrchestrationRepository, PostgresCapabilityResolver],
+        audit: PostgresAuditSink,
+      ): ValidateOrchestrationUseCase =>
+        new ValidateOrchestrationUseCase(repo, capabilities, audit),
+      inject: [PostgresOrchestrationRepository, PostgresCapabilityResolver, PostgresAuditSink],
     },
     {
       provide: RunOrchestrationUseCase,

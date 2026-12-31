@@ -562,7 +562,7 @@ Step 6  租户边界
 - [ ] `invoker` 无 `call:trace_read`（RP-07）
 - [ ] `member:write` 不能提升到高于操作者的角色（RP-10）
 - [ ] `member:write` 不能授予 `project_owner`，且降级 / 移除最后一个 owner 被拒（RP-10）
-- [ ] 权限判定失败写审计 `authorization.denied`，`detail` 带 `required_permission`（RP-12）
+- [x] 权限判定失败写审计 `authorization.denied`，`detail` 带 `required_permission`（RP-12）——已由 `apps/api/src/application/audit/authorization-audit.ts` 落地，认证 Guard / 权限 Guard / 租户作用域 Guard 三处共用同一套动作名与 detail 键集合（C-146）
 - [ ] `40004` 未被用于表达配额或限流超限（RP-11）
 - [ ] 租户作用域端点（`POST /v1/projects` / `GET /v1/projects`）的 `ctx.project_id` 恒为空串，不做 `40001`（RP-15）
 - [ ] 租户作用域端点的角色取**租户内并集**；租户零项目时 `project:create` / `project:read` 自举放行（RP-15）

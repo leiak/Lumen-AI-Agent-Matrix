@@ -35,7 +35,8 @@ import { AgentVisibilityController } from "../../src/interface/health/agent-visi
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
-import { FIXTURE, principal } from "../support/fakes";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
+import { FIXTURE, FakeAuditSink, principal } from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/agents/${FIXTURE.agent_id}`;
 
@@ -125,6 +126,7 @@ describe("人工下线 / 重新上线端点", () => {
         },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

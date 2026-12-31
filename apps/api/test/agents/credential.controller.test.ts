@@ -47,7 +47,8 @@ import { CredentialController } from "../../src/interface/credentials/credential
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
-import { FakeAuthorizationRepository, FIXTURE, principal } from "../support/fakes";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
+import { FIXTURE, FakeAuditSink, FakeAuthorizationRepository, principal } from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/agents/${FIXTURE.agent_id}/credentials`;
 
@@ -186,6 +187,7 @@ describe("凭证端点", () => {
         { provide: RevokeCredentialUseCase, useValue: stubs.revoke },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

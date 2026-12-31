@@ -30,7 +30,13 @@ import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { PrincipalType, RequestContext } from "@agentvisor/tenancy";
 
 import type { AuthenticatedPrincipal } from "../../application/auth/principal";
+import { AUDIT_SINK, type AuditSink } from "../../application/audit/audit-sink";
+import {
+  recordAuthorizationDenied,
+  recordTenantBoundaryViolation,
+} from "../../application/audit/authorization-audit";
 import { AuthorizationService } from "../../application/authorization/authorization.service";
+import { readRequiredPermission } from "../http/permission";
 import {
   PROJECT_SCOPE_RESOLVER_METADATA_KEY,
   ProjectScopeResolverRegistry,
@@ -94,6 +100,8 @@ export class AuthGuard implements CanActivate {
     // 那样 Nest 找不到依赖，启动时才报 "can't resolve dependencies of the AuthGuard"。
     // 显式给令牌既不依赖反射元数据，也让"注入了什么"在代码里看得见。
     @Inject(AuthorizationService) private readonly authorization: AuthorizationService,
+    // 越权 / 跨租户判定失败要写审计（A-02 / RP-12 / AS-06）。
+    @Inject(AUDIT_SINK) private readonly audit: AuditSink,
     // 可选：C 类路径（`/v1/tasks/{task_id}`）才需要反查归属项目。
     // 不注入时行为与从前完全一致——路径里有 `project_id` 的端点不受影响。
     @Optional()
@@ -156,9 +164,77 @@ export class AuthGuard implements CanActivate {
     const authorized =
       tenantScoped && projectId.length === 0
         ? await this.authorization.authorizeTenant(principal, identity)
-        : await this.authorization.authorize(principal, projectId, identity);
+        : await this.authorization
+            .authorize(principal, projectId, identity)
+            .catch((error: unknown) =>
+              this.recordDenial(error, principal, identity, projectId, context),
+            );
     request.auth = authorized;
     return true;
+  }
+
+  /**
+   * 判定失败**先留痕再抛**（A-02 / RP-12 / AS-06）。
+   *
+   * | 判定失败         | 动作                        | 键集合                              |
+   * | ---------------- | --------------------------- | ----------------------------------- |
+   * | `40001` 无项目角色 | `authorization.denied`      | `required_permission` / `role` / …  |
+   * | `40003` 跨租户     | `tenant_boundary.violation` | `expected_tenant_id` / `actual_…` / … |
+   *
+   * 其它错误（`10001` 缺参、`40002` 凭据类型不对）**不写审计**——
+   * 那不是"越权尝试"，是"请求本身不合法"。
+   *
+   * 审计写失败**不回吞**：异常向上抛，请求失败（不放行）。
+   */
+  private async recordDenial(
+    error: unknown,
+    principal: AuthenticatedPrincipal,
+    identity: { readonly trace_id: string },
+    projectId: string,
+    context: ExecutionContext,
+  ): Promise<never> {
+    if (!(error instanceof PlatformError)) {
+      throw error;
+    }
+
+    const auditCtx = {
+      tenant_id: principal.tenant_id,
+      project_id: projectId,
+      subject: principal.subject,
+      principal_type: principal.principal_type,
+      trace_id: identity.trace_id,
+    };
+
+    if (error.code === ERROR_CODES.PROJECT_FORBIDDEN) {
+      // `40001`：调用方在这个项目里**一个角色都没有**。
+      // 目标资源是**项目**（撞的是项目边界），不是某个子资源。
+      const required = readRequiredPermission(context.getHandler());
+      await recordAuthorizationDenied(this.audit, auditCtx, {
+        required_permission: required ?? null,
+        role: "",
+        target: {
+          target_resource_type: "project",
+          target_resource_id: projectId.length === 0 ? null : projectId,
+        },
+        error_code: error.code,
+      });
+      throw error;
+    }
+
+    if (error.code === ERROR_CODES.TENANT_FORBIDDEN) {
+      // `40003`：项目不属于本租户。归属查询带 `tenant_id` 条件 →
+      // 别的租户的项目在这里**不可见** → `actual_tenant_id` 记 `null`
+      // （平台不为了审计而放宽可见性，ES-57）。
+      await recordTenantBoundaryViolation(this.audit, auditCtx, {
+        expected_tenant_id: principal.tenant_id,
+        actual_tenant_id: null,
+        resource_type: "project",
+        resource_id: projectId,
+      });
+      throw error;
+    }
+
+    throw error;
   }
 
   /**

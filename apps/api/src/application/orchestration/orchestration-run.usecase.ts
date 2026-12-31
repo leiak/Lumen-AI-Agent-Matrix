@@ -138,14 +138,22 @@ function toExecutionView(entry: OrchestrationExecutionEntry): OrchestrationExecu
  * C-120 明确禁止"草稿能过、保存不过"的双实现——所以这里**不**另写一份
  * 草稿校验逻辑，而是把草稿喂给**保存路径用的同一个** `validateDsl`。
  *
- * ## 校验**不产生任何副作用**
+ * ## 校验**不产生业务副作用**
  *
- * 不落库、不改编排、不写审计、不改状态（编排契约 §8.1、审计规则 A-13）。
+ * 不落库、不改编排、不改状态（编排契约 §8.1）。
+ *
+ * 但它**写一条审计**：`orchestration.validate`（审计规则 **A-13**）。
+ * 这是"**有人校验过这份编排**"这件事的留痕——不落业务数据 ≠ 不留痕。
+ * 审计的 `detail` **不记录输入内容**（A-13），所以这一行是
+ * "编排 `orc_x` 在 `tr_y` 这条链路上被校验过"，**不含**校验输入。
+ *
+ * > 智能体清单校验（`agents/validate`）是**纯只读**操作，**不写审计表**（A-13）。
  */
 export class ValidateOrchestrationUseCase {
   constructor(
     private readonly orchestrations: OrchestrationRepository,
     private readonly capabilities: OrchestrationCapabilitySource,
+    private readonly audit: AuditSink,
   ) {}
 
   async execute(
@@ -170,6 +178,15 @@ export class ValidateOrchestrationUseCase {
       },
       this.capabilities.forScope(ctx, entry.environment_id),
     );
+
+    // A-13：`orchestration.validate` 的 `detail` **不记录输入内容** → 空对象。
+    // 校验**通过与否**都记：两种结果都是"校验发生过"。
+    await this.audit.record(ctx, {
+      action: "orchestration.validate",
+      resource_type: "orchestration",
+      resource_id: entry.id,
+      detail: {},
+    });
 
     return {
       valid: outcome.valid,

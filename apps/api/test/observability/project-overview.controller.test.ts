@@ -27,9 +27,10 @@ import {
   PERMISSION_METADATA_KEY,
   PermissionGuard,
 } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { ProjectOverviewController } from "../../src/interface/observability/project-overview.controller";
-import { FakeAuthorizationRepository, FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, FakeAuthorizationRepository, principal } from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/overview`;
 
@@ -74,6 +75,7 @@ describe("项目概览端点", () => {
         { provide: GetProjectOverviewUseCase, useValue: useCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

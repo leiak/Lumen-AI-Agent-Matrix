@@ -64,10 +64,11 @@ import { PlatformExceptionFilter } from "../../src/interface/http/platform-excep
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { TenantScopeGuard } from "../../src/interface/http/tenant-scope.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { EnvironmentController } from "../../src/interface/projects/environment.controller";
 import { MemberController } from "../../src/interface/projects/member.controller";
 import { ProjectController } from "../../src/interface/projects/project.controller";
-import { FakeAuthorizationRepository, FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, FakeAuthorizationRepository, principal } from "../support/fakes";
 
 const PROJECT_ID = FIXTURE.project_id;
 const ENVIRONMENT_ID = FIXTURE.environment_id;
@@ -181,6 +182,7 @@ describe("项目 / 环境 / 成员端点", () => {
         AuthGuard,
         PermissionGuard,
         TenantScopeGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

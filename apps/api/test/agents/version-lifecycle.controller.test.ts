@@ -38,7 +38,14 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
-import { FakeAuthorizationRepository, FIXTURE, principal, versionSummary } from "../support/fakes";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
+import {
+  FIXTURE,
+  FakeAuditSink,
+  FakeAuthorizationRepository,
+  principal,
+  versionSummary,
+} from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/agents/${FIXTURE.agent_id}/versions`;
 
@@ -118,6 +125,7 @@ describe("版本生命周期端点", () => {
         { provide: DeprecateVersionUseCase, useValue: deprecateUseCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 
@@ -312,6 +320,7 @@ describe("版本生命周期端点", () => {
           { provide: DeprecateVersionUseCase, useValue: deprecateUseCase },
           AuthGuard,
           PermissionGuard,
+          { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
         ],
       }).compile();
       const agentApp = moduleRef.createNestApplication();

@@ -34,9 +34,11 @@
  * 编排 agent 节点（ES-04 / ES-14）。
  */
 
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { TenantRepository } from "@agentvisor/db";
 import type { RequestContext } from "@agentvisor/tenancy";
+import { toAuditActorType } from "@agentvisor/tenancy";
+import { newId } from "@agentvisor/protocol";
 
 import type { SecretCipher } from "../application/secret-cipher";
 import type { OutboundAuthType } from "../domain/outbound-auth";
@@ -50,6 +52,10 @@ interface OutboundCredentialRow {
   /** 自持形态才有；托管形态为 `null`。 */
   readonly ciphertext: Buffer | null;
   readonly kek_id: string | null;
+  /** 展示前缀；**不是**可反查的指纹（A-14 / A-39 允许写进审计详情）。 */
+  readonly key_prefix: string;
+  /** 被轮换掉的上一把凭证；没有轮换过为 `null`。 */
+  readonly rotated_from: string | null;
 }
 
 /**
@@ -59,7 +65,7 @@ interface OutboundCredentialRow {
  * 就按它精确匹配，没声明就取该智能体最新的一条 `active` 凭证。
  */
 const CREDENTIAL_SQL = `
-  SELECT id, type, secret_ref, ciphertext, kek_id
+  SELECT id, type, secret_ref, ciphertext, kek_id, key_prefix, rotated_from
     FROM agent_credentials_outbound
    WHERE tenant_id = $1
      AND agent_id = $2
@@ -68,6 +74,32 @@ const CREDENTIAL_SQL = `
      AND ($4::text IS NULL OR type = $4)
    ORDER BY created_at DESC
    LIMIT 1`;
+
+/**
+ * `credential.*` 审计详情的**闭集**键（`docs/platform/audit-events.md` §6）。
+ *
+ * 白名单之外**进不去** `detail`——结构性保障，不依赖调用方自觉。
+ * `key_prefix` 是唯一被允许的"看起来像密钥"的键：A-14 明确允许，
+ * A-39 把它按**精确键名**放行。它只有 4 位十六进制，是给人看的展示前缀，
+ * 不是可反查的稳定指纹。
+ */
+const CREDENTIAL_AUDIT_DETAIL_KEYS = [
+  "credential_type",
+  "direction",
+  "key_prefix",
+  "rotated_from",
+] as const;
+
+function pickCredentialAuditDetail(detail: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of CREDENTIAL_AUDIT_DETAIL_KEYS) {
+    const value = detail[key];
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
 
 export class PostgresOutboundCredentialResolver
   extends TenantRepository
@@ -113,6 +145,23 @@ export class PostgresOutboundCredentialResolver
       `${ctx.tenant_id}:${row.id}`,
     );
 
+    // 凭证**真的被取出来用了**（解封成功）→ 记一笔 `credential.used`，
+    // 并顺手刷新 `last_used_at`。两件事在**同一个事务**里（A-03）：
+    // 「最后使用时刻」与「使用留痕」不允许只落一半。
+    //
+    // 放在解封**之后**是刻意的：解封失败说明这把凭证**没被用成**，
+    // 记一条 `credential.used` 会把"取过"说成"用过"。
+    await this.tenantQuery(ctx, async (client) => {
+      await client.query(
+        `UPDATE agent_credentials_outbound
+            SET last_used_at = now()
+          WHERE tenant_id = $1
+            AND id = $2`,
+        [ctx.tenant_id, row.id],
+      );
+      await this.insertCredentialUsedAudit(client, ctx, row);
+    });
+
     return {
       type: normalizeAuthType(row.type),
       // 请求头名由 Manifest 的 `auth.header` 决定（应用层补齐），
@@ -120,6 +169,47 @@ export class PostgresOutboundCredentialResolver
       header_name: undefined,
       secret,
     };
+  }
+
+  /**
+   * 写一条 `credential.used`。
+   *
+   * `detail` 的键集合**恰好**是 §6 的 `credential.*` 那四个：
+   * `credential_type` / `direction` / `key_prefix` / `rotated_from`。
+   *
+   * **不写明文密钥、不写 `secret_ref`、不写 `ciphertext`**（A-14 / A-16）——
+   * 白名单从结构上保证了这一点。
+   */
+  private async insertCredentialUsedAudit(
+    client: PoolClient,
+    ctx: RequestContext,
+    row: OutboundCredentialRow,
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO audit_events
+         (id, tenant_id, project_id, actor_id, actor_type, action,
+          resource_type, resource_id, trace_id, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)`,
+      [
+        newId("audit"),
+        ctx.tenant_id,
+        ctx.project_id,
+        ctx.subject,
+        toAuditActorType(ctx.principal_type),
+        "credential.used",
+        "credential",
+        row.id,
+        ctx.trace_id,
+        JSON.stringify(
+          pickCredentialAuditDetail({
+            credential_type: row.type,
+            direction: "outbound",
+            key_prefix: row.key_prefix,
+            rotated_from: row.rotated_from,
+          }),
+        ),
+      ],
+    );
   }
 }
 

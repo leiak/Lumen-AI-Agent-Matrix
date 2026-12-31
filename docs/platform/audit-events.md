@@ -7,11 +7,12 @@
 ## 相关
 
 - [术语表与命名约定](../glossary.md) —— `aud_` / `evt_` 前缀与状态枚举
-- [冲突裁决台账](../conflict-ledger.md) —— C-46（不建 users 表）/ C-58（outbox 重试与去重）/ C-64（RLS 静默过滤）/ C-130（`alert.trigger` 补入审计动作闭集）/ C-131（清理审计的粒度与 `DELETE ... LIMIT` 语法）
+- [冲突裁决台账](../conflict-ledger.md) —— C-46（不建 users 表）/ C-58（outbox 重试与去重）/ C-64（RLS 静默过滤）/ C-130（`alert.trigger` 补入审计动作闭集）/ C-131（清理审计的粒度与 `DELETE ... LIMIT` 语法）/ C-146（审计动作闭集与落地对账）
 - [数据库 DDL](../data/database-ddl.sql) —— `audit_events` / `event_outbox` 表结构与索引
 - [平台 API 契约](../contracts/openapi.yaml) —— `listAuditEvents`、`AuditEvent`、`RealtimeEvent`
 - [多租户隔离](../domain/tenancy-isolation.md) —— 跨租户命中必须写审计
 - [观测性规范](./observability.md) —— 观测数据与审计数据的边界
+- [门禁脚本 `check_audit_coverage.py`](../../tools/contract-check/check_audit_coverage.py) —— AC-1 ~ AC-8：§5 与代码的逐行对账（A-43 的机检口径）
 
 ---
 
@@ -111,59 +112,67 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 
 命名规则：`<resource>.<verb>`，全小写，下划线分词。保留期统一取 `platform_settings.retention.default` 的 `audit_events_days`（默认 **365 天**）。
 
-| action                      | 触发者                | 资源类型      | 记录 detail                     | 保留期 |
-| --------------------------- | --------------------- | ------------- | ------------------------------- | ------ |
-| `tenant.create`             | user                  | tenant        | 是                              | 365 天 |
-| `tenant.update`             | user                  | tenant        | 是                              | 365 天 |
-| `tenant.suspend`            | user / system         | tenant        | 是                              | 365 天 |
-| `project.create`            | user                  | project       | 是                              | 365 天 |
-| `project.update`            | user                  | project       | 是                              | 365 天 |
-| `project.archive`           | user                  | project       | 是                              | 365 天 |
-| `project.delete`            | user                  | project       | 是                              | 365 天 |
-| `environment.create`        | user / system         | environment   | 是                              | 365 天 |
-| `environment.update`        | user                  | environment   | 是                              | 365 天 |
-| `environment.delete`        | user                  | environment   | 是                              | 365 天 |
-| `member.add`                | user                  | member        | 是                              | 365 天 |
-| `member.remove`             | user                  | member        | 是                              | 365 天 |
-| `member.role_change`        | user                  | member        | 是                              | 365 天 |
-| `agent.register`            | user / agent          | agent         | 是                              | 365 天 |
-| `agent.register_failed`     | user / agent          | agent         | 是                              | 365 天 |
-| `agent.update`              | user                  | agent         | 是                              | 365 天 |
-| `agent.archive`             | user                  | agent         | 是                              | 365 天 |
-| `agent.delete`              | user                  | agent         | 是                              | 365 天 |
-| `agent_version.create`      | user / agent          | agent_version | 是                              | 365 天 |
-| `agent_version.deprecate`   | user                  | agent_version | 是                              | 365 天 |
-| `agent_version.retire`      | user / system         | agent_version | 是                              | 365 天 |
-| `deployment.create`         | user                  | deployment    | 是                              | 365 天 |
-| `deployment.update`         | user                  | deployment    | 是                              | 365 天 |
-| `deployment.enable`         | user                  | deployment    | 是                              | 365 天 |
-| `deployment.disable`        | user                  | deployment    | 是                              | 365 天 |
-| `agent.offline`             | user                  | agent         | 是                              | 365 天 |
-| `agent.online`              | user                  | agent         | 是                              | 365 天 |
-| `agent.event_report`        | agent                 | agent         | 是（`agent_id` / `event_type`） | 365 天 |
-| `deployment.delete`         | user                  | deployment    | 是                              | 365 天 |
-| `credential.create`         | user                  | credential    | 是（**不含明文**）              | 365 天 |
-| `credential.rotate`         | user                  | credential    | 是（**不含明文**）              | 365 天 |
-| `credential.revoke`         | user                  | credential    | 是                              | 365 天 |
-| `credential.used`           | system                | credential    | 是                              | 365 天 |
-| `config.update`             | user / system         | config        | 是                              | 365 天 |
-| `agent.invoke`              | user / agent / system | call          | 是                              | 365 天 |
-| `agent.debug_invoke`        | user                  | call          | 是                              | 365 天 |
-| `task.cancel`               | user                  | task          | 是                              | 365 天 |
-| `task.create`               | user / agent          | task          | 是                              | 365 天 |
-| `alert_rule.create`         | user                  | alert_rule    | 是                              | 365 天 |
-| `alert_rule.update`         | user                  | alert_rule    | 是                              | 365 天 |
-| `alert_rule.delete`         | user                  | alert_rule    | 是                              | 365 天 |
-| `alert.trigger`             | system                | alert         | 是                              | 365 天 |
-| `alert.ack`                 | user                  | alert         | 是                              | 365 天 |
-| `alert.resolve`             | system                | alert         | 是                              | 365 天 |
-| `orchestration.create`      | user                  | orchestration | 是                              | 365 天 |
-| `orchestration.update`      | user                  | orchestration | 是                              | 365 天 |
-| `orchestration.run`         | user / system         | orchestration | 是                              | 365 天 |
-| `orchestration.validate`    | user                  | orchestration | 否                              | 365 天 |
-| `authorization.denied`      | user / agent          | system        | 是                              | 365 天 |
-| `tenant_boundary.violation` | system                | system        | 是                              | 365 天 |
-| `system.retention.cleanup`  | system                | system        | 是（`table` / `deleted`）       | 365 天 |
+本表共 **51** 个 action，是**闭集**（A-12 / A-43）。
+
+| 列             | 含义                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| **触发者**     | 谁执行了这件事——`actor_type` 的口径（控制台操作 / 机器主体 / 平台内部服务）。                          |
+| **触发端点**   | 这件事发生在**哪个 HTTP 端点 / 哪个后台作业**上。「触发者」答"谁"，「触发端点」答"在哪"。              |
+| **是否已落地** | 代码里**真的有人写**这个 action 吗。`否` = 闭集里列着，但目前**没有任何代码路径会写它**（A-43 机检）。 |
+
+| action                      | 是否已落地 | 触发端点                                                                                                                                       | 触发者                | 资源类型      | 记录 detail                     | 保留期 |
+| --------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------- | ------------------------------- | ------ |
+| `tenant.create`             | 否         | （无对外端点）                                                                                                                                 | user                  | tenant        | 是                              | 365 天 |
+| `tenant.update`             | 否         | （无对外端点）                                                                                                                                 | user                  | tenant        | 是                              | 365 天 |
+| `tenant.suspend`            | 否         | （无对外端点）                                                                                                                                 | user / system         | tenant        | 是                              | 365 天 |
+| `project.create`            | 是         | `POST /v1/projects`                                                                                                                            | user                  | project       | 是                              | 365 天 |
+| `project.update`            | 是         | `PATCH /v1/projects/{project_id}`                                                                                                              | user                  | project       | 是                              | 365 天 |
+| `project.archive`           | 否         | （无对外端点）                                                                                                                                 | user                  | project       | 是                              | 365 天 |
+| `project.delete`            | 是         | `DELETE /v1/projects/{project_id}`                                                                                                             | user                  | project       | 是                              | 365 天 |
+| `environment.create`        | 是         | `POST /v1/projects/{project_id}/environments`                                                                                                  | user / system         | environment   | 是                              | 365 天 |
+| `environment.update`        | 是         | `PATCH /v1/projects/{project_id}/environments/{env_id}`                                                                                        | user                  | environment   | 是                              | 365 天 |
+| `environment.delete`        | 是         | `DELETE /v1/projects/{project_id}/environments/{env_id}`                                                                                       | user                  | environment   | 是                              | 365 天 |
+| `member.add`                | 是         | `PUT /v1/projects/{project_id}/members/{user_id}`                                                                                              | user                  | member        | 是                              | 365 天 |
+| `member.remove`             | 是         | `DELETE /v1/projects/{project_id}/members/{user_id}`                                                                                           | user                  | member        | 是                              | 365 天 |
+| `member.role_change`        | 是         | `PUT /v1/projects/{project_id}/members/{user_id}`                                                                                              | user                  | member        | 是                              | 365 天 |
+| `agent.register`            | 是         | `POST /v1/projects/{project_id}/agents/register`                                                                                               | user / agent          | agent         | 是                              | 365 天 |
+| `agent.register_failed`     | 是         | `POST /v1/projects/{project_id}/agents/register`                                                                                               | user / agent          | agent         | 是                              | 365 天 |
+| `agent.update`              | 是         | `PATCH /v1/projects/{project_id}/agents/{agent_id}`                                                                                            | user                  | agent         | 是                              | 365 天 |
+| `agent.archive`             | 否         | （无对外端点）                                                                                                                                 | user                  | agent         | 是                              | 365 天 |
+| `agent.delete`              | 是         | `DELETE /v1/projects/{project_id}/agents/{agent_id}`                                                                                           | user                  | agent         | 是                              | 365 天 |
+| `agent_version.create`      | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/versions`                                                                                    | user / agent          | agent_version | 是                              | 365 天 |
+| `agent_version.deprecate`   | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/versions/{version_id}/deprecate`                                                             | user                  | agent_version | 是                              | 365 天 |
+| `agent_version.retire`      | 是         | 版本生命周期作业（无 HTTP 端点）                                                                                                               | user / system         | agent_version | 是                              | 365 天 |
+| `deployment.create`         | 否         | （无对外端点）                                                                                                                                 | user                  | deployment    | 是                              | 365 天 |
+| `deployment.update`         | 是         | `PATCH /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}`                                                                | user                  | deployment    | 是                              | 365 天 |
+| `deployment.enable`         | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/enable`                                                          | user                  | deployment    | 是                              | 365 天 |
+| `deployment.disable`        | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/deployments/{deployment_id}/disable`                                                         | user                  | deployment    | 是                              | 365 天 |
+| `agent.offline`             | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/offline`                                                                                     | user                  | agent         | 是                              | 365 天 |
+| `agent.online`              | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/online`                                                                                      | user                  | agent         | 是                              | 365 天 |
+| `agent.event_report`        | 是         | `POST /v1/agents/{agent_id}/events`                                                                                                            | agent                 | agent         | 是（`agent_id` / `event_type`） | 365 天 |
+| `deployment.delete`         | 否         | （无对外端点）                                                                                                                                 | user                  | deployment    | 是                              | 365 天 |
+| `credential.create`         | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/credentials`；`POST /v1/projects/{project_id}/bootstrap-credentials`                         | user                  | credential    | 是（**不含明文**）              | 365 天 |
+| `credential.rotate`         | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}/rotate`                                                                | user                  | credential    | 是（**不含明文**）              | 365 天 |
+| `credential.revoke`         | 是         | `DELETE /v1/projects/{project_id}/agents/{agent_id}/credentials/{cred_id}`；`DELETE /v1/projects/{project_id}/bootstrap-credentials/{cred_id}` | user                  | credential    | 是                              | 365 天 |
+| `credential.used`           | 是         | 出向凭证解析器（调用链内部，无 HTTP 端点）                                                                                                     | system                | credential    | 是                              | 365 天 |
+| `config.update`             | 是         | `PUT /v1/agents/{agent_id}/config`                                                                                                             | user / system         | config        | 是                              | 365 天 |
+| `agent.invoke`              | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`；`POST /v1/projects/{project_id}/agents/{agent_id}/invoke/stream`                    | user / agent / system | call          | 是                              | 365 天 |
+| `agent.debug_invoke`        | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/debug`                                                                                       | user                  | call          | 是                              | 365 天 |
+| `task.cancel`               | 是         | `POST /v1/tasks/{task_id}/cancel`                                                                                                              | user                  | task          | 是                              | 365 天 |
+| `task.create`               | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`（异步受理分支）                                                                      | user / agent          | task          | 是                              | 365 天 |
+| `alert_rule.create`         | 是         | `POST /v1/projects/{project_id}/alert-rules`                                                                                                   | user                  | alert_rule    | 是                              | 365 天 |
+| `alert_rule.update`         | 是         | `PATCH /v1/projects/{project_id}/alert-rules/{rule_id}`                                                                                        | user                  | alert_rule    | 是                              | 365 天 |
+| `alert_rule.delete`         | 是         | `DELETE /v1/projects/{project_id}/alert-rules/{rule_id}`                                                                                       | user                  | alert_rule    | 是                              | 365 天 |
+| `alert.trigger`             | 是         | 告警引擎（`apps/worker-alert`，无 HTTP 端点）                                                                                                  | system                | alert         | 是                              | 365 天 |
+| `alert.ack`                 | 是         | `POST /v1/alerts/{alert_id}/ack`                                                                                                               | user                  | alert         | 是                              | 365 天 |
+| `alert.resolve`             | 是         | 告警引擎（`apps/worker-alert`，无 HTTP 端点）                                                                                                  | system                | alert         | 是                              | 365 天 |
+| `orchestration.create`      | 是         | `POST /v1/projects/{project_id}/orchestrations`                                                                                                | user                  | orchestration | 是                              | 365 天 |
+| `orchestration.update`      | 是         | `PATCH /v1/projects/{project_id}/orchestrations/{orc_id}`                                                                                      | user                  | orchestration | 是                              | 365 天 |
+| `orchestration.run`         | 是         | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/run`                                                                                   | user / system         | orchestration | 是                              | 365 天 |
+| `orchestration.validate`    | 是         | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/validate`                                                                              | user                  | orchestration | 否                              | 365 天 |
+| `authorization.denied`      | 是         | 认证 / 权限 / 租户作用域 Guard（无 HTTP 端点）                                                                                                 | user / agent          | system        | 是                              | 365 天 |
+| `tenant_boundary.violation` | 是         | 认证 Guard 的跨租户判定（无 HTTP 端点）                                                                                                        | system                | system        | 是                              | 365 天 |
+| `system.retention.cleanup`  | 是         | 保留期清理作业（`apps/worker-cleanup`，无 HTTP 端点）                                                                                          | system                | system        | 是（`table` / `deleted`）       | 365 天 |
 
 **规则 A-12**：新增 action 必须在本表新增一行，**不得**在代码中临时拼接新动作名。
 
@@ -174,11 +183,18 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 触发者是 `agent`（B 类路径，机器主体），与 `agent.register` 的 `user / agent` 不同——
 上报是**智能体自己**发起的，不需要人工参与。
 
-**实现状态**：本表是**闭集**（A-12），但「在表里」不等于「已写进代码」——
-截至当前，**调用族**（`agent.invoke` / `agent.debug_invoke`）已经由调用链落地
-（见 [A-41](#规则-a-41)），其余动作的落地进度与缺口见
-[open-issues.md OI-08](./../open-issues.md)。**闭集里列着 ≠ 已经有人写**——
-查"某个动作有没有被写过"要看 OI-08，**不要**只看这张表。
+**实现状态**：本表的「是否已落地」列**就是**落地状态的答案（C-146 裁决后不再依赖
+人工台账）：`是` = 代码里有人写，`否` = 闭集里列着但**没有代码路径会写它**。
+调用族（`agent.invoke` / `agent.debug_invoke`）由调用链落地（见 [A-41](#规则-a-41)）；
+`task.create` / `task.cancel` / `credential.used` / `orchestration.validate` /
+`authorization.denied` / `tenant_boundary.violation` 在 M4-5 这一轮补齐。
+
+截至当前，51 个 action 里 **44 个已落地**、**7 个未落地**
+（`tenant.create` / `tenant.update` / `tenant.suspend` / `project.archive` /
+`agent.archive` / `deployment.create` / `deployment.delete`）——这 7 个在 65 个操作的
+对外契约里**没有对应端点**，因此它们既不会被触发，也**不应该**被实现：没有端点的
+动作写出来只可能是死代码。**闭集里列着 ≠ 已经有人写**——查"某个动作有没有被写过"
+要看**这一列**（或让门禁替你查），**不要**只看这张表里有没有它。
 
 **规则 A-13**：编排校验（`orchestrations/{orc_id}/validate`）记为 `orchestration.validate`，且 `detail` 不记录输入内容。智能体清单校验（`agents/validate`）是**纯只读**操作，不产生业务副作用，**不写审计表**。
 
@@ -233,6 +249,24 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 **理由**：审计表开了 `FORCE ROW LEVEL SECURITY`，值不合规时写入会**静默失败**——
 不报错、不落行，于是「审计写了没有」这件事看起来永远是成功的。
 
+**规则 A-43**（C-146 裁决 ①）：审计动作名**只能**来自本表的闭集，并且**必须**能回答
+"它在哪儿发生"。三条子要求：
+
+① **闭集**：新增动作必须在本表新增一行（A-12），**不得**在代码里临时拼接。
+② **端点 ↔ 动作映射**：每一行都必须填「触发端点」——要么是一个**在 OpenAPI 契约里
+真实存在**的 HTTP 端点，要么明确写"无 HTTP 端点"并说明由**哪个后台作业**触发。
+空着不填 = 这一行答不出"它什么时候会发生"，审计检索就少了最后一环。
+③ **机检**：`tools/contract-check/check_audit_coverage.py`（AC-1 ~ AC-8）逐行对账：
+
+- 文档写「已落地」而**代码里找不到**这个动作 → 门禁红（文档比代码乐观）；
+- 文档写「未落地」而**代码里写了** → 门禁红（文档比代码悲观）；
+- 代码在**审计写入位**用了一个**不在闭集里**的动作名 → 门禁红（A-12 逆向）；
+- 「触发端点」里写的 HTTP 端点在 `openapi.yaml` 里**不存在** → 门禁红；
+- §4 的「资源类型」列写了闭集之外的值 → 门禁红（A-11）。
+
+机检的口径是"**代码里有没有这个动作名出现在审计写入位**"，不是"有没有人调用了它"——
+审计路径可能永远走不到（常态如此），但**写了**就说明它被设计过。
+
 ---
 
 ## 6. `detail` 字段规范
@@ -282,6 +316,21 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 其中 `detail.direction` 恒为 `inbound`——bootstrap key 是**智能体 → 平台**方向的凭证
 （智能体出示给平台），只是它**不绑定**任何智能体。
 
+**规则 A-42**（C-146 裁决 ②）：`detail` 里**取不到的值一律写 `null`，不省略键**。
+键集合是**闭的**——同一个 action 的两条审计，`detail` 的键集合必须**一模一样**。
+省略键会让"这个字段当时取不到"与"这个字段根本不存在"从审计流水里**分不出来**，
+检索时只能靠猜。三处典型：
+
+- `task.create` / `task.cancel` 的 `error_code`：任务没有错误码时写 `null`；
+- `authorization.denied` 的 `target_resource_id`：端点不指向具体实例时写 `null`；
+- `tenant_boundary.violation` 的 `actual_tenant_id`：跨租户命中时写 `null`——
+  RLS 下**看不见**别的租户的行，所以"实际租户"**查不到**（C-64）。这不是实现偷懒，
+  是行级安全的直接后果；写 `null` 才是诚实的答案，写一个猜出来的租户 id 才是撒谎。
+
+同一口径也适用于 `credential.used` 的 `rotated_from`（没轮换过就是 `null`）。
+**白名单裁剪**（A-39 / A-41 的 `pick*AuditDetail`）只负责**挡住不该有的键**，
+**不负责**补齐缺失的键——补齐是调用方的责任，且缺一个键就是一条**不合规**的审计。
+
 **版本生命周期动作的语义补充**：
 
 - `agent_version.deprecate` / `agent_version.retire` 的 `trigger` 区分**人工调用废弃端点**（`manual`）、**生命周期日期到期自动迁移**（`lifecycle_date`）与**新版本发布连带废弃旧版本**（`new_version`）；`outcome` 区分迁移**已生效**（`applied`）与**被阻塞**（`blocked`）。
@@ -327,6 +376,60 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 因此 `detail.deleted` 的口径是**该租户该表**删掉的行数；
 "某表全平台共删多少行"由作业的运行汇总给出，不落在审计表里。
 `detail` **只有** `table` 与 `deleted` 两个键——清理 0 行也写（区分"作业没跑"与"确实没数据"）。
+
+**任务动作的语义**（C-146 落地）：
+
+- `task.create` 与 `task.cancel` 由 `packages/task-runtime/src/infrastructure/postgres-task.repository.ts`
+  写入，**与 `tasks` 行同事务**（A-03）——审计写失败 → 任务行一起回滚。
+  放在**持有事务的那一层**写，理由与 A-41 相同：应用层补审计保证不了同事务。
+- `detail` **恰好**两个键：`task_status`（任务状态）与 `error_code`（错误码，
+  没有就是 `null`——A-42）。`task.cancel` 的 `task_status` 恒为 `canceled`。
+- `resource_type = task`、`resource_id = task_id`。
+- **没有状态变更就没有事件**：乐观锁未命中（`UPDATE` 影响行数为 0）时**不写**审计——
+  与 `deployment.enable` 的"目标态幂等命中时不写审计"同一口径。
+  迁到 `running` 之类的非取消态也**不写** `task.cancel`——动作名与实际发生的事对不上，
+  比不写更糟。
+
+**凭证使用动作的语义**（C-146 落地）：
+
+- `credential.used` 由出向凭证解析器
+  （`packages/agent-runtime/src/infrastructure/postgres-outbound-credential.resolver.ts`）
+  在**解封成功之后**写入，**没有 HTTP 端点**——它在**调用链内部**发生。
+- 「用过」的口径是**解封成功**：解封失败说明这把凭证**没被用成**，
+  记一条 `credential.used` 会把"取过"说成"用过"。因此托管形态（明文在密钥服务里，
+  平台解不开）与"根本没有可用凭证"两种情况**都不写**这条审计。
+- 刷新 `last_used_at` 与写审计在**同一个事务**里（A-03）——「最后使用时刻」与
+  「使用留痕」不允许只落一半。
+- `detail` **恰好**四个键，与 §6 的 `credential.*` 组**完全一致**：
+  `credential_type` / `direction`（恒为 `outbound`）/ `key_prefix` / `rotated_from`。
+  **不含**明文密钥、`secret_ref`、`ciphertext`（A-14 / A-16 / A-39）——
+  `key_prefix` 是唯一被放行的准敏感键。
+
+**编排校验动作的语义**（A-13）：
+
+- `orchestration.validate` 的 `detail` 是**空对象 `{}`**——它是 §5 里唯一
+  「记录 detail = 否」的动作：校验的**输入内容**（草稿 DSL）**不得**进审计
+  （A-16：那是业务数据，不是审计元信息）。"校验发生过"这件事本身由
+  `action` + `resource_id`（`orchestration_id`）承担。
+- 校验**通过与否都记**——两种结果都是"校验发生过"。
+- 编排**不存在**（`10004`）时**不写**审计：没校验过，就没痕迹。
+- 审计写失败 → 校验请求失败（A-03 的同构要求）：留痕失败就不能算校验通过。
+
+**越权与跨租户判定的语义**（RP-12 / AS-06，C-146 落地）：
+
+- `authorization.denied` 与 `tenant_boundary.violation` 由**拒绝路径**写：
+  权限判定失败（`40004`）写前者，服务端发现资源归属与 `ctx.tenant_id` 不一致写后者。
+- 两条的 `resource_type` **恒为 `system`**——被拒资源的类型写在 `detail` 里
+  （`target_resource_type` / `resource_type`），事件本身挂在平台自身这个维度上。
+- `authorization.denied` 的 `detail` **恰好**五个键：`required_permission` /
+  `role` / `target_resource_type` / `target_resource_id` / `error_code`。
+  端点没声明权限点时 `required_permission` 为 `null`（A-42）。
+- `tenant_boundary.violation` 的 `detail` **恰好**四个键：`expected_tenant_id` /
+  `actual_tenant_id` / `resource_type` / `resource_id`。
+- **审计写在抛错之前**：先留痕，再拒绝。顺序反了的话，审计写失败会**掩盖**
+  真正的拒绝原因——调用方拿到的是"审计服务不可用"而不是"你没有权限"。
+- 审计写失败**不回吞**：异常继续往外抛。吞掉它等于"审计服务挂了 → 拒绝就不留痕了"，
+  而 RP-12 要求的恰恰是"拒绝**一定**留痕"。
 
 **规则 A-17**：`detail` 单条大小上限 **8 KB**；超限截断并置 `detail.truncated = true`。
 
@@ -481,17 +584,23 @@ stateDiagram-v2
 
 ## 11. 落地检查清单
 
-- [ ] 每个写操作在同事务内写 `audit_events`。
-- [ ] `actor_id` 用 OIDC `sub`，平台不建 users 表。
-- [ ] action 全部取自 §5 枚举表，无临时拼接。
-- [ ] `detail` 无明文密钥、无请求/响应体、无 PII，单条 ≤ 8 KB。
-- [ ] outbox 与业务写同事务提交，`dedupe_key` 全局唯一。
-- [ ] 消费者按 `event_id` 幂等；平台不承诺 exactly-once。
+- [x] 每个**业务写操作**在同事务内写 `audit_events`（心跳等高频观测写除外——见 `heartbeat.usecase.ts` 的显式豁免）。
+- [x] `actor_id` 用 OIDC `sub`，平台不建 users 表。
+- [x] action 全部取自 §5 枚举表，无临时拼接（**机检**：AC-7）。
+- [x] `detail` 无明文密钥、无请求/响应体、无 PII，单条 ≤ 8 KB。
+- [x] outbox 与业务写同事务提交，`dedupe_key` 全局唯一。
+- [x] 消费者按 `event_id` 幂等；平台不承诺 exactly-once。
 - [ ] `dead_lettered` 有告警与人工介入路径。
-- [ ] `member.*` 的 `detail` 键集合与 §6 一致（`user_id` / `role` / `from_role` / `to_role`）。
-- [ ] `environment.delete` 的 `detail.cascade` 恒为 `0`（外键无 `ON DELETE CASCADE`）。
-- [ ] 调用族的审计与 `call_records` **同事务**（A-41）：审计写失败 → 调用记录一起回滚。
-- [ ] `agent.event_report` 的 `detail` 只有 `agent_id` 与 `event_type`，**不含**上报载荷（A-16）。
-- [ ] 幂等命中（同一 `dedupe_key`）时**不写第二条审计行**（A-28）。
-- [ ] `dead_lettered` 的行有 `dead_lettered_at`，不是从 `created_at` 推的。
-- [ ] 调用族审计的 `detail` 只剩 `call_kind` / `result` / `duration_ms` / `biz_code`（A-15 白名单裁剪）。
+- [x] `member.*` 的 `detail` 键集合与 §6 一致（`user_id` / `role` / `from_role` / `to_role`）。
+- [x] `environment.delete` 的 `detail.cascade` 恒为 `0`（外键无 `ON DELETE CASCADE`）。
+- [x] 调用族的审计与 `call_records` **同事务**（A-41）：审计写失败 → 调用记录一起回滚。
+- [x] `agent.event_report` 的 `detail` 只有 `agent_id` 与 `event_type`，**不含**上报载荷（A-16）。
+- [x] 幂等命中（同一 `dedupe_key`）时**不写第二条审计行**（A-28）。
+- [x] `dead_lettered` 的行有 `dead_lettered_at`，不是从 `created_at` 推的。
+- [x] 调用族审计的 `detail` 只剩 `call_kind` / `result` / `duration_ms` / `biz_code`（A-15 白名单裁剪）。
+- [x] 每个 action 都能在 §5 查到「是否已落地」与「触发端点」两列，且**逐行机检**（A-43 / AC-1 ~ AC-8）。
+- [x] §5 的 action 闭集共 **51** 个：**44 个已落地**、**7 个未落地**（无对外端点，刻意不实现）。
+- [x] `detail` 取不到的值写 `null`、**不省略键**（A-42）。
+- [x] `authorization.denied` / `tenant_boundary.violation` 在**拒绝路径**上、**抛错之前**留痕（RP-12 / AS-06）。
+- [x] `task.create` / `task.cancel` / `credential.used` 的审计与业务写**同事务**（A-03）。
+- [x] `orchestration.validate` 的 `detail` 是**空对象**，不记录校验输入（A-13）。

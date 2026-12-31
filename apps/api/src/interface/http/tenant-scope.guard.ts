@@ -38,13 +38,18 @@ import { Inject, Injectable, type CanActivate, type ExecutionContext } from "@ne
 import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
 import type { PermissionPoint } from "@agentvisor/tenancy";
 
+import { AUDIT_SINK, type AuditSink } from "../../application/audit/audit-sink";
+import {
+  recordAuthorizationDenied,
+  resolvePermissionTarget,
+} from "../../application/audit/authorization-audit";
 import { AuthorizationService } from "../../application/authorization/authorization.service";
 import {
   PROJECT_REPOSITORY,
   type ProjectRepository,
 } from "../../application/projects/project.repository";
 import type { AuthenticatedRequest } from "../auth/auth.guard";
-import { PERMISSION_METADATA_KEY } from "./permission.guard";
+import { readRequiredPermission } from "./permission";
 
 /** 租户自举覆盖的权限点（RP-15 ④）。 */
 const BOOTSTRAP_PERMISSIONS: readonly PermissionPoint[] = ["project:create", "project:read"];
@@ -56,11 +61,12 @@ export class TenantScopeGuard implements CanActivate {
     // NestJS 拿它当令牌会失败——所以用端口自带的字符串令牌。
     @Inject(PROJECT_REPOSITORY)
     private readonly projects: ProjectRepository,
+    // 判定失败要写审计（RP-12），理由与 `PermissionGuard` 相同。
+    @Inject(AUDIT_SINK) private readonly audit: AuditSink,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const required = Reflect.getMetadata(PERMISSION_METADATA_KEY, context.getHandler()) as
-      PermissionPoint | undefined;
+    const required = readRequiredPermission(context.getHandler());
     if (required === undefined) {
       // 没声明权限点的端点**不放行**（Step 2：fail-closed）。
       throw new PlatformError(
@@ -87,6 +93,13 @@ export class TenantScopeGuard implements CanActivate {
       }
     }
 
+    // RP-12：判定失败必须留痕。**先写审计再抛错**（不回吞）。
+    await recordAuthorizationDenied(this.audit, auth.ctx, {
+      required_permission: required,
+      role: auth.ctx.roles.join(", "),
+      target: resolvePermissionTarget(required, request.params),
+      error_code: ERROR_CODES.ROLE_FORBIDDEN,
+    });
     throw new PlatformError(ERROR_CODES.ROLE_FORBIDDEN, "角色权限不足", {
       required_action: required,
       role: auth.ctx.roles.join(", "),

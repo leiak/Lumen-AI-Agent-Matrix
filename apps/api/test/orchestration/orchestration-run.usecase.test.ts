@@ -25,7 +25,7 @@ import {
   ValidateOrchestrationUseCase,
 } from "../../src/application/orchestration/orchestration-run.usecase";
 import { temporalUnavailable } from "../../src/application/orchestration/orchestration-engine.port";
-import { requestContext } from "../support/fakes";
+import { FakeAuditSink, requestContext } from "../support/fakes";
 import {
   EXECUTION_ID,
   executionEntry,
@@ -46,10 +46,13 @@ describe("编排用例（校验 / 提交执行 / 执行记录）", () => {
   const ctx = requestContext();
 
   describe("校验编排", () => {
+    // 校验要写一条 `orchestration.validate` 审计（A-13）——用假 sink 收集断言。
+    const audit = new FakeAuditSink();
+
     it("TC-ORC-APP-22 编排不存在 → 10004 NOT_FOUND", async () => {
       const store = new FakeOrchestrationStore();
       store.entry = null;
-      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource());
+      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource(), audit);
 
       const error = await useCase
         .execute({ orchestration_id: ORC_ID }, ctx)
@@ -64,19 +67,28 @@ describe("编排用例（校验 / 提交执行 / 执行记录）", () => {
     it("TC-ORC-APP-23 校验已保存的编排 → valid=true 且不产生任何副作用", async () => {
       const store = new FakeOrchestrationStore();
       store.entry = orchestrationEntry();
-      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource());
+      audit.events.length = 0;
+      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource(), audit);
 
       const result = await useCase.execute({ orchestration_id: ORC_ID }, ctx);
 
       expect(result).toEqual({ valid: true, errors: [] });
       expect(store.insertCalls).toHaveLength(0);
       expect(store.updateCalls).toHaveLength(0);
+      // A-13：校验**写一条审计**，但 detail **不记录输入内容** → 空对象。
+      expect(audit.events).toHaveLength(1);
+      expect(audit.events[0]?.event).toMatchObject({
+        action: "orchestration.validate",
+        resource_type: "orchestration",
+        resource_id: ORC_ID,
+        detail: {},
+      });
     });
 
     it("TC-ORC-APP-24 带草稿 → 校验草稿而不是已保存的那份（C-120：同一条管线）", async () => {
       const store = new FakeOrchestrationStore();
       store.entry = orchestrationEntry();
-      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource());
+      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource(), audit);
 
       const result = await useCase.execute(
         { orchestration_id: ORC_ID, draft: validDsl({ name: "renamed" }) },
@@ -89,7 +101,7 @@ describe("编排用例（校验 / 提交执行 / 执行记录）", () => {
     it("TC-ORC-APP-25 校验失败 → 200 的 valid=false，错误项形状是 {rule_id, node_id, message}", async () => {
       const store = new FakeOrchestrationStore();
       store.entry = orchestrationEntry();
-      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource());
+      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource(), audit);
       const dsl = validDsl({
         nodes: [{ id: "start", type: "agent", agent: { agent_name: "demo", capability: "run" } }],
         edges: [],
@@ -106,7 +118,7 @@ describe("编排用例（校验 / 提交执行 / 执行记录）", () => {
       const store = new FakeOrchestrationStore();
       store.entry = orchestrationEntry();
       store.environment = null;
-      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource());
+      const useCase = new ValidateOrchestrationUseCase(store, new FakeCapabilitySource(), audit);
 
       const result = await useCase.execute({ orchestration_id: ORC_ID }, ctx);
 

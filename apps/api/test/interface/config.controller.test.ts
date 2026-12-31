@@ -54,12 +54,14 @@ import {
   PERMISSION_METADATA_KEY,
   PermissionGuard,
 } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { ProjectScopeResolverRegistry } from "../../src/interface/http/project-scope";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import {
+  FIXTURE,
+  FakeAuditSink,
   FakeAuthorizationRepository,
   FakeConfigRepository,
-  FIXTURE,
   configDeployment,
   configRow,
   principal,
@@ -99,6 +101,7 @@ describe("智能体配置端点", () => {
         { provide: PutAgentConfigUseCase, useValue: put },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

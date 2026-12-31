@@ -47,11 +47,13 @@ import { AgentEventController } from "../../src/interface/events/agent-event.con
 import { ProjectEventStreamController } from "../../src/interface/events/project-event-stream.controller";
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import {
+  FIXTURE,
+  FakeAuditSink,
   FakeAuthorizationRepository,
   FakeEventRepository,
-  FIXTURE,
   principal,
   storedEvent,
 } from "../support/fakes";
@@ -136,6 +138,7 @@ describe("实时事件端点", () => {
         { provide: ProjectEventStreamUseCase, useValue: streamUseCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

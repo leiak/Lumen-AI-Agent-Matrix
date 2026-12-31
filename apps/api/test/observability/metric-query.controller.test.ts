@@ -39,8 +39,9 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { AgentMetricController } from "../../src/metric-query/metric-query.controller";
-import { FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, principal } from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/agents/${FIXTURE.agent_id}/metrics`;
 
@@ -111,6 +112,7 @@ describe("智能体指标端点", () => {
         { provide: GetAgentMetricsUseCase, useValue: useCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

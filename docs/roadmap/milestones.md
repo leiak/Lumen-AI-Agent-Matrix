@@ -408,6 +408,53 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 | Temporal namespace 未按环境隔离               | M4-4 故障注入可能污染预发 | 每环境独立 namespace                                           |
 | `event_outbox` 的 `dedupe_key` 生成规则未固化 | M4-7 幂等判定不稳         | 按 `aggregate_type + aggregate_id + event_type + version` 生成 |
 
+### 5.5 M4 阶段进度（2026-12-30 更新）
+
+**M4 的 17 条硬指标里，本轮推进的是 M4-5 的度量口径**（覆盖率"怎么算"），**不是指标本身**。
+OI-08 于 2026-12-30 裁决（C-146），把 §5 闭集里"**允许写什么**"与"**已经写了什么**"
+拆成两列，并交给机检逐行对账（AC-1 ~ AC-8）。M4-3（镜像延迟 p95）与
+M4-4（Temporal 故障注入）**依赖实栈**，M4-7（事件总线幂等）**尚未落地**，
+M4-17 是编号纪律而非功能。下表只记录**已落地的切片**与它对硬指标的前置作用。
+
+| 已落地内容       | 端点                                                                                                                       | 用例系列                                                                                                                                                                                                                                                                                  | 对硬指标的作用                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 编排定义 CRUD    | `GET` `POST` `/v1/projects/{project_id}/orchestrations`；`GET` `PATCH` `/v1/projects/{project_id}/orchestrations/{orc_id}` | `TC-ORC-APP-*`（**74**）、`TC-ORC-REPO-*`（**34**）、`TC-ORC-HTTP-*`（**7**）                                                                                                                                                                                                             | M4-2 的**写侧**已就位（定义可存、可读、可改）                                                                            |
+| 编排 DSL 校验    | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/validate`                                                          | `TC-ORC-O01-1` ~ `O06-1`、`TC-ORC-EXPR-VALID-1` ~ `9`（`packages/orchestration/test/validator.test.ts`）                                                                                                                                                                                  | M4-1 的**校验器**已就位（环 / 悬空边 / 无 end 节点 / 引用不存在的智能体，四类非法图各有专号）                            |
+| 编排提交执行     | `POST /v1/projects/{project_id}/orchestrations/{orc_id}/run`                                                               | `TC-ORC-RUN-1`、`TC-ORC-HTTP-5`、`TC-ORC-APP-*`                                                                                                                                                                                                                                           | M4-2 的**字段集断言**已就位（`data` 恰好 `{workflow_id, run_id, execution_id}`，平台不执行编排）                         |
+| 编排执行模型     | **无 HTTP 端点**（独立进程 `apps/orchestrator-service`）                                                                   | `TC-ORC-EXEC-*`（**105**）、`TC-ORC-EXPR-*`（**94**）、`TC-ORC-TGT-*`（**17**）、`TC-ORC-RETRY-*`（**14**）、`TC-ORC-SVC-*`（**13**）、`TC-ORC-REGISTRY-*`（**11**）、`TC-ORC-BUNDLE-*`（**2**）、`TC-ORC-APPROVAL-*`（**8**）、`TC-ORC-DANGER-*`（**4**）、`TC-ORC-TRANSFORM-*`（**3**） | M4-9 ~ M4-12、M4-15、M4-16 的**判据**已就位（危险能力放行 / 审批三态 / 打包准入 / 重试归一 / 错误码翻译 / 嵌套并行归属） |
+| 编排执行态镜像   | `GET /v1/projects/{project_id}/orchestrations/{orc_id}/executions`                                                         | `TC-ORC-MIR-*`（**11**）、`TC-ORC-REPO-*`                                                                                                                                                                                                                                                 | M4-13 的**回写纪律**已就位（全量覆盖 / 终态回写编排行 / 镜像行缺失静默跳过）                                             |
+| 依赖拓扑         | `GET /v1/projects/{project_id}/topology`                                                                                   | `TC-TOPO-APP-*`（**12**）、`TC-TOPO-HTTP-*`（**12**）                                                                                                                                                                                                                                     | M4-8 的**两类依赖不混淆**已就位（`runtime_dep` → `invokes`，`business_dep` → `depends_on`）                              |
+| 配置继承（6 层） | `GET` `PUT` `/v1/agents/{agent_id}/config`                                                                                 | `TC-CONFIG-DOM-*`（**14**）、`TC-CONFIG-APP-*`（**23**）、`TC-CONFIG-HTTP-*`（**30**）                                                                                                                                                                                                    | M4-6 的**合并语义**已就位（逐层 deep-merge、数组整体替换、`null` 删除）                                                  |
+| 审计动作闭集对账 | **无 HTTP 端点**（门禁脚本 `tools/contract-check/check_audit_coverage.py`）                                                | `AC-1` ~ `AC-8`                                                                                                                                                                                                                                                                           | M4-5 的**度量口径**已就位（§5 闭集 ↔ 代码审计写入位逐行对账）                                                            |
+
+> **审计补齐切片已落地（2026-12-30）**：OI-08 裁决（C-146）顺手补齐了 **6 个此前只存在于
+> 闭集里、没有任何一行代码会写**的动作——`credential.used` / `task.create` /
+> `task.cancel` / `orchestration.validate` / `authorization.denied` /
+> `tenant_boundary.violation`。分层用例 `TC-AUDIT-CRED-*`（**12** 条断言）、
+> `TC-AUDIT-TASK-*`（**13** 条断言）、`TC-AUDIT-AUTH-*`（**18** 条）、
+> `TC-AUDIT-ORC-*`（**5** 条）全通过；落点与用例编号见
+> [契约测试 §11.28](../engineering/testing/contract-testing.md)，规则 **CT-128** 同章登记。
+>
+> §5 的「是否已落地」列因此从**人工台账**变成**机检可对账**：51 个 action 里
+> **44 个已落地 / 7 个未落地**。那 7 个（`tenant.create` / `tenant.update` /
+> `tenant.suspend` / `project.archive` / `agent.archive` / `deployment.create` /
+> `deployment.delete`）在 65 个操作的对外契约里**没有对应端点**——
+> 它们既不会被触发，也**不应该**被实现：没有端点的动作写出来只可能是死代码。
+
+> **口径提醒（M4-5 换了口径，但仍未验收）**：§5.3 里 M4-5 的验收方式原文是
+> "抓取一天的 API 写操作列表与 `audit_events` 比对"——那是**实栈动态口径**。
+> C-146 新增的 `AC-1 ~ AC-8` 是**静态机检口径**：它保证"代码里写了但没登记"与
+> "文档写了但代码没写"两类漂移恒为 **0**，但它**证不了**"端点真的被调用时留了痕"。
+> 两者**互补**，不是替代——**实栈抓取对账至今未做**，所以 M4-5 **尚未验收**，
+> §5.2 的口径行仍然成立。
+
+> **口径提醒（OI-09 未裁决，机检查不出来）**：`AC-7` 是**逆向**检查——
+> "代码里出现的动作名必须在闭集里"，但它**查不出**"该留痕的事没留痕"。
+> 任务执行的**终态迁移**（`succeeded` / `failed` / `timeout`）正是一个这样的缺口：
+> §5 里**没有任何动作**对应它，代码里也**没有一行**写它——
+> 这是**闭集缺项**，比"闭集里有但没写"更隐蔽，已登记为 **OI-09**（未裁决）。
+> 在 OI-09 落地前，"审计覆盖率 100%"这句话**只对已登记的写操作成立**。
+
 ---
 
 ## 6. M5 —— 多租户与规模化

@@ -47,7 +47,8 @@ import { PlatformExceptionFilter } from "../../src/interface/http/platform-excep
 import { ProjectScopeResolverRegistry } from "../../src/interface/http/project-scope";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
-import { FakeAuthorizationRepository, FIXTURE, principal } from "../support/fakes";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
+import { FIXTURE, FakeAuditSink, FakeAuthorizationRepository, principal } from "../support/fakes";
 
 const RULES_BASE = `/v1/projects/${FIXTURE.project_id}/alert-rules`;
 const ALERTS_BASE = `/v1/projects/${FIXTURE.project_id}/alerts`;
@@ -202,6 +203,7 @@ describe("告警端点", () => {
         { provide: AckAlertUseCase, useValue: ackAlert },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

@@ -61,8 +61,10 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { PostgresAuditSink } from "../../src/infrastructure/audit/postgres-audit-sink";
 import { PostgresDeploymentRepository } from "../../src/infrastructure/lifecycle/postgres-deployment.repository";
+import { FakeAuditSink } from "../support/fakes";
 
 const logger = createLogger({ service: "live-check" });
 
@@ -359,6 +361,7 @@ async function buildApp(appPool: Pool, tenantId: string): Promise<INestApplicati
       },
       AuthGuard,
       PermissionGuard,
+      { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
     ],
   }).compile();
 

@@ -50,8 +50,9 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { OrchestrationController } from "../../src/interface/orchestration/orchestration.controller";
-import { FakeAuthorizationRepository, FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, FakeAuthorizationRepository, principal } from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/orchestrations`;
 const ORC_ID = "orc_01HZY7K9Q2M4N6P8R0T2V4X6Y8";
@@ -214,6 +215,7 @@ describe("编排端点", () => {
         { provide: ListOrchestrationExecutionsUseCase, useValue: listExecutionsUseCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

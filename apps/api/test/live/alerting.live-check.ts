@@ -78,6 +78,7 @@ import { PlatformExceptionFilter } from "../../src/interface/http/platform-excep
 import { ProjectScopeResolverRegistry } from "../../src/interface/http/project-scope";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { PostgresAuditSink } from "../../src/infrastructure/audit/postgres-audit-sink";
 import {
   PostgresAlertRepository,
@@ -87,6 +88,7 @@ import {
   PostgresAlertRuleRepository,
   PostgresAlertTargetResolver,
 } from "../../src/infrastructure/alerting/postgres-alert-rule.repository";
+import { FakeAuditSink } from "../support/fakes";
 
 const logger = createLogger({ service: "live-check" });
 
@@ -428,6 +430,7 @@ async function buildApp(appPool: Pool, tenantId: string): Promise<INestApplicati
       { provide: AckAlertUseCase, useValue: new AckAlertUseCase(alerts, rules, audit) },
       AuthGuard,
       PermissionGuard,
+      { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
     ],
   }).compile();
 

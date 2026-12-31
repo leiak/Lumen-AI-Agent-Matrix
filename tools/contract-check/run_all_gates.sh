@@ -60,6 +60,7 @@ run "PM-1~4  权限矩阵一致性"    python tools/contract-check/check_permiss
 run "MC-1~7  指标目录闭集一致"  python tools/contract-check/check_metric_catalog.py
 run "SS-1~6  文档规模统计一致"   python tools/contract-check/sync_doc_stats.py --check
 run "RET-1~9 保留期清理一致性"   python tools/contract-check/check_retention.py
+run "AC-1~8  审计动作闭集对账"    python tools/contract-check/check_audit_coverage.py
 
 # ---------------------------------------------------------------- Stage 4（需 Docker）
 if [ "$SKIP_DOCKER" -eq 0 ]; then

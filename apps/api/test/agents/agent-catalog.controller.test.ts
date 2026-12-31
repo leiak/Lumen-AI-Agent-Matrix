@@ -45,9 +45,11 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import {
-  FakeAuthorizationRepository,
   FIXTURE,
+  FakeAuditSink,
+  FakeAuthorizationRepository,
   agentCatalogRecord,
   agentDetailRecord,
   agentListRow,
@@ -182,6 +184,7 @@ describe("智能体目录端点", () => {
         { provide: CreateAgentVersionUseCase, useValue: createVersionUseCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

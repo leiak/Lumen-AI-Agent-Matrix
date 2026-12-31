@@ -35,6 +35,7 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import {
   ProjectScopeResolverRegistry,
   type ProjectScopeResolver,
@@ -43,7 +44,7 @@ import {
   CallQueryController,
   CallTraceController,
 } from "../../src/interface/observability/call-query.controller";
-import { FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, principal } from "../support/fakes";
 
 const TRACE_ID = "tr_01HZY7K9Q2M4N6P8R0T2V4X6Y8";
 const BASE = `/v1/projects/${FIXTURE.project_id}/calls`;
@@ -177,6 +178,7 @@ describe("调用查询端点", () => {
         { provide: ProjectScopeResolverRegistry, useValue: registry },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

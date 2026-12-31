@@ -33,11 +33,12 @@ import type {
 } from "../../src/application/health/status-report.usecase";
 import { RecordStatusReportUseCase } from "../../src/application/health/status-report.usecase";
 import { AuthGuard } from "../../src/interface/auth/auth.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver";
 import { AgentObservationController } from "../../src/interface/health/agent-observation.controller";
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
-import { FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, principal } from "../support/fakes";
 
 const BASE = `/v1/agents/${FIXTURE.agent_id}`;
 
@@ -135,6 +136,7 @@ describe("观测态端点", () => {
         { provide: RecordHeartbeatUseCase, useValue: stubs.heartbeat },
         { provide: RecordStatusReportUseCase, useValue: stubs.status },
         AuthGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

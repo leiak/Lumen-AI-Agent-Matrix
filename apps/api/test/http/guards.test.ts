@@ -11,7 +11,7 @@
 import { Controller, Get, INestApplication, Module } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
-import { ERROR_CODES, PlatformError } from "@agentvisor/protocol";
+import { ERROR_CODES } from "@agentvisor/protocol";
 import type { ExecutionContext } from "@nestjs/common";
 
 import { AuthorizationService } from "../../src/application/authorization/authorization.service";
@@ -19,7 +19,12 @@ import { AllowPrincipalTypes, AuthGuard } from "../../src/interface/auth/auth.gu
 import { Ctx } from "../../src/interface/http/ctx.decorator";
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { PermissionGuard, RequirePermission } from "../../src/interface/http/permission.guard";
-import { FakeAuthorizationRepository, principal, requestContext } from "../support/fakes";
+import {
+  FakeAuditSink,
+  FakeAuthorizationRepository,
+  principal,
+  requestContext,
+} from "../support/fakes";
 
 /** 造一个只暴露 `getHandler` 与 `switchToHttp` 的 `ExecutionContext` 假实现。 */
 function executionContext(handler: unknown, request: unknown): ExecutionContext {
@@ -51,51 +56,74 @@ class PrincipalProbe {
 }
 
 describe("PermissionGuard", () => {
-  const guard = new PermissionGuard();
+  const audit = new FakeAuditSink();
+  const guard = new PermissionGuard(audit);
 
-  it("端点未声明权限点 → fail-closed（50001），不放行", () => {
+  it("端点未声明权限点 → fail-closed（50001），不放行", async () => {
     const context = executionContext(() => undefined, { auth: { ctx: requestContext() } });
-    try {
-      guard.canActivate(context);
-      throw new Error("应当抛出 PlatformError");
-    } catch (error) {
-      expect(error).toBeInstanceOf(PlatformError);
-      expect((error as PlatformError).code).toBe(ERROR_CODES.INTERNAL_ERROR);
-    }
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      code: ERROR_CODES.INTERNAL_ERROR,
+    });
   });
 
-  it("未认证 → 40002", () => {
+  it("未认证 → 40002", async () => {
     const context = executionContext(PermissionProbe.prototype.handle, {});
-    try {
-      guard.canActivate(context);
-      throw new Error("应当抛出 PlatformError");
-    } catch (error) {
-      expect((error as PlatformError).code).toBe(ERROR_CODES.UNAUTHENTICATED);
-    }
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      code: ERROR_CODES.UNAUTHENTICATED,
+    });
   });
 
-  it("角色具备权限点 → 放行", () => {
+  it("角色具备权限点 → 放行", async () => {
     const context = executionContext(PermissionProbe.prototype.handle, {
       auth: { ctx: requestContext({ roles: ["project_owner"] }) },
     });
-    expect(guard.canActivate(context)).toBe(true);
+    await expect(guard.canActivate(context)).resolves.toBe(true);
   });
 
-  it("角色不具备权限点 → 40004，且 details 带 required_action 与 role", () => {
+  it("角色不具备权限点 → 40004，且 details 带 required_action 与 role", async () => {
     const context = executionContext(PermissionProbe.prototype.handle, {
       auth: { ctx: requestContext({ roles: ["viewer"] }) },
     });
-    try {
-      guard.canActivate(context);
-      throw new Error("应当抛出 PlatformError");
-    } catch (error) {
-      const platformError = error as PlatformError;
-      expect(platformError.code).toBe(ERROR_CODES.ROLE_FORBIDDEN);
-      expect(platformError.details).toEqual({
-        required_action: "agent:register",
-        role: "viewer",
-      });
-    }
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      code: ERROR_CODES.ROLE_FORBIDDEN,
+      details: { required_action: "agent:register", role: "viewer" },
+    });
+  });
+
+  it("判定失败先写审计再抛错（RP-12）：detail 恰好 5 个闭集键", async () => {
+    const before = audit.events.length;
+    const context = executionContext(PermissionProbe.prototype.handle, {
+      auth: { ctx: requestContext({ roles: ["viewer"] }) },
+      params: {},
+    });
+    await expect(guard.canActivate(context)).rejects.toMatchObject({
+      code: ERROR_CODES.ROLE_FORBIDDEN,
+    });
+    expect(audit.events.length).toBe(before + 1);
+    const event = audit.events[before]?.event;
+    expect(event?.action).toBe("authorization.denied");
+    expect(event?.resource_type).toBe("system");
+    expect(Object.keys(event?.detail ?? {}).sort()).toEqual([
+      "error_code",
+      "required_permission",
+      "role",
+      "target_resource_id",
+      "target_resource_type",
+    ]);
+    // `agent:register` 挂在智能体路径下 → 目标资源类型是 `agent`；
+    // 该权限点不指向具体实例 → `target_resource_id` 为 `null`（闭集键不省略）。
+    expect(event?.detail?.["target_resource_type"]).toBe("agent");
+    expect(event?.detail?.["target_resource_id"]).toBeNull();
+    expect(event?.detail?.["error_code"]).toBe(ERROR_CODES.ROLE_FORBIDDEN);
+  });
+
+  it("放行路径不写审计", async () => {
+    const before = audit.events.length;
+    const context = executionContext(PermissionProbe.prototype.handle, {
+      auth: { ctx: requestContext({ roles: ["project_owner"] }) },
+    });
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(audit.events.length).toBe(before);
   });
 });
 
@@ -107,7 +135,7 @@ describe("AuthGuard", () => {
   ) {
     const resolver = { resolve };
     const authorization = new AuthorizationService(new FakeAuthorizationRepository());
-    return new AuthGuard(resolver, authorization);
+    return new AuthGuard(resolver, authorization, new FakeAuditSink());
   }
 
   it("路径缺少 project_id → 10001", async () => {

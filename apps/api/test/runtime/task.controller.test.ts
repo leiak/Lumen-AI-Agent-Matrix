@@ -34,12 +34,13 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import {
   ProjectScopeResolverRegistry,
   type ProjectScopeResolver,
 } from "../../src/interface/http/project-scope";
 import { TaskController } from "../../src/interface/runtime/task.controller";
-import { FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, principal } from "../support/fakes";
 
 const TASK_ID = "tsk_01HZY7K9Q2M4N6P8R0T2V4X6Y8";
 
@@ -166,6 +167,7 @@ describe("任务端点", () => {
         { provide: ProjectScopeResolverRegistry, useValue: registry },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

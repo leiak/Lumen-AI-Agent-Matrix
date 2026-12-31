@@ -38,8 +38,9 @@ import { PRINCIPAL_RESOLVER } from "../../src/interface/auth/principal-resolver"
 import { PlatformExceptionFilter } from "../../src/interface/http/platform-exception.filter";
 import { RequestMetaMiddleware } from "../../src/interface/http/request-meta.middleware";
 import { PermissionGuard } from "../../src/interface/http/permission.guard";
+import { AUDIT_SINK } from "../../src/application/audit/audit-sink";
 import { AgentLogController } from "../../src/interface/observability/log-query.controller";
-import { FIXTURE, principal } from "../support/fakes";
+import { FIXTURE, FakeAuditSink, principal } from "../support/fakes";
 
 const BASE = `/v1/projects/${FIXTURE.project_id}/agents/${FIXTURE.agent_id}/logs`;
 
@@ -115,6 +116,7 @@ describe("智能体日志端点", () => {
         { provide: GetAgentLogsUseCase, useValue: useCase },
         AuthGuard,
         PermissionGuard,
+        { provide: AUDIT_SINK, useValue: new FakeAuditSink() },
       ],
     }).compile();
 

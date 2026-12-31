@@ -660,5 +660,5 @@ key_prefix = <前缀>_<4 位十六进制前缀段>
 - [ ] 平台角色是 `NOSUPERUSER NOBYPASSRLS`，RLS 生效
 - [ ] 任何接口都不返回 `key_hash` / `ciphertext` / 明文（除创建 / 轮换 / 注册三处一次性下发）
 - [ ] 审计 `detail`、日志、调用记录中无密钥材料（CF-03 / A-14 / A-16）
-- [ ] 跨租户尝试写 `audit_events`
+- [x] 跨租户尝试写 `audit_events`（AS-06，`action=tenant_boundary.violation`，`detail` 带 `expected_tenant_id` / `actual_tenant_id` / `resource_type` / `resource_id`）——已由 `apps/api/src/application/audit/authorization-audit.ts` 落地，认证 Guard 的第 3 步（租户边界）写入（C-146）
 - [ ] `exp` 过期与签名无效返回不同错误码
