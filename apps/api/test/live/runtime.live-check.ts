@@ -844,6 +844,11 @@ async function main(): Promise<number> {
   process.env["KMS_PROVIDER"] = "local";
   process.env["KMS_LOCAL_MASTER_KEY_FILE"] = masterKeyFile;
   process.env["AUTH_AGENT_KEY_PEPPER"] = AUTH_PEPPER;
+  // `AUTH_INTERNAL_TOKEN` 是 `apps/api` 的**必填项**（不配就 fail fast 退出码 2）。
+  // 这里给的是**本地一次性**的取值：本脚本连的是自己起的临时容器，
+  // 与任何真实环境的内部令牌无关——**不依赖宿主的环境变量**，
+  // 否则一键门禁的 L-18 项就变成"取决于跑门禁那台机器的 shell 里有没有这个变量"。
+  process.env["AUTH_INTERNAL_TOKEN"] = process.env["AUTH_INTERNAL_TOKEN"] ?? "local-internal-token";
   // 轮询器**不自动跑**——异步任务由脚本显式调用 `pollOnce()` 执行，顺序才确定。
   process.env["PLATFORM_TASK_POLLER_ENABLED"] = "false";
   // 限流阈值抬高：本脚本测的是契约语义，不是限流。

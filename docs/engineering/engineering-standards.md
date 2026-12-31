@@ -122,7 +122,7 @@ agentvisor/
 | `apps/orchestrator-service` | `agentvisor-orchestration-worker`                | Deployment，3 副本                                                                    | `orchestration-worker`      |
 | `apps/adapter-runtime`      | `agentvisor-adapter-runtime`                     | Deployment，4 副本                                                                    | `adapter-runtime`（仅内部） |
 | `apps/worker-health`        | `agentvisor-worker-health`                       | Deployment，2 副本                                                                    | `worker-health`             |
-| `apps/worker-alert`         | `agentvisor-worker-alert`                        | Deployment，2 副本                                                                    | 无独立服务                  |
+| `apps/worker-alert`         | `agentvisor-worker-alert`                        | Deployment，2 副本                                                                    | `worker-alert`（C-147）     |
 | `apps/worker-outbox`        | `agentvisor-worker-outbox`                       | Deployment，2 副本                                                                    | `worker-outbox`             |
 | `apps/worker-task`          | `agentvisor-worker-task`                         | Deployment，2 副本                                                                    | 无独立服务                  |
 | `apps/worker-cleanup`       | `agentvisor-worker-cleanup`                      | **CronJob**，每日 02:00，`concurrencyPolicy: Forbid`                                  | 无独立服务                  |
@@ -133,7 +133,7 @@ agentvisor/
 
 1. **`metric_query` 不是独立进程**——它是 `apps/api` 内的模块（与 C-30 一致；[部署拓扑 §1](./deployment-topology.md) 明确"`metric-query` **不作为独立 Deployment**"）。拆分条件是 Prometheus 查询 p99 连续 10 分钟超过 api 的 25 ms 预算；真要拆开，必须同时改本表与部署拓扑 §1。
 2. **`apps/migrate` 是非常驻的一次性 Job 镜像**，不是 Node 进程：它的构建单元是 `psql` 客户端 + `docs/data/migrations/*.sql`（[部署拓扑 §6.1](./deployment-topology.md)）。仓库保留 `apps/migrate/` 目录，是为了让 ES-01 的"每个 `apps/` 目录都有独立构建单元"这一条在**机器检查下**没有例外项。
-3. **本地 compose 的 16 个服务是部署拓扑的子集**：本地只有 `api` / `adapter-runtime` / `worker-outbox` / `worker-health` / `orchestration-worker` / `agent-demo` 6 个平台进程，其余 worker 与 api 共用进程（[部署拓扑 §1](./deployment-topology.md) 注）。**本地形态不得发明新服务名**（规则 DT-01）。
+3. **本地 compose 的 17 个服务是部署拓扑的子集**：本地只有 `api` / `adapter-runtime` / `worker-outbox` / `worker-health` / `worker-alert` / `orchestration-worker` / `agent-demo` 7 个平台进程，其余 worker 与 api 共用进程（[部署拓扑 §1](./deployment-topology.md) 注）。**本地形态不得发明新服务名**（规则 DT-01）。
 
 ---
 

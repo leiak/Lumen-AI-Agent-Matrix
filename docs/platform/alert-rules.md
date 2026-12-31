@@ -415,10 +415,31 @@ alternation 过长时**分批查询**，**不得**截断——截断会让规则
 - [x] 通知**只投递给规则点名的渠道**；投递失败**不**阻塞状态流转（R-32 / R-34）。
 - [x] 状态迁移写 `audit_events`；事件**只写** `event_outbox`（**不直发** broker，ES-74 / ADR-0018 决策 13）。
 
-### 13.5 尚未落地（明确不做 / 待做）
+### 13.5 实栈闭环（2026-12-31 实测）
 
-- [ ] **实栈闭环**：写入真实指标 → 等待一个评估周期 → 在 `alerts` 表观察到实例。
-      单元与契约层已覆盖**每一格降级矩阵**，但**跨进程的端到端时延**尚未在实栈验证
-      （[ADR-0018](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md)「后续需要做的」第 11 项）。
+- [x] **实栈闭环**：写入真实指标 → 等待评估周期 → 在 `alerts` 表观察到实例。
+      （`apps/worker-alert/test/live/alert-e2e.live-check.ts`，`TC-ALERT-E2E-1` ~ `TC-ALERT-E2E-17`，**17/17 PASS**）
+      自起 PostgreSQL 16 + Prometheus（开 remote-write 接收）+ OTel Collector；
+      夹具走的是**和真实智能体一样的写入路径**（OTLP → collector → remote write → Prometheus）；
+      引擎是**真实的 `apps/worker-alert` 子进程**（源文件直接跑，不是复刻逻辑）；
+      通知对端是**真的 HTTP 接收器**——所以"webhook 真的发出去了"是被**对端收到**证明的，
+      而不是被引擎自己的日志证明的。
+      引擎连的是**应用角色** `visor_app`（`NOSUPERUSER NOBYPASSRLS`），所以 RLS 在这条链路上**真的**在起作用。
+- [x] **两段时延**已实测（口径裁决见 [冲突裁决台账](../conflict-ledger.md) C-148）：
+      **端到端发现时延**（指标越限 → 实例落库）实测 **122660ms**，判据是 `≤ N × 周期 = 120s`
+      （去抖参数 N=2 决定的**结构界**，不是 SLA）；
+      **触发后链路时延**（引擎决策 → 实例落库 + 通知发出）实测 **30ms**，判据是 **< 60s**
+      （M3-6 的**硬指标判据**——它衡量引擎自身的速度，与轮询周期无关）。
+      两段都由 `TC-ALERT-E2E-12` / `TC-ALERT-E2E-13` **实测**得出，不是推算。
+      **实测值随运行波动**：本轮共跑了 4 次（独立跑 1 次 + 一键门禁 3 次），
+      端到端发现时延落在 **122331ms ~ 122938ms**、触发后链路时延落在 **26ms ~ 55ms**——
+      **都是单次样本，不是 p99**（见 [VERIFICATION.md](../../VERIFICATION.md) §19 的 **L-25**）。
+- [x] **降级矩阵的实栈侧钉死**：停掉 Prometheus 制造「指标后端不可用」后，
+      轮次照跑但**零提交**——`updated_at` 未变、`recovery_count` 仍为 0、
+      实例**不**被误判成 `resolved`、**不**产生 `alert.resolve` 审计与 `alert.resolved` 事件（R-46）。
+      （`TC-ALERT-E2E-16` / `TC-ALERT-E2E-17`）
+
+### 13.6 尚未落地（明确不做 / 待做）
+
 - [ ] `email` / `im` 渠道：平台**尚未接入**，投递**显式失败**并写明"未接入"
       （`UnconfiguredAlertChannel`），不留"无人接住"的静默失败。

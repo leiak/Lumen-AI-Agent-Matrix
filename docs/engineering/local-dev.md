@@ -45,10 +45,11 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 | `adapter-runtime`      | `agentvisor-adapter-runtime:dev`（本地构建，`apps/adapter-runtime/Dockerfile`）           | —                                 | 适配器宿主：`contract_mode=adapted` 的协议转换与归一化（ADR-0019） | 有：`/healthz`           |
 | `worker-outbox`        | `agentvisor-worker-outbox:dev`（本地构建，`apps/worker-outbox/Dockerfile`）               | —                                 | `event_outbox` 投递（at-least-once，ES-74）                        | 无（无对外端口）         |
 | `worker-health`        | `agentvisor-worker-health:dev`（本地构建，`apps/worker-health/Dockerfile`）               | —                                 | 健康裁决 + 主动探测（10 秒周期，C-08 单一裁决器）                  | 无（无对外端口）         |
+| `worker-alert`         | `agentvisor-worker-alert:dev`（本地构建，`apps/worker-alert/Dockerfile`）                 | —                                 | 告警评估引擎：规则求值 → 去抖 → 实例落库 + 通知（ADR-0018）        | 无（无对外端口）         |
 | `orchestration-worker` | `agentvisor-orchestration-worker:dev`（本地构建，`apps/orchestrator-service/Dockerfile`） | —                                 | Temporal workflow / activity 执行器（ADR-0004）                    | 无（无对外端口）         |
 | `agent-demo`           | `agentvisor-agent-demo:dev`（本地构建，`apps/agent-demo/Dockerfile`）                     | 9091:8080                         | 演示智能体（demo agent）                                           | 有：`/healthz`           |
 
-> **本表共 16 个服务**，与 §2 的 compose 定义**逐项一致**：10 个有状态依赖（`postgres` / `redis` / `nats` / `temporal` / `temporal-ui` / `keycloak` / `minio` / `otel-collector` / `prometheus` / `loki`）+ 6 个平台进程（`api` / `adapter-runtime` / `worker-outbox` / `worker-health` / `orchestration-worker` / `agent-demo`）。新增服务必须**先改本表**再改 compose（见 [部署拓扑](./deployment-topology.md) 的 DT-01）。
+> **本表共 17 个服务**，与 §2 的 compose 定义**逐项一致**：10 个有状态依赖（`postgres` / `redis` / `nats` / `temporal` / `temporal-ui` / `keycloak` / `minio` / `otel-collector` / `prometheus` / `loki`）+ 7 个平台进程（`api` / `adapter-runtime` / `worker-outbox` / `worker-health` / `worker-alert` / `orchestration-worker` / `agent-demo`）。新增服务必须**先改本表**再改 compose（见 [部署拓扑](./deployment-topology.md) 的 DT-01）。
 
 > **`minio` 的镜像为什么不是 `minio/minio`**：MinIO 官方已把 Docker Hub 上的
 > `minio/minio` 仓库**整体删除**（历史 tag 一并没了），现在任何机器都拉不到；
@@ -63,6 +64,16 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 > 它**必须**是独立进程——裁决逻辑落在 `@agentvisor/health` 包里（`apps/` 之间禁止互相依赖，ES-04），
 > 而 `api` 只负责**写入证据**；如果裁决器与 API 同进程，API 一次重启就会让全平台的观测态停更。
 > 该进程**不监听 HTTP**（`createApplicationContext` 启动，无对外接口）。
+
+> **`worker-alert` 为什么在本地就有独立服务**：告警引擎是**跨进程**的评估循环
+> （ADR-0018），它每 `ALERT_EVALUATION_INTERVAL_SEC` 秒自己跑一轮「枚举租户 →
+> 求值 → 去抖 → 落库 + 通知」。它**必须**是独立进程——评估逻辑落在
+> `@agentvisor/alert` 包里（`apps/` 之间禁止互相依赖，ES-04），而 `api` 只负责
+> 规则 CRUD 与实例查询；如果引擎与 API 同进程，API 一重启就会让全平台的告警停更。
+> 该进程**不监听 HTTP**，指标后端是 `prometheus`（compose 网络名），
+> 查询入口见 `.env.example` 的 `PROMETHEUS_QUERY_URL`。
+> 本地栈**不预置** webhook 接收器，所以 `ALERT_WEBHOOK_URL` 默认不配——
+> 此时 `webhook` 渠道**显式失败**并写进 `notify_state`（R-32），而不是静默跳过。
 
 > 端口取值依据：5432 / 6379 / 9000 / 9001 / 3100 / 9090 / 4317 / 4318 与 [config-env.md](../operations/config-env.md) 的默认值自洽。
 >
@@ -83,7 +94,7 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 
 | 产物            | 路径                                            | 用途                                                                                                 |
 | --------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| compose 编排    | `deploy/compose/docker-compose.yml`             | 16 个服务的编排定义（§1 服务清单逐项落地）                                                           |
+| compose 编排    | `deploy/compose/docker-compose.yml`             | 17 个服务的编排定义（§1 服务清单逐项落地）                                                           |
 | 环境变量样例    | `deploy/compose/.env.example`                   | 本地覆盖值（§3）                                                                                     |
 | OTel 采集配置   | `deploy/compose/otel-collector-config.yaml`     | OTLP 接收 → Prometheus remote-write + Loki                                                           |
 | Prometheus 配置 | `deploy/compose/prometheus.yml`                 | 抓取目标（prometheus / otel-collector）                                                              |
@@ -94,7 +105,7 @@ Docker Engine ≥ 24.0 且 Compose V2 可用；可用内存 ≥ 6 GB、磁盘 �
 
 ### 2.1 编排决策（为什么这么写）
 
-1. **平台进程不共用 Dockerfile**：`api` / `worker-outbox` / `orchestration-worker` / `agent-demo` 各自有 `apps/<app>/Dockerfile`（ES-01：一个 `apps/` 目录 = 一个部署单元 = 一个镜像），compose 用仓库内固定路径构建：
+1. **平台进程不共用 Dockerfile**：`api` / `adapter-runtime` / `worker-outbox` / `worker-health` / `worker-alert` / `orchestration-worker` / `agent-demo` 各自有 `apps/<app>/Dockerfile`（ES-01：一个 `apps/` 目录 = 一个部署单元 = 一个镜像），compose 用仓库内固定路径构建：
 
    ```yaml
    build: { context: ../.., dockerfile: apps/api/Dockerfile }
@@ -146,7 +157,7 @@ docker compose ps
 
 | 脚本                                               | 回答的问题           | 检查项                                                                                                                                                                                                    | 退出码                              |
 | -------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `tools/contract-check/check_stack_up.py`           | 服务**活没活**       | 15 个容器的状态与健康（ST-2）、服务集合齐全（ST-3）、**从宿主**打 10 个端点探针（ST-4）                                                                                                                   | 0 通过 / 1 有失败 / 2 Docker 不可用 |
+| `tools/contract-check/check_stack_up.py`           | 服务**活没活**       | 17 个容器的状态与健康（ST-2）、服务集合齐全（ST-3）、**从宿主**打 10 个端点探针（ST-4）                                                                                                                   | 0 通过 / 1 有失败 / 2 Docker 不可用 |
 | `tools/contract-check/check_demo_flow.py`          | 链路**通不通**       | 取令牌 → claims → 列智能体 → 注册 → 建入向凭证 → 心跳 → 建出向凭证 → 同步调用 → 异步受理 → 任务终态（DF-1~DF-11）                                                                                         | 0 通过 / 1 有失败 / 2 环境不满足    |
 | `tools/contract-check/check_observability_read.py` | 读侧**读不读得到**   | 取令牌 → 注册 → 建出向凭证 → 同步调用 → 调用流水 / 调用链 / 审计事件查询，含 `invoker` 数据范围与越权边界（OR-1~OR-26）                                                                                   | 0 通过 / 1 有失败 / 2 环境不满足    |
 | `tools/contract-check/check_alerting.py`           | 告警侧**对不对**     | 取令牌 → 规则 CRUD → 实例列表 → ack（含幂等 / 终态 / 角色边界）→ 删除规则（AL-1~AL-23）                                                                                                                   | 0 通过 / 1 有失败 / 2 环境不满足    |
@@ -168,6 +179,12 @@ python tools/contract-check/check_logs_read.py
 >
 > 这六项需要**整套栈已经起好**（§4 + §5），所以**不放进** `run_all_gates.sh` 的默认项；
 > 需要时用 `AGENTVISOR_RUN_STACK=1 bash tools/contract-check/run_all_gates.sh` 显式打开。
+>
+> **另有一个自带的第七个脚本**：`apps/worker-alert/test/live/alert-e2e.live-check.ts`
+> （告警链路的**实栈端到端闭环**，见 [契约测试 §11.29](./testing/contract-testing.md)）。
+> 它与上面六项**性质不同**——**不依赖本地栈**，自己起 PostgreSQL / Prometheus /
+> OTel Collector 三个容器，再拉起**真实的 `apps/worker-alert` 子进程**；
+> 因此它**默认就在**一键门禁里（**L-20**，约 4~5 分钟），不需要先 `docker compose up -d`。
 
 ---
 
@@ -210,7 +227,7 @@ docker compose up -d postgres
 docker compose exec -T postgres pg_isready -U postgres -d postgres
 docker compose up -d redis nats temporal temporal-ui minio keycloak
 docker compose up -d --wait otel-collector prometheus loki
-docker compose up -d api worker-outbox orchestration-worker agent-demo
+docker compose up -d api adapter-runtime worker-outbox worker-health worker-alert orchestration-worker agent-demo
 docker compose logs -f api
 ```
 

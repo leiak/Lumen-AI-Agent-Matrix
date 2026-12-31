@@ -179,6 +179,28 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
       echo ""
       echo ">>> 跳过 L-19 真实库联调（pnpm 不可用）"
     fi
+    # L-20：告警引擎的**实栈端到端闭环**（M3-6 的硬指标判据所在）
+    #
+    # 为什么默认**跑**：M3-6 的判据是「规则触发 → `alerts` 实例落库 → 通知发出」，
+    # 这条链路的**跨进程**部分（引擎进程 ↔ 真 Prometheus ↔ 真 PostgreSQL）
+    # 只有在这条门禁上才测得到——单元层只能证明"引擎会写库"，
+    # 证明不了"真实指标越限之后实例真的出现了、通知真的发出去了"。
+    #
+    # 脚本自起三个中间件容器（PostgreSQL 16 / Prometheus / OTel Collector），
+    # **不依赖**宿主 compose 栈；再拉起**真实的 `apps/worker-alert` 子进程**
+    # （跑的是源文件本身，不是复刻逻辑）。
+    #
+    # 耗时：引擎按**真实的 60 秒周期**跑四轮（命中 → 建实例 → 更新 → 故障），
+    # 整轮约 **4~5 分钟**。周期不缩短是有意的——只有真实周期下测出来的
+    # 「端到端发现时延」才是生产可用的数字。
+    #
+    # 用例编号：TC-ALERT-E2E-1 ~ TC-ALERT-E2E-17。
+    if [ -f node_modules/tsx/dist/cli.mjs ]; then
+      run "L-20 告警引擎实栈端到端闭环（TC-ALERT-E2E-1~17）"         node node_modules/tsx/dist/cli.mjs         apps/worker-alert/test/live/alert-e2e.live-check.ts
+    else
+      echo ""
+      echo ">>> 跳过 L-20 告警实栈闭环（tsx 不可用）"
+    fi
     # L-16：容量基线的**首次实测**（脚本自起容器 + 自跑 k6；耗时 ~4 分钟）
     #
     # 为什么是**显式开关**而不是默认项：
@@ -215,7 +237,7 @@ fi
 # ---------------------------------------------------------------- 本地栈自检（需**已起**的完整栈）
 #
 # 为什么单独一节、还要显式开关：这两项检查的对象是 `docker compose up -d`
-# 起出来的**整套 16 服务栈**（Keycloak / Temporal / MinIO / OTel / …），
+# 起出来的**整套 17 服务栈**（Keycloak / Temporal / MinIO / OTel / …），
 # 上面那节只起了一个临时 PostgreSQL 容器，两者不是一回事。
 # CI 的机器上并没有这套栈，跑它只会必然失败，所以默认**不跑**。
 #

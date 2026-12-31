@@ -256,6 +256,16 @@ services:
     build: { context: ../.., dockerfile: apps/worker-health/Dockerfile }
     env_file: [".env"]
     depends_on: { postgres: { condition: service_healthy } }
+  worker-alert:
+    image: agentvisor-worker-alert:dev
+    build: { context: ../.., dockerfile: apps/worker-alert/Dockerfile }
+    env_file: [".env"]
+    # 告警引擎（ADR-0018）：每 `ALERT_EVALUATION_INTERVAL_SEC` 秒跑一轮规则求值。
+    # 它**不监听 HTTP**（`createApplicationContext` 启动，无对外接口），
+    # 所以既不映射端口也没有健康检查——存活由 ST-2 的容器态断言兜住。
+    # 指标后端是 `prometheus`（compose 网络名），查询入口走
+    # `PROMETHEUS_QUERY_URL`（见 .env.example）。
+    depends_on: { postgres: { condition: service_healthy } }
   orchestration-worker:
     image: agentvisor-orchestration-worker:dev
     build: { context: ../.., dockerfile: apps/orchestrator-service/Dockerfile }

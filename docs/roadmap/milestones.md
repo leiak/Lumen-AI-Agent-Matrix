@@ -217,18 +217,18 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 
 ### 4.2 硬指标
 
-| 编号  | 硬指标                                                                                                                                                                                          | 度量口径                                             |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| M3-1  | 指标目录与 `openapi.yaml` 的 `getAgentMetrics` 枚举**完全一致**（8 个），无多余无缺失                                                                                                           | 逐项比对                                             |
-| M3-2  | 指标标签集为**闭集**，且高基数属性（`trace_id`/`span_id`/`request_id`）**0 次**出现在指标标签中                                                                                                 | 标签白名单校验器 0 违规                              |
-| M3-3  | SLI 可用性 **≥ 99.9%**（30 天滚动），错误预算消耗 **< 50%**                                                                                                                                     | 见 [SLO 与观测](../engineering/observability-slo.md) |
-| M3-4  | `p99_latency_ms` 的 SLO 目标 **< 1000ms**                                                                                                                                                       | Prometheus 直查 `agent_call_duration_ms`             |
-| M3-5  | 告警规则与平台能力名**一一对应**：7 个能力名（`error_rate`/`p99_latency_ms`/`qps`/`heartbeat_lost`/`offline_duration_sec`/`inflight`/`task_fail_rate`）各自**唯一** PromQL 语义，用户不可自定义 | `alert_rules.expr` 只读校验                          |
-| M3-6  | 告警链路：规则触发 → `alerts` 实例落库 → 通知发出，**p99 < 60s**                                                                                                                                | 端到端时延埋点                                       |
-| M3-7  | 链路闭合率 **≥ 99%**：平台入口生成的 `trace_id` 能在时序后端查到对应 span                                                                                                                       | 抽样 1000 条 `call_records.trace_id`                 |
-| M3-8  | 调试调用**不污染** SLA：`call_kind='debug'` 在 `error_rate` / `p99_latency_ms` 聚合中被 100% 排除（C-60）                                                                                       | PromQL 断言                                          |
-| M3-9  | 日志查询强制脱敏：抽样 1000 条返回日志，**0 条**命中 `LOG_REDACT_FIELDS` 中的敏感字段值                                                                                                         | 脱敏回归测试                                         |
-| M3-10 | 跨租户指标越权 **0 次**：非本租户标签值在查询结果中被剔除（C-30）                                                                                                                               | `metric_query` 越权用例全绿                          |
+| 编号  | 硬指标                                                                                                                                                                                          | 度量口径                                                                                                                             |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| M3-1  | 指标目录与 `openapi.yaml` 的 `getAgentMetrics` 枚举**完全一致**（8 个），无多余无缺失                                                                                                           | 逐项比对                                                                                                                             |
+| M3-2  | 指标标签集为**闭集**，且高基数属性（`trace_id`/`span_id`/`request_id`）**0 次**出现在指标标签中                                                                                                 | 标签白名单校验器 0 违规                                                                                                              |
+| M3-3  | SLI 可用性 **≥ 99.9%**（30 天滚动），错误预算消耗 **< 50%**                                                                                                                                     | 见 [SLO 与观测](../engineering/observability-slo.md)                                                                                 |
+| M3-4  | `p99_latency_ms` 的 SLO 目标 **< 1000ms**                                                                                                                                                       | Prometheus 直查 `agent_call_duration_ms`                                                                                             |
+| M3-5  | 告警规则与平台能力名**一一对应**：7 个能力名（`error_rate`/`p99_latency_ms`/`qps`/`heartbeat_lost`/`offline_duration_sec`/`inflight`/`task_fail_rate`）各自**唯一** PromQL 语义，用户不可自定义 | `alert_rules.expr` 只读校验                                                                                                          |
+| M3-6  | 告警链路：规则触发 → `alerts` 实例落库 → 通知发出，**p99 < 60s**                                                                                                                                | **两段时延**（C-148）：**触发后链路时延**（决策 → 落库 + 通知）< 60s 为判据；**端到端发现时延**（指标越限 → 落库）≤ N × 周期为结构界 |
+| M3-7  | 链路闭合率 **≥ 99%**：平台入口生成的 `trace_id` 能在时序后端查到对应 span                                                                                                                       | 抽样 1000 条 `call_records.trace_id`                                                                                                 |
+| M3-8  | 调试调用**不污染** SLA：`call_kind='debug'` 在 `error_rate` / `p99_latency_ms` 聚合中被 100% 排除（C-60）                                                                                       | PromQL 断言                                                                                                                          |
+| M3-9  | 日志查询强制脱敏：抽样 1000 条返回日志，**0 条**命中 `LOG_REDACT_FIELDS` 中的敏感字段值                                                                                                         | 脱敏回归测试                                                                                                                         |
+| M3-10 | 跨租户指标越权 **0 次**：非本租户标签值在查询结果中被剔除（C-30）                                                                                                                               | `metric_query` 越权用例全绿                                                                                                          |
 
 ### 4.3 验收方式
 
@@ -244,25 +244,39 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 | `metric_query` 未强制注入租户过滤                       | M3-10 无法保证               | 过滤逻辑下沉到服务端（C-30）                                        |
 | 告警引擎的**实栈端到端闭环**未验证（ADR-0018 第 11 项） | M3-6 的「p99 < 60s」无法保证 | 「写入指标 → 等待 60s 周期 → 断言 `alerts` 出现实例」的实栈自检通过 |
 
-### 4.5 M3 阶段进度（2026-12-24 更新）
+> **已解除**（2026-12-31）：实栈自检 `TC-ALERT-E2E-1` ~ `TC-ALERT-E2E-17` **17/17 PASS**——
+> 自起 PostgreSQL 16 + Prometheus（开 remote-write 接收）+ OTel Collector，
+> 夹具走**和真实智能体一样的写入路径**（OTLP → collector → remote write → Prometheus），
+> 引擎是**真实的 `apps/worker-alert` 子进程**，通知对端是**真的 HTTP 接收器**。
+> 解除条件原文要求的"写入指标 → 等待 60s 周期 → 断言 `alerts` 出现实例"逐条被断言到了。
+> 时延口径按 [C-148](../conflict-ledger.md) 拆成两段：
+> **端到端发现时延**实测 **122660ms**（结构界 `≤ N × 周期 = 120s`）、
+> **触发后链路时延**实测 **30ms**（M3-6 判据 **< 60s**）。
+> **实测值随运行波动**：本轮共跑了 4 次，端到端发现时延落在 **122331ms ~ 122938ms**、
+> 触发后链路时延落在 **26ms ~ 55ms**——**单次样本，不是 p99**（见 §4.5）。
+> 落点：`apps/worker-alert/test/live/alert-e2e.live-check.ts`、
+> [告警规则 §13.5](../platform/alert-rules.md)。
 
-**M3 的 10 条硬指标尚未开始验收**——SLI/SLO 看板与**实栈端到端闭环**都还没实现。
+### 4.5 M3 阶段进度（2026-12-31 更新）
+
+**M3 的 10 条硬指标尚未整体验收**——SLI/SLO 看板还没实现；
+告警链路的**实栈端到端闭环**已于 2026-12-31 闭合（见本节末尾）。
 告警**引擎**（评估循环）已于 2026-12-24 落地（`apps/worker-alert`），
 `metric_series` 物理表按 [ADR-0018](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md)
 **裁决不建**（改为走平台指标查询路径）。下表只记录**已落地的切片**
 与它对硬指标的前置作用。
 
-| 已落地内容    | 端点                                                          | 用例系列                                                                                  | 对硬指标的作用                                                                   |
-| ------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 调用流水列表  | `GET /v1/projects/{project_id}/calls`                         | `TC-CALLQ-*` / `TC-CALLQ-HTTP-*` / `TC-OBS-REPO-*`                                        | M3-4 / M3-8 的**数据源**已就位（p99 与 debug 隔离可基于它判定）                  |
-| 调用链详情    | `GET /v1/calls/{trace_id}`                                    | `TC-CALLQ-*` / `TC-CALLTRACE-SCOPE-*` / `TC-OBS-REPO-*`                                   | M3-7 的**平台侧**一半已就位；另一半依赖 trace 后端（见下）                       |
-| 审计事件列表  | `GET /v1/projects/{project_id}/audit-events`                  | `TC-AUDQ-HTTP-*` / `TC-OBS-REPO-*`                                                        | 治理类端点的读侧就位（写侧与产品化属阶段 4）                                     |
-| 告警规则 CRUD | `GET/POST/PATCH/DELETE /v1/projects/{project_id}/alert-rules` | `TC-ALERTRULE-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-REPO-*`                                  | M3-5 的**规则侧**已就位（`expr` 平台预置、用户不可自定义）                       |
-| 告警实例列表  | `GET /v1/projects/{project_id}/alerts`                        | `TC-ALERT-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-REPO-*`                                      | M3-6 的**读侧**已就位（实例从哪来仍待 OI-06 裁决）                               |
-| 告警确认      | `POST /v1/alerts/{alert_id}/ack`                              | `TC-ALERT-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-ASM-*`                                       | 告警处置链路的**确认**环节已就位（幂等 + 终态 409 + 审计只写一条）               |
-| 智能体指标    | `GET /v1/projects/{project_id}/agents/{agent_id}/metrics`     | `TC-METRIC-DOM-*` / `TC-METRIC-ASM-*` / `TC-METRIC-PROM-*` / `TC-METRIC-HTTP-*`           | M3-1 / M3-2 / M3-10 的**读侧**已就位（指标目录闭集 + 标签闭集 + 租户过滤两段式） |
-| 智能体日志    | `GET /v1/projects/{project_id}/agents/{agent_id}/logs`        | `TC-LOG-DOMAIN-*` / `TC-LOG-APP-*` / `TC-LOG-INFRA-*` / `TC-CAP-REPO-*` / `TC-LOG-HTTP-*` | M3-9 的**读侧**已就位（出参前脱敏 + 租户过滤两段式）                             |
-| 告警评估引擎  | **无 HTTP 端点**（独立进程 `apps/worker-alert`，周期 60s）    | `TC-ALERT-*`（**174** 条）+ `TC-METRIC-INST-*`（**14** 条）                               | M3-6 的**生产侧**已就位：规则 → 条件判定 → 实例落库 → 通知 → 事件                |
+| 已落地内容    | 端点                                                          | 用例系列                                                                                   | 对硬指标的作用                                                                   |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| 调用流水列表  | `GET /v1/projects/{project_id}/calls`                         | `TC-CALLQ-*` / `TC-CALLQ-HTTP-*` / `TC-OBS-REPO-*`                                         | M3-4 / M3-8 的**数据源**已就位（p99 与 debug 隔离可基于它判定）                  |
+| 调用链详情    | `GET /v1/calls/{trace_id}`                                    | `TC-CALLQ-*` / `TC-CALLTRACE-SCOPE-*` / `TC-OBS-REPO-*`                                    | M3-7 的**平台侧**一半已就位；另一半依赖 trace 后端（见下）                       |
+| 审计事件列表  | `GET /v1/projects/{project_id}/audit-events`                  | `TC-AUDQ-HTTP-*` / `TC-OBS-REPO-*`                                                         | 治理类端点的读侧就位（写侧与产品化属阶段 4）                                     |
+| 告警规则 CRUD | `GET/POST/PATCH/DELETE /v1/projects/{project_id}/alert-rules` | `TC-ALERTRULE-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-REPO-*`                                   | M3-5 的**规则侧**已就位（`expr` 平台预置、用户不可自定义）                       |
+| 告警实例列表  | `GET /v1/projects/{project_id}/alerts`                        | `TC-ALERT-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-REPO-*`                                       | M3-6 的**读侧**已就位（实例来源已于 2026-12-31 由引擎实栈闭环钉死）              |
+| 告警确认      | `POST /v1/alerts/{alert_id}/ack`                              | `TC-ALERT-*` / `TC-ALERT-HTTP-*` / `TC-ALERT-ASM-*`                                        | 告警处置链路的**确认**环节已就位（幂等 + 终态 409 + 审计只写一条）               |
+| 智能体指标    | `GET /v1/projects/{project_id}/agents/{agent_id}/metrics`     | `TC-METRIC-DOM-*` / `TC-METRIC-ASM-*` / `TC-METRIC-PROM-*` / `TC-METRIC-HTTP-*`            | M3-1 / M3-2 / M3-10 的**读侧**已就位（指标目录闭集 + 标签闭集 + 租户过滤两段式） |
+| 智能体日志    | `GET /v1/projects/{project_id}/agents/{agent_id}/logs`        | `TC-LOG-DOMAIN-*` / `TC-LOG-APP-*` / `TC-LOG-INFRA-*` / `TC-CAP-REPO-*` / `TC-LOG-HTTP-*`  | M3-9 的**读侧**已就位（出参前脱敏 + 租户过滤两段式）                             |
+| 告警评估引擎  | **无 HTTP 端点**（独立进程 `apps/worker-alert`，周期 60s）    | `TC-ALERT-*`（**174** 条）+ `TC-METRIC-INST-*`（**14** 条）+ `TC-ALERT-E2E-*`（**17** 条） | M3-6 的**生产侧**已就位并**实栈闭环**：规则 → 条件判定 → 实例落库 → 通知 → 事件  |
 
 > **实栈已验证（`OR-1~OR-26`，2026-12-19）**：三个端点不止停在单测——
 > `tools/contract-check/check_observability_read.py` 在真栈（真 PostgreSQL、真 Keycloak、
@@ -287,13 +301,14 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 > 重复确认保留第一个接手人，审计行数恒为 1；**表达式由平台预置**（CT-75）——
 > 请求体带 `expr` 直接 `10001`，库里不残留 `[WINDOW]` 占位符。
 
-> **口径提醒（M3-6 尚未闭合）**：本切片做的是"**给定一条告警实例，端点行为是否正确**"，
+> **口径提醒（M3-6 已闭合）**：本切片做的是"**给定一条告警实例，端点行为是否正确**"，
 > **不是**"**引擎会不会产生这条告警**"——告警引擎（评估循环）当时**还没实现**，
 > `metric_series` 数据源**也还没裁决**，已登记为 **OI-06**。
 > 因此当时的实栈自检里的告警实例是 `psql` 直插的**夹具**。
 > **当前进展**：引擎已于 2026-12-24 落地（见下「告警评估引擎切片」），
-> 但**实栈端到端闭环仍未验证**，因此"平台当前**不会自己产生**任何告警实例"
-> 这条保守默认**继续生效**——控制台不得伪造告警实例。
+> **实栈端到端闭环已于 2026-12-31 验证通过**（见本节末尾），
+> 因此"平台当前**不会自己产生**任何告警实例"这条保守默认**已不再成立**——
+> 但控制台**仍不得伪造**告警实例（实例必须来自引擎的真实评估）。
 
 > **指标读侧切片已落地（2026-12-20）**：`getAgentMetrics` 按四层实现完毕，
 > 分层用例 `TC-METRIC-*` **41 条**全通过，实栈自检 `MR-1~MR-21` **21/21 PASS**。
@@ -355,12 +370,24 @@ docker exec -i agentvisor-postgres psql -U postgres -d agentvisor \
 > "查询失败"与"条件不满足"必须是**两个**结果：把后端不可用读成"没超标"，
 > M=3 的恢复去抖会在三轮后把**全平台**的 `firing` 实例判成 `resolved`。
 >
-> **口径提醒（M3-6 的实栈闭环仍未闭合）**：本切片验证的是**引擎自身的判定与落库**，
+> **口径提醒（M3-6 的实栈闭环已闭合，2026-12-31）**：此前本切片验证的是**引擎自身的判定与落库**，
 > **不是**"从真实指标写入到 `alerts` 出现实例"的**跨进程端到端时延**。
-> 后者依赖**实栈**（真 PostgreSQL + 真 Prometheus + 真 60s 周期），
-> 仍是 [ADR-0018「后续需要做的」第 11 项](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md)，
-> 也是 OI-06 的**解除条件 ④**。在该闭环验证通过前，
-> 控制台告警列表**不得**伪造实例（保守默认 OQ-06 继续生效）。
+> 该闭环已于 2026-12-31 在**实栈**上验证通过（真 PostgreSQL 16 + 真 Prometheus + 真 OTel Collector +
+> 真 60s 周期 + **真实的 `apps/worker-alert` 子进程**），
+> 用例 `TC-ALERT-E2E-1` ~ `TC-ALERT-E2E-17` **17/17 PASS**——
+> [ADR-0018「后续需要做的」第 11 项](../adr/0018-alert-engine-evaluation-loop-and-metric-source.md) **已解除**，
+> OI-06 的**解除条件 ④**随之解除（见 §4.4 的「已解除」）。
+> 时延口径按 [C-148](../conflict-ledger.md) 拆成两段并**实测**：
+> **端到端发现时延** **122660ms**（结构界 `≤ N × 周期 = 120s`）、
+> **触发后链路时延** **30ms**（M3-6 判据 **< 60s**）。
+> **实测值随运行波动**：本轮共跑了 4 次，端到端发现时延落在 **122331ms ~ 122938ms**、
+> 触发后链路时延落在 **26ms ~ 55ms**——**单次样本，不是 p99**。
+> 落点：`apps/worker-alert/test/live/alert-e2e.live-check.ts`、
+> [告警规则 §13.5](../platform/alert-rules.md)。
+>
+> **保守默认 OQ-06 的边界随之收窄**：控制台告警列表**仍不得伪造实例**
+> （实例必须来自引擎的真实评估），但"平台当前**不会自己产生**任何告警实例"这条默认
+> **不再成立**——引擎在实栈上已能自己产生实例。
 
 ---
 

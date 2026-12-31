@@ -3,7 +3,7 @@
 """
 AgentVisor 本地栈**存活自检**（ST-1 ~ ST-9）。
 
-回答一个问题：**`docker compose up -d` 之后，15 个服务是不是真的都活着？**
+回答一个问题：**`docker compose up -d` 之后，17 个服务是不是真的都活着？**
 
 它检查两件不同的事：
 
@@ -58,7 +58,16 @@ HTTP_PROBES = [
 ]
 
 # 这些服务**不对外提供 HTTP**，只能看容器态。
-CONTAINER_ONLY = ["postgres", "redis", "temporal", "worker-outbox", "worker-health", "orchestration-worker"]
+CONTAINER_ONLY = [
+    "postgres",
+    "redis",
+    "temporal",
+    "worker-outbox",
+    "worker-health",
+    "worker-alert",
+    "orchestration-worker",
+    "adapter-runtime",
+]
 
 RESULTS = []
 
@@ -172,11 +181,18 @@ def main():
         "api",
         "worker-outbox",
         "worker-health",
+        "worker-alert",
         "orchestration-worker",
         "agent-demo",
+        "adapter-runtime",
     }
     missing = declared - set(by_name)
-    record("ST-3", not missing, "服务集合齐全（缺 %s）" % (sorted(missing) or "无"))
+    extra = set(by_name) - declared
+    record(
+        "ST-3",
+        not missing and not extra,
+        "服务集合齐全（缺 %s；多 %s）" % (sorted(missing) or "无", sorted(extra) or "无"),
+    )
 
     # ---------------------------------------------------------- ST-4~ST-9 端点态
     for label, port_var, default_port, path in HTTP_PROBES:
