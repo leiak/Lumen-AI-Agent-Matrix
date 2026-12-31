@@ -392,12 +392,21 @@ kubectl -n agentvisor rollout status deployment/agentvisor-api --timeout=120s
 
 **步骤 4 —— 灰度权重与部署状态**：
 
+> **停用的粒度是「部署」，不是「智能体」**。路由单元是 `agent_deployments`——
+> 同一 `(project_id, environment_id, agent_id)` 下可能同时存在多个部署（新旧版本并存），
+> 停用某一个**部署**才不会连带停掉别的版本。
+> 智能体粒度的停用会把该智能体的**全部**部署一起停掉——灰度收敛时不可接受。
+
 ```bash
-# 停用故障部署（期望态 enabled → disabled，调用返回 20014）
-curl -sS -X POST "$AGENTVISOR_URL/v1/projects/$PROJECT_ID/agents/$AGENT_ID/disable" \
+# 停用故障部署（期望态 enabled → disabled，该部署退出路由候选集，调用返回 20014）
+curl -sS -X POST "$AGENTVISOR_URL/v1/projects/$PROJECT_ID/agents/$AGENT_ID/deployments/$DEPLOYMENT_ID/disable" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json"
 ```
+
+> 该端点（`disableDeployment`）**幂等**：已是 `disabled` 时返回 200 且 `data.changed = false`，
+> 不写库也不写审计，可以放心重跑。来源态非法（如 `draft`）返回 `20012 DEPLOYMENT_STATE_INVALID`（409）。
+> 端点定义见 [OpenAPI 契约](../contracts/openapi.yaml) 与 [部署状态控制器](../../apps/api/src/interface/agents/deployment-state.controller.ts)。
 
 ```bash
 # 灰度权重归零（走 C-65 落地的 updateDeployment 端点；立即生效，不改期望态）
@@ -441,6 +450,50 @@ WHERE tenant_id = 'tn_00000000000000000000000000'
 
 > 演练要求：每次 prod 发布前必须在 staging 完成一次**计时演练**，记录各步骤实际耗时并归档（M5-6 的验收方式为"演练计时"）。
 
+#### 7.4.1 演练已经**自动化**（`TC-ROLLOUT-LIVE-*`）
+
+上面这张表是**人工口径**。第 4 步（改权重 + 停旧部署）已经能用**实栈自检**计时，
+不需要人工掐表：
+
+```bash
+# L-21 门禁：默认在 run_all_gates.sh 里跑
+node node_modules/tsx/dist/cli.mjs apps/api/test/live/rollout.live-check.ts
+```
+
+脚本用的是**生产实现**：真实 PostgreSQL 16 + 真实 DDL + 真实 NestJS HTTP 表面 +
+真实仓储 + 真实审计落库 + **真实灰度选路内核**（`selectDeployment`）+ 真实 Agent Key 校验（argon2id）。
+
+它断言的是 M5-6 与 M5-9 的**硬指标**：
+
+| 断言                | 口径                                                                | 上限             |
+| ------------------- | ------------------------------------------------------------------- | ---------------- |
+| `TC-ROLLOUT-LIVE-4` | 第 4 步（改权重 + 停旧部署）耗时；宣布回滚 → 流量**真的**回到旧版本 | ≤ 60 s / ≤ 300 s |
+| `TC-ROLLOUT-LIVE-7` | 吊销后旧 key **真的**失效（`40008` / `reason=revoked`）             | ≤ 300 s          |
+
+> "流量回到旧版本"是用**真实选路内核**跑出来的：回滚后连续 10000 次选路，
+> 命中灰度版的次数必须是 **0**，命中稳定版的是 **10000**。
+> 这才是 M5-6 的验收方式——单元测试只能证明"PATCH weight=0 会把权重写成 0"，
+> 证明不了"停掉那条部署之后真实流量真的回到旧版本"。
+
+#### 7.4.2 实测计时记录
+
+| 项                                       | 实测值        | 上限    | 判定 |
+| ---------------------------------------- | ------------- | ------- | ---- |
+| 回滚第 4 步（改权重 + 停旧部署）         | **458 ms**    | ≤ 60 s  | PASS |
+| 宣布回滚 → 流量回到旧版本（端到端）      | **527 ms**    | ≤ 300 s | PASS |
+| 回滚后 10000 次选路：命中稳定版 / 灰度版 | 10000 / **0** | —       | PASS |
+| 灰度分流偏差（权重 90/10，样本 10000）   | **0.420%**    | ≤ ±2%   | PASS |
+| 应急吊销（DELETE → 旧 key 失效）         | **1463 ms**   | ≤ 300 s | PASS |
+
+> 计时口径：第 4 步从发出第一个 HTTP 请求起，到两个响应都回来为止；
+> "总耗时"从宣布回滚起算，到**验证流量已回旧版本**为止。
+> 演练记录按 §12 的口径归档到发布单。
+
+> **实测值远小于上限是正常的**——第 4 步只做两次 HTTP 调用（改权重 + 停部署），
+> 真正的 5 分钟预算里占大头的是**人工**的宣布、开关关闭与镜像回滚（步骤 1~3）。
+> 所以这张表只能证明**平台侧**的回滚动作不拖后腿，
+> **不能**替代步骤 1~3 的人工计时演练。
+
 ### 7.5 回滚后验证清单
 
 - [ ] `kubectl rollout status` 全部 `Running`，副本数与发布前一致。
@@ -465,4 +518,6 @@ WHERE tenant_id = 'tn_00000000000000000000000000'
 - [ ] 影子流量在 prod 的采样比例与观察时长已在发布单声明，未声明则未运行。
 - [ ] 数据库变更符合"先加列后改代码、先双写后切读、删列跨两个版本"，索引使用 `CREATE INDEX CONCURRENTLY`。
 - [ ] 回滚方案已演练计时，≤ 5 分钟可完成。
+- [ ] **灰度回滚演练的计时记录已归档**（L-21 `TC-ROLLOUT-LIVE-4` 的实测值 + 演练时间戳）。
+- [ ] **应急吊销演练的计时记录已归档**（L-21 `TC-ROLLOUT-LIVE-7` 的实测值 + 演练时间戳）。
 - [ ] 回滚后验证清单逐项通过。

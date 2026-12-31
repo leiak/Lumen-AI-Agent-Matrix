@@ -442,7 +442,70 @@ curl -sS -o /dev/null -w 'old-key HTTP %{http_code}（期望 401）\n' -X POST "
 export T1=$(date -u +%s); echo "吊销生效耗时 $((T1 - T0)) 秒（目标 ≤ 300 秒，M5-9）"
 ```
 
+**灰度回滚计时演练**（M5-6，计时口径：**决定回滚 → 新版本 `weight=0` 且旧版本承接 100% 流量**）：
+
+```bash
+# 灰度回滚计时演练（M5-6）
+export T0=$(date -u +%s)
+
+# 1) 新版本权重归零（必须走 updateDeployment 端点：写审计、校验 ETag）
+curl -sS -X PATCH "$BASE_URL/v1/projects/$PROJECT_ID/agents/$AGENT_ID/deployments/$NEW_DEPLOYMENT_ID" \
+  -H "Authorization: Bearer $USER_JWT" -H "Content-Type: application/json" \
+  -d '{"weight": 0}' -w '\nweight=0 HTTP %{http_code}\n'
+
+# 2) 停用故障部署（**部署**粒度，不是智能体粒度；幂等，可重跑）
+curl -sS -X POST "$BASE_URL/v1/projects/$PROJECT_ID/agents/$AGENT_ID/deployments/$NEW_DEPLOYMENT_ID/disable" \
+  -H "Authorization: Bearer $USER_JWT" -H "Content-Type: application/json" \
+  -w '\ndisable HTTP %{http_code}\n'
+
+export T1=$(date -u +%s); echo "回滚执行耗时 $((T1 - T0)) 秒（目标 ≤ 300 秒，M5-6）"
+
+# 3) 验证旧版本承接 100%：连打 N 次调用，逐条查命中的 deployment_id
+for i in $(seq 1 20); do
+  curl -sS -X POST "$BASE_URL/v1/projects/$PROJECT_ID/agents/$AGENT_ID/invoke" \
+    -H "Authorization: Bearer $USER_JWT" -H "Content-Type: application/json" \
+    -H "Idempotency-Key: drill-rollback-$i-$(date -u +%s%N)" \
+    -d '{"capability":"review_contract","input":{}}' -o /dev/null
+done
+# 按 deployment_id 统计命中：旧部署应为 100%
+```
+
+```sql
+SELECT deployment_id, count(*) AS hits
+  FROM call_records
+ WHERE project_id = '$PROJECT_ID'
+   AND started_at >= now() - interval '5 minutes'
+ GROUP BY deployment_id
+ ORDER BY hits DESC;
+```
+
+> **回滚的粒度是「部署」**：路由单元是 `agent_deployments`，
+> 同一智能体下可能同时存在新旧两个部署；停用**某一个部署**才不会连带停掉别的版本。
+> 停用整个智能体在灰度收敛时不可接受。
+> 端点定义见 [发布与灰度 §7.2](./../../engineering/release-rollout.md)。
+
+> **自动化版本**：上面这套计时与验证已被固化为实栈自检
+> `apps/api/test/live/rollout.live-check.ts`（TC-ROLLOUT-LIVE-4 ~ TC-ROLLOUT-LIVE-6，
+> 门禁 L-21），每次发布前跑一次即可，无需人工计时。
+> 该自检同时覆盖跨租户改权重被拒（403 / `40001`）。
+
 > **规则 IR-23**：演练**不得**使用生产凭证。演练中产生的吊销、禁用、权重变更必须全部回滚，并留下审计事件。
+
+### 9.2 实测计时记录（2026-12-31，L-21 演练）
+
+| 演练             | 计时口径                                    | 实测耗时    | 目标    | 结论 |
+| ---------------- | ------------------------------------------- | ----------- | ------- | ---- |
+| **灰度回滚**     | 宣布回滚 → 新版本 `weight=0` → 流量回旧版本 | **527 ms**  | ≤ 300 s | 达标 |
+| **应急吊销**     | `revokeCredential` 调用 → 旧 key 完全不可用 | **1463 ms** | ≤ 300 s | 达标 |
+| **灰度分流偏差** | 10000 次选路命中灰度版的分布偏差            | **0.420%**  | ≤ ±2%   | 达标 |
+
+> **口径边界（不粉饰）**：上表覆盖的是**平台侧的第 4 步**（命令执行 → 生效验证），
+> **不含**人工的前 1 ~ 3 步（发现异常 → 决策 → 集结）。完整事故处置的端到端耗时
+> 还包含值班响应时间，**不能**用 527 ms 反推。
+>
+> **另一个边界**：演练在**本地档**自起的 PostgreSQL 16 容器上跑，真实选路内核、
+> 真实 HTTP 表面、真实 argon2id 校验都在，但**没有**生产规格的流量与并发。
+> 正式结论仍须在**预发**复跑并归档（见 [发布与灰度 §7.4.2](../release-rollout.md)）。
 
 ## 10. 与其它文档的衔接
 
@@ -500,6 +563,7 @@ export T1=$(date -u +%s); echo "吊销生效耗时 $((T1 - T0)) 秒（目标 ≤
 - [ ] 时间线由 Scribe 记录真实 UTC 时刻，与 `audit_events` / `alerts` 对齐（IR-21）
 - [ ] 止损手段按影响面从小到大选择，破坏性手段经 IC 确认（IR-05、IR-10）
 - [ ] 灰度回滚演练计时 **≤ 5 分钟**（M5-6），凭证吊销演练计时 **≤ 5 分钟**（M5-9）（IR-11、IR-12、IR-22）
+- [ ] 灰度回滚与凭证吊销演练的**计时记录已归档**（`apps/api/test/live/rollout.live-check.ts` 的实栈自检输出，随发布单编号留档）
 - [ ] 恢复前五项验证全部通过，数据一致性用流水类 SQL 判定（IR-17、IR-18）
 - [ ] 跨租户隔离复验在 `visor_app` 角色下执行并得到 0 行（IR-18、IR-30）
 - [ ] 所有引用的错误码存在于 `docs/contracts/error-codes.yaml`，`code` 与 `const` 一一对应（IR-25）

@@ -61,6 +61,14 @@ run "MC-1~7  指标目录闭集一致"  python tools/contract-check/check_metric
 run "SS-1~6  文档规模统计一致"   python tools/contract-check/sync_doc_stats.py --check
 run "RET-1~9 保留期清理一致性"   python tools/contract-check/check_retention.py
 run "AC-1~8  审计动作闭集对账"    python tools/contract-check/check_audit_coverage.py
+# KT-1~8：k6 压测脚本的**静态**自检（秒级，不需要 Docker，也不需要 k6 镜像）。
+#
+# 为什么它默认**跑**：它守的是"脚本形状"——文档 §6.2 的场景表与脚本里的场景
+# 是否一致、阈值与 §7 性能基线表是否一致、稳态场景有没有用 constant-arrival-rate、
+# 多租户能力有没有真的接上请求、脚本调用的端点在 openapi.yaml 里在不在。
+# 这些漂移全部**不会**让 k6 报错，只会让压测"跑了一个空场景还显示成功"，
+# 所以只能靠机器对着看。真正的负载实测（L-16）仍然是显式开关，见下。
+run "KT-1~8  k6 脚本静态自检"    python tools/contract-check/check_k6_script.py
 
 # ---------------------------------------------------------------- Stage 4（需 Docker）
 if [ "$SKIP_DOCKER" -eq 0 ]; then
@@ -201,6 +209,25 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
       echo ""
       echo ">>> 跳过 L-20 告警实栈闭环（tsx 不可用）"
     fi
+    # L-21：灰度回滚与应急吊销的**实栈演练**（M5-6 / M5-9 的硬指标判据所在）
+    #
+    # 为什么默认**跑**：M5-6（回滚 ≤ 5 分钟）与 M5-9（应急吊销 ≤ 5 分钟）的
+    # 验收方式在 milestones §6.3 里写的就是"演练并计时"——它们**不是**单元测试
+    # 能证明的东西。单元测试只能证明"调 PATCH weight=0 会把权重写成 0"，
+    # 证明不了"停掉那条部署之后，真实流量真的回到旧版本上"。
+    #
+    # 脚本用的是**生产实现**：真实 PostgreSQL 16 + 真实 DDL + 真实 NestJS
+    # HTTP 表面 + 真实仓储 + 真实审计落库 + 真实灰度选路内核
+    # （`selectDeployment`）+ 真实 Agent Key 校验（argon2id）。
+    # 用例编号：TC-ROLLOUT-LIVE-1 ~ TC-ROLLOUT-LIVE-9。
+    #
+    # 耗时：~10 秒（自起一个 PostgreSQL 容器 + 两次万级采样）。
+    if [ -f node_modules/tsx/dist/cli.mjs ]; then
+      run "L-21 灰度回滚与吊销演练（TC-ROLLOUT-LIVE-1~9）"         node node_modules/tsx/dist/cli.mjs         apps/api/test/live/rollout.live-check.ts
+    else
+      echo ""
+      echo ">>> 跳过 L-21 灰度回滚与吊销演练（tsx 不可用）"
+    fi
     # L-16：容量基线的**首次实测**（脚本自起容器 + 自跑 k6；耗时 ~4 分钟）
     #
     # 为什么是**显式开关**而不是默认项：
@@ -210,10 +237,12 @@ if [ "$SKIP_DOCKER" -eq 0 ]; then
     #      拉镜像会把"跑一次压测"变成"下载几百兆"），
     #      没有该镜像的机器会直接前置失败。
     # 因此它默认**不跑**，需要时用 AGENTVISOR_RUN_CAPACITY=1 显式打开；
-    # CI 里由专门的 capacity job 设置该变量（见 docs/engineering/ci-cd.md）。
+    # CI 的常规作业**没有**这套前置（要真实平台栈 + k6 镜像），
+    # 所以 CI 守的是 k6 脚本的**静态**形状（KT-1~8，默认门禁里就有），
+    # 完整负载实测由预发环境的发布流水线触发（见 docs/engineering/capacity-testing.md §9.2）。
     if [ "${AGENTVISOR_RUN_CAPACITY:-0}" = "1" ]; then
       if command -v pnpm >/dev/null 2>&1; then
-        run "L-16 容量基线实测（CAP-LIVE-1~11）"           pnpm exec tsx apps/api/test/live/capacity.live-check.ts
+        run "L-16 容量基线实测（CAP-LIVE-1~19）"           pnpm exec tsx apps/api/test/live/capacity.live-check.ts
       else
         echo ""
         echo ">>> 跳过 L-16 容量实测（pnpm 不可用）"

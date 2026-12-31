@@ -280,6 +280,13 @@ curl -sS -o /dev/null -w '%{http_code}\n' \
 >
 > **规则 SM-11**：吊销属于写操作，必须 100% 写入 `audit_events`（M4-5）。
 
+> **SM-10 的自动化验收**：吊销演练已被固化为实栈自检
+> `apps/api/test/live/rollout.live-check.ts`（**TC-ROLLOUT-LIVE-7 ~ TC-ROLLOUT-LIVE-9**，
+> 门禁 **L-21**）：真实 argon2id 校验 + 真实 HTTP 表面，断言吊销后旧 key 返回
+> `40008 AGENT_KEY_INVALID`（HTTP 401 + `reason=revoked`）、吊销终态可查、重复吊销幂等。
+> **2026-12-31 实测生效耗时 1463 ms**（目标 ≤ 300 s）。
+> 计时口径与演练步骤见 [应急响应手册 §9.2](./runbooks/incident-response.md)。
+
 ## 6. 入向凭证轮换的双活窗口 = 2 × `heartbeat_interval_sec`
 
 > **窗口只对入向凭证存在。** 出向凭证由**平台**持有密钥，平台不需要兼容"还在用旧版的智能体"——
