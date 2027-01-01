@@ -96,6 +96,7 @@ bash tools/contract-check/run_all_gates.sh
 | V-48 | 告警引擎的**实栈端到端闭环**（M3-6 闭合） | `TC-ALERT-E2E-1` ~ `TC-ALERT-E2E-17` **17/17 PASS**——真 PostgreSQL 16 + 真 Prometheus（开 remote-write 接收）+ 真 OTel Collector + **真实的 `apps/worker-alert` 子进程**；夹具走**真实写入路径**（OTLP → Collector → remote write → Prometheus）；**两段时延实测** **122660ms**（端到端发现 ≤ `N × 周期` = 120s）/ **30ms**（触发后链路 < 60s，口径裁决 **C-148**）；新增门禁项 **L-20**（默认开启，耗时约 4~5 分钟）；台账 **140 → 142** 条（C-01 ~ C-148）；**C-147** 把 `worker-alert` 升格为本地独立 compose 服务（**17** 个服务 = 10 有状态依赖 + 7 平台进程） | ✅ **PASS**（**p99 未测**——本轮是**单次**实测；`email` / `im` 渠道仍未接入） |
 | V-49 | M5 灰度演练与稳态压测闭环（M5-3 / M5-6 / M5-9 的**验证手段**落地） | 新增 `apps/api/test/live/rollout.live-check.ts`（**L-21**，默认开）与 `apps/api/test/live/capacity.live-check.ts`（**L-16**，显式开，断言 **11 → 19** 条）；`TC-ROLLOUT-LIVE-1~9` **9/9 PASS**——真 PostgreSQL 16 + 真 DDL + 真 HTTP 表面 + **真灰度选路内核**；**回滚第 4 步 458ms / 端到端 527ms**（M5-6）、**应急吊销 1463ms**（M5-9）、**分流偏差 0.420%**（M2-3）；`CAP-LIVE-1~19` 本地档实测：**跨租户隔离 PASS**、**流水完整率 PASS**（落库 5068 == 成功 5068，平台拒绝 0，传输失败 12 单独计数）、**预热 PASS**（15/15）；**p99 相对劣化 +223.38%** 与**错误率**判 **SKIP**（压测主机空闲内存 13.9% < 15%，`CAP-LIVE-19` 前提不成立）；三条口径纪律落地：**预热防假绿**（劣化由 −51.44% 修正为 +69.75%）、**传输失败与流水完整率分开**、**断言三态**（PASS/FAIL/SKIP） · 2026-12-31（**M2 / M4 阶段进度与出口判定**：新增里程碑 §3.5 / §3.6 / §5.6，M2 逐条判定 **9 达标 / 1 部分 / 1 未达标**、M4 逐条判定 **13 达标 / 3 部分 / 1 未达标**；修掉 **C-150** 裁决的编号漂移与悬空用例编号（验收标准 M2 表重写为 `M2-1 ~ M2-11`、M4 表重写为 `M4-1 ~ M4-17`，新增规则 **AC-29**）；新增 **OI-11**（M2-2 平台路由开销**没有测量载体**）；台账 **144** 条（C-01 ~ C-150）、未决 **11** 条） |
 | V-50 | M2 / M4 **阶段进度与出口判定**（文档轮） | 新增 [里程碑 §3.5 / §3.6 / §5.6](./docs/roadmap/milestones.md)：**M2 逐条判定 9 达标 / 1 部分（M2-1）/ 1 未达标（M2-2）**、**M4 逐条判定 13 达标 / 3 部分（M4-4 / M4-5 / M4-7）/ 1 未达标（M4-3）**；修掉 **C-150** 裁决的**编号漂移**（验收标准 M2 表 `M2-10` / `M2-11` 与里程碑指向两件事、M4 表少 7 条）与**悬空用例编号**（`TC-ADAPT-ERR-1` / `TC-ORC-1~9` / `TC-TOPO-1~3` 等 20 余条，全仓无一条挂这些号）；新增规则 **AC-29**（硬指标编号真源 = 里程碑硬指标表）；路线图三处退出标准区间同步为 `M1-1 ~ M1-19` / `M2-1 ~ M2-11` / `M4-1 ~ M4-17`；新增 **OI-11**（M2-2 **无测量载体**，未裁决）；台账 **143 → 144** 条（C-01 ~ C-150）、未决 **10 → 11** 条 | ✅ **PASS**（**M2-2 与 M4-3 判未达标**——本轮是**判定**，不是**达标**） |
+| V-51 | OI-09 裁决与**任务终态审计**落地（C-151） | §5 闭集新增 `task.finish`（**51 → 52** 个动作、已落地 **44 → 45**）；任务仓储 `transition()` 在迁移到 `succeeded` / `failed` / `timeout` 时**同事务**写审计（A-03；`applied` 守卫——乐观锁未命中 ⇒ 没发生 ⇒ 不写；A-42——取不到写 `null` 不省略键）；`detail` 沿用 `task.*` 闭集，**不引入新键**；与 `task.cancel`（`canceled`）**不重叠**——同一终态只写一个动作；执行者是**系统**（`actor_type = system`）；`TC-AUDIT-TASK-6` ~ `TC-AUDIT-TASK-8` **16 条新断言**（族内 **8 组 / 29 条**）全通过；`check_audit_coverage.py` **101 项**检查 PASS（§5 行数 **52** / 已落地 **45** / 未落地 **7**）；台账 **144 → 145** 条（`C-01` ~ `C-151`）、未决仍 **11** 条（OI-01 ~ OI-09 已裁决、OI-10 ~ OI-11 未裁决） | ✅ **PASS**（**M4-5 仍未验收**——闭集缺项已补，**实栈动态对账**未做） |
 
 **总评：50 项全部 PASS，0 项 FAIL，0 项受限跳过。**
 
@@ -5793,15 +5794,148 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
-## 52. 相关文档
+## 52. V-51 OI-09 裁决与任务终态审计落地（C-151）
+
+### 52.1 这一轮要闭合的是什么
+
+[OI-09](./docs/open-issues.md) 登记的是一个**闭集缺项**——它的形状与 OI-08 登记的
+那 13 个**不是同一类**：
+
+| 形状                 | 表现                                      | 机检能不能看见                        |
+| -------------------- | ----------------------------------------- | ------------------------------------- |
+| **闭集里有、没写**   | §5 列了动作，代码里没有写入位             | 能（AC-6 反向：说「已落地」却找不到） |
+| **闭集缺项**（本轮） | §5 里**根本没有**这个动作名——代码里也没写 | **不能**——AC-7 是**逆向**检查         |
+
+AC-7 只保证"代码里出现的动作名必须在闭集里"，它**查不出**"该留痕的事没留痕"。
+于是任务执行的终态迁移（`running` → `succeeded` / `failed` / `timeout`）成了
+**机检全绿、缺口却在闭集之外**的一处空白：「某个异步任务失败了」这件事在
+`audit_events` 里**查不到**。
+
+裁决见 [C-151](./docs/conflict-ledger.md)。
+
+### 52.2 裁决：候选 A —— §5 新增 `task.finish`
+
+| 候选  | 结论                                                  | 理由                                                                                                                                                                     |
+| ----- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **A** | **采纳** —— §5 新增 `task.finish`                     | 与 `task.create` / `task.cancel` **同一处写入、同一事务**；`detail` 沿用现有 `task.*` 闭集，**不引入新键**；闭集只 **+1**                                                |
+| **B** | 驳回 —— 并入 `call_records`                           | `call_records` **不是** append-only 审计、没有 `actor_type`；**超时**在调用流水里**没有对应行**——恰恰是最需要留痕的那一类                                                |
+| **C** | 驳回 —— 只给 `failed` / `timeout` 加 `task.terminate` | `succeeded` **也是**写操作，不写就等于给 A-01 开口子；`call_id` 为空的任务无从追溯；`duration_ms` 是**新 detail 键**，且其口径（受理到终结 vs 受理到执行）**没人裁决过** |
+
+三条**边界**同时定死（写在 §7 里，不只写在裁决里）：
+
+- **与 `task.cancel` 不重叠**：`canceled` 是**人**取消的，已由 `task.cancel` 留痕。
+  同一个终态只写一个动作——把执行失败记成 `task.cancel` 会让"**人**取消了任务"
+  这句话变成假的。
+- **执行者是系统**：`actor_type = system`（走 `principal_type = internal` 的平台内部
+  上下文），不是某个用户的请求。
+- **代价明写**：审计写入量随任务量**线性增长**——每个任务两条（受理一条、终结一条）。
+  这是 A-01 的应有之义，保留期同为 365 天。
+
+### 52.3 实现
+
+| 文件                                                                   | 改了什么                                                                                                             |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `packages/task-runtime/src/domain/task-lifecycle.ts`                   | 新增 `EXECUTION_FINAL_TASK_STATUSES`（`succeeded` / `failed` / `timeout`）——**执行侧**达成的终态，与 `canceled` 分开 |
+| `packages/task-runtime/src/infrastructure/postgres-task.repository.ts` | `transition()` 在 `applied` 为真且目标态属于这三种时**同事务**写 `task.finish`；`error_code` 取不到写 `null`（A-42） |
+
+两条不变量照抄 `task.cancel` 的既有纪律：
+
+- **没有状态变更就没有事件**：乐观锁未命中（取消与自然完成抢写时**只有一方成功**）
+  ⇒ **不写**审计。没迁移成的那一方**什么也没发生**。
+- **审计与业务写同事务**（A-03）：审计写失败 → 状态迁移一起回滚。
+
+### 52.4 契约测试
+
+`packages/task-runtime/test/postgres-task-audit.test.ts` 新增 **3 组 / 16 条断言**：
+
+| 组                | 断言                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TC-AUDIT-TASK-6` | `succeeded` / `failed` / `timeout` → 写 `task.finish`；乐观锁未命中 → **不写**；`running` → 不写；`canceled` → 写的是 `task.cancel`（**不重叠**）；只改 `progress` → 不写 |
+| `TC-AUDIT-TASK-7` | `detail` **恰好**两个键（`task_status` / `error_code`）；成功终态写 `null`（A-42）；失败终态按原值；超时写 `30009`；`resource_type = task`                                |
+| `TC-AUDIT-TASK-8` | 状态更新与审计 INSERT 在**同一个事务**里；审计写失败 → 回滚；内部上下文 → `actor_type = system`；租户与项目取自执行上下文                                                 |
+
+族内合计 **8 组 / 29 条断言**，全部通过。
+
+### 52.5 文档侧同步
+
+| 文件                                           | 改了什么                                                                                                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `docs/conflict-ledger.md`                      | **新增 C-151**；台账 **144 → 145** 条（`C-01` ~ `C-151`）；C-146 行补**复核注**（当时的口径 51 / 44 / 7 已被 C-151 更新）            |
+| `docs/open-issues.md`                          | OI-09 **已裁决**（补「裁决」与「落地位置」两行）；条数仍 **11**（已裁决 **9**）；头部口径与 §15 计数同步                             |
+| `docs/platform/audit-events.md`                | §5 新增 `task.finish` 行（闭集 **51 → 52**、已落地 **44 → 45**）；§6 补 `task.*` 键组说明；§7 补「`task.finish` 的语义」；§11 补一条 |
+| `docs/roadmap/milestones.md`                   | §5 的 OI-09 口径提醒改为「**已裁决并落地**」；§5.6 的 M4-5 行同步计数                                                                |
+| `docs/engineering/testing/contract-testing.md` | §11.28 的 `TC-AUDIT-TASK-*` 扩到 `TASK-8`（**8 组 / 29 条断言**）；规则 **CT-128** 的闭集大小与"没发生就不留痕"同步                  |
+| `docs/README.md` / `README.md`                 | 台账 / 未决计数与 OI-09 行同步；根 README 的「当前状态」模板由 `sync_doc_stats.py` 改写                                              |
+| `tools/contract-check/sync_doc_stats.py`       | 根 README「当前状态」模板补上任务终态审计这一条                                                                                      |
+
+### 52.6 复现
+
+```bash
+node node_modules/jest/bin/jest.js packages/task-runtime   # 8 套件 / 95 条全过
+python tools/contract-check/check_audit_coverage.py        # 闭集对账：52 行 / 45 已落地 / 7 未落地 / 101 项
+python tools/contract-check/check_ledger_entry.py         # 台账 145 条 / 0 悬空
+python tools/contract-check/check_open_issues.py          # 11 条 / 233 校验项全过
+python docs/_lint_docs.py                                 # 链接与规则编号自检
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+**实际输出**（一键门禁，`--skip-docker`）：
+
+```
+<<< PASS  L0  文档体系一致性
+<<< PASS  V1-8 契约一致性（含样例语料）
+<<< PASS  V5  Schema 镜像零漂移
+<<< PASS  M0-6 OpenAPI 离线校验
+<<< PASS  M0-12 控制台字段覆盖率
+<<< PASS  VS-C1~C3 控制台主题机检
+<<< PASS  AI-C7 旧路径清零
+<<< PASS  M0-15 裁决台账完整性
+<<< PASS  B4-① 归档逐字节 + 迁移覆盖
+<<< PASS  OQ-1~5 未决问题台账完整性
+<<< PASS  RM-1~7  资源模型一致性
+<<< PASS  CS-1~6  本地编排一致性
+<<< PASS  NM-1~6 迁移链一致性
+<<< PASS  ID-1~5  ID 前缀一致性
+<<< PASS  PM-1~4  权限矩阵一致性
+<<< PASS  MC-1~7  指标目录闭集一致
+<<< PASS  SS-1~6  文档规模统计一致
+<<< PASS  RET-1~9 保留期清理一致性
+<<< PASS  AC-1~8  审计动作闭集对账
+<<< PASS  KT-1~8  k6 脚本静态自检
+<<< PASS  S1  生成物零漂移
+<<< PASS  S1  ESLint
+<<< PASS  S1  ESLint 插件规则自测
+<<< PASS  S1  Prettier
+<<< PASS  S1  TypeScript
+<<< PASS  S2  构建
+<<< PASS  S3  单元测试
+<<< PASS  S3  覆盖率门槛
+<<< PASS  S3  控制台单元测试（Vitest）
+
+======================================================================
+门禁汇总：通过 29 项，失败 0 项
+======================================================================
+```
+
+**退出码**：0
+
+**结论**：**PASS**。本轮**改了代码**——补的是闭集里**本就没有**的那一项：
+`task.finish` 由任务仓储**同事务**写入，detail 沿用既有闭集，契约测试断言
+「动作名 + `resource_type` + detail 键集合 + 同事务 + 没发生就不留痕」。
+**M4-5 本身仍未验收**——闭集缺项已补，**实栈动态对账**（抓一天的真实写操作与
+`audit_events` 比对）**至今未做**，里程碑 §5.6 的判定**仍是 ⚠️ 部分**。
+
+---
+
+## 53. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 144 条冲突与唯一落点（**C-01 ~ C-150**）
-- [未决问题台账](docs/open-issues.md) —— 11 条登记（**OI-01 ~ OI-08 已裁决**、**OI-09 ~ OI-11 未裁决**；条目一律保留以留痕）
+- [冲突裁决台账](docs/conflict-ledger.md) —— 145 条冲突与唯一落点（**C-01 ~ C-151**）
+- [未决问题台账](docs/open-issues.md) —— 11 条登记（**OI-01 ~ OI-09 已裁决**、**OI-10 ~ OI-11 未裁决**；条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）
 - [ADR-0019 适配器宿主进程与内部 RPC](docs/adr/0019-adapter-host-process-and-internal-rpc.md) —— 适配器的进程归属 / 内部 RPC 形状 / 超时只算一次

@@ -37,6 +37,20 @@ export const TERMINAL_TASK_STATUSES: readonly TaskStatus[] = [
   "timeout",
 ];
 
+/**
+ * 由**执行侧**达成的终态（OI-09 → C-151 裁决）。
+ *
+ * `canceled` **不在**这里：它是**人**取消的，由 `task.cancel` 留痕；
+ * `succeeded` / `failed` / `timeout` 是执行器把任务推进到终态时达成的，
+ * 由 `task.finish` 留痕。两者**不重叠**——同一个终态只写一个动作，
+ * 写两个就是同一件事被记了两遍（其中一个必然在说谎）。
+ */
+export const EXECUTION_FINAL_TASK_STATUSES: readonly TaskStatus[] = [
+  "succeeded",
+  "failed",
+  "timeout",
+];
+
 /** 任务生命周期上限：24 小时（I-14）。 */
 export const TASK_MAX_LIFETIME_MS = 86_400_000;
 

@@ -112,7 +112,7 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 
 命名规则：`<resource>.<verb>`，全小写，下划线分词。保留期统一取 `platform_settings.retention.default` 的 `audit_events_days`（默认 **365 天**）。
 
-本表共 **51** 个 action，是**闭集**（A-12 / A-43）。
+本表共 **52** 个 action，是**闭集**（A-12 / A-43）。
 
 | 列             | 含义                                                                                                   |
 | -------------- | ------------------------------------------------------------------------------------------------------ |
@@ -160,6 +160,7 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `agent.debug_invoke`        | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/debug`                                                                                       | user                  | call          | 是                              | 365 天 |
 | `task.cancel`               | 是         | `POST /v1/tasks/{task_id}/cancel`                                                                                                              | user                  | task          | 是                              | 365 天 |
 | `task.create`               | 是         | `POST /v1/projects/{project_id}/agents/{agent_id}/invoke`（异步受理分支）                                                                      | user / agent          | task          | 是                              | 365 天 |
+| `task.finish`               | 是         | 任务执行器（`packages/task-runtime` 执行侧：`apps/worker-task` 与 `apps/api` 内置轮询器，无 HTTP 端点）                                        | system                | task          | 是                              | 365 天 |
 | `alert_rule.create`         | 是         | `POST /v1/projects/{project_id}/alert-rules`                                                                                                   | user                  | alert_rule    | 是                              | 365 天 |
 | `alert_rule.update`         | 是         | `PATCH /v1/projects/{project_id}/alert-rules/{rule_id}`                                                                                        | user                  | alert_rule    | 是                              | 365 天 |
 | `alert_rule.delete`         | 是         | `DELETE /v1/projects/{project_id}/alert-rules/{rule_id}`                                                                                       | user                  | alert_rule    | 是                              | 365 天 |
@@ -187,9 +188,11 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 人工台账）：`是` = 代码里有人写，`否` = 闭集里列着但**没有代码路径会写它**。
 调用族（`agent.invoke` / `agent.debug_invoke`）由调用链落地（见 [A-41](#规则-a-41)）；
 `task.create` / `task.cancel` / `credential.used` / `orchestration.validate` /
-`authorization.denied` / `tenant_boundary.violation` 在 M4-5 这一轮补齐。
+`authorization.denied` / `tenant_boundary.violation` 在 M4-5 这一轮补齐；
+`task.finish` 由 C-151（OI-09）补齐——任务执行的**终态迁移**此前是**闭集缺项**
+（§5 里**根本没有**对应动作名，机检的逆向检查照不到）。
 
-截至当前，51 个 action 里 **44 个已落地**、**7 个未落地**
+截至当前，52 个 action 里 **45 个已落地**、**7 个未落地**
 （`tenant.create` / `tenant.update` / `tenant.suspend` / `project.archive` /
 `agent.archive` / `deployment.create` / `deployment.delete`）——这 7 个在 65 个操作的
 对外契约里**没有对应端点**，因此它们既不会被触发，也**不应该**被实现：没有端点的
@@ -295,6 +298,10 @@ DDL 定义（`docs/data/database-ddl.sql`）：
 | `tenant_boundary.violation`                        | `expected_tenant_id`、`actual_tenant_id`、`resource_type`、`resource_id`                                                                                              |
 | `system.retention.cleanup`                         | `table`、`deleted`                                                                                                                                                    |
 
+> `task.*` 这一组目前覆盖**三个**动作：`task.create` / `task.cancel` / `task.finish`（C-151 新增）。
+> 三个动作的 `detail` **键集合完全一样**——这是 A-42 的闭集要求，所以 `task.finish`
+> **没有引入任何新键**：状态沿用 `task_status`，错误码沿用 `error_code`。
+
 **规则 A-16**：`detail` 中**禁止**出现：明文密钥、Token、请求体 / 响应体原文、用户 PII（姓名 / 邮箱 / 手机号）、密钥服务返回的密钥名。
 
 **规则 A-39**（C-81）：写入前的**脱敏管线**按**精确键名**放行 `key_prefix`——白名单只有这一个键。
@@ -321,7 +328,7 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 省略键会让"这个字段当时取不到"与"这个字段根本不存在"从审计流水里**分不出来**，
 检索时只能靠猜。三处典型：
 
-- `task.create` / `task.cancel` 的 `error_code`：任务没有错误码时写 `null`；
+- `task.create` / `task.cancel` / `task.finish` 的 `error_code`：任务没有错误码时写 `null`——成功终态（`succeeded`）恒为 `null`；
 - `authorization.denied` 的 `target_resource_id`：端点不指向具体实例时写 `null`；
 - `tenant_boundary.violation` 的 `actual_tenant_id`：跨租户命中时写 `null`——
   RLS 下**看不见**别的租户的行，所以"实际租户"**查不到**（C-64）。这不是实现偷懒，
@@ -377,7 +384,7 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
 "某表全平台共删多少行"由作业的运行汇总给出，不落在审计表里。
 `detail` **只有** `table` 与 `deleted` 两个键——清理 0 行也写（区分"作业没跑"与"确实没数据"）。
 
-**任务动作的语义**（C-146 落地）：
+**任务动作的语义**（C-146 落地；`task.finish` 由 C-151 落地）：
 
 - `task.create` 与 `task.cancel` 由 `packages/task-runtime/src/infrastructure/postgres-task.repository.ts`
   写入，**与 `tasks` 行同事务**（A-03）——审计写失败 → 任务行一起回滚。
@@ -389,6 +396,29 @@ OpenAPI 描述、审计动作枚举与检索口径；而 bootstrap 凭证在**�
   与 `deployment.enable` 的"目标态幂等命中时不写审计"同一口径。
   迁到 `running` 之类的非取消态也**不写** `task.cancel`——动作名与实际发生的事对不上，
   比不写更糟。
+
+**`task.finish` 的语义**（C-151 裁决 · OI-09）：
+
+- **覆盖执行侧达成的三种终态**：`succeeded` / `failed` / `timeout`。
+  它们都由执行器把任务从 `pending` / `running` 推进到终态时达成，
+  因此 `task_status` 取**终态本身**（`succeeded` / `failed` / `timeout`）。
+- **与 `task.cancel` 不重叠**：`canceled` 是**人**取消的，走 `task.cancel`——
+  同一个终态只写一个动作。写两个就是同一件事被记了两遍，其中一个必然在说谎。
+  把执行失败记成 `task.cancel` 尤其危险：那会让"人取消了任务"这句话变成假的。
+- **写入点与 `task.create` / `task.cancel` 同一处**（任务仓储的 `transition()`），
+  **同一个事务**（A-03）——审计写失败 → 状态迁移一起回滚。
+  放在仓储而不是执行器（应用层）的原因与 A-41 相同：**只有持有事务的那一层**
+  能保证「审计写失败 → 业务写回滚」。
+- **执行者是系统**（`actor_type = system`）：终态由后台执行器 / 轮询器达成，
+  走的是平台内部上下文（`principal_type = internal`），不是某个用户的请求。
+- `error_code` 取迁移补丁里的错误码：`failed` 是平台错误码、`timeout` 是 `30009`、
+  `succeeded` 恒为 `null`（A-42：取不到写 `null`，**不省略键**）。
+- **没有状态变更就没有事件**：乐观锁未命中（取消与自然完成抢写时只有一方成功）
+  时**不写** `task.finish`——**没有迁移成的那一方没有发生任何事**。
+- **代价（明写出来，不藏）**：审计写入量随任务量**线性增长**——每个任务多一条
+  （`succeeded` 一条）。这是 A-01「所有写操作 100% 留痕」的应有之义，
+  与 `task.create` 同口径（一个任务本来就是**两条**：受理一条、终结一条）。
+  保留期同为 365 天。
 
 **凭证使用动作的语义**（C-146 落地）：
 
@@ -599,8 +629,9 @@ stateDiagram-v2
 - [x] `dead_lettered` 的行有 `dead_lettered_at`，不是从 `created_at` 推的。
 - [x] 调用族审计的 `detail` 只剩 `call_kind` / `result` / `duration_ms` / `biz_code`（A-15 白名单裁剪）。
 - [x] 每个 action 都能在 §5 查到「是否已落地」与「触发端点」两列，且**逐行机检**（A-43 / AC-1 ~ AC-8）。
-- [x] §5 的 action 闭集共 **51** 个：**44 个已落地**、**7 个未落地**（无对外端点，刻意不实现）。
+- [x] §5 的 action 闭集共 **52** 个：**45 个已落地**、**7 个未落地**（无对外端点，刻意不实现）。
 - [x] `detail` 取不到的值写 `null`、**不省略键**（A-42）。
 - [x] `authorization.denied` / `tenant_boundary.violation` 在**拒绝路径**上、**抛错之前**留痕（RP-12 / AS-06）。
 - [x] `task.create` / `task.cancel` / `credential.used` 的审计与业务写**同事务**（A-03）。
+- [x] `task.finish` 覆盖 `succeeded` / `failed` / `timeout` 三种**执行侧**终态，与 `task.cancel`（`canceled`）**不重叠**（C-151 / OI-09）。
 - [x] `orchestration.validate` 的 `detail` 是**空对象**，不记录校验输入（A-13）。

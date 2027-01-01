@@ -28,6 +28,7 @@ import type {
   TaskScopeResolver,
   TaskTransitionPatch,
 } from "../application/task.repository";
+import { EXECUTION_FINAL_TASK_STATUSES } from "../domain/task-lifecycle";
 
 /** `task.*` 审计详情的**闭集**键（`docs/platform/audit-events.md` §6）。 */
 const TASK_AUDIT_DETAIL_KEYS = ["task_status", "error_code"] as const;
@@ -235,6 +236,22 @@ export class PostgresTaskRepository extends TenantRepository implements TaskRepo
         await this.insertAudit(client, ctx, "task.cancel", taskId, {
           task_status: patch.status,
           error_code: null,
+        });
+      }
+
+      // `task.finish` 覆盖**执行侧**达成的三种终态（OI-09 → C-151 裁决）：
+      // `succeeded` / `failed` / `timeout`。与 `task.cancel` **不重叠**——
+      // `canceled` 是**人**取消的，走 `task.cancel`，这里不再重复写一遍。
+      if (
+        applied &&
+        patch.status !== undefined &&
+        EXECUTION_FINAL_TASK_STATUSES.includes(patch.status)
+      ) {
+        await this.insertAudit(client, ctx, "task.finish", taskId, {
+          task_status: patch.status,
+          // 取不到就写 `null`、**不省略键**（A-42）：成功终态没有错误码，
+          // 省略键会让"当时没有错误码"与"当时没记错误码"分不出来。
+          error_code: patch.error_code ?? null,
         });
       }
       return applied;
