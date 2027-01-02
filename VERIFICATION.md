@@ -5927,15 +5927,176 @@ bash tools/contract-check/run_all_gates.sh --skip-docker
 
 ---
 
-## 53. 相关文档
+## 53. V-52 OI-11 裁决与平台路由开销测量载体落地（C-152）
+
+### 53.1 这一轮要闭合的是什么
+
+[OI-11](./docs/open-issues.md) 登记的是一条**从没被测过一次**的硬指标——
+[M2-2 平台路由开销 p99 < 50ms](./docs/roadmap/milestones.md)，口径是
+「**网关入站 → 转发出去**的差值」。它的形状与 OI-08 / OI-09 不同：
+
+| 形状                      | 表现                                                     | 机检能不能看见                        |
+| ------------------------- | -------------------------------------------------------- | ------------------------------------- |
+| 闭集缺项（OI-08 / OI-09） | §5 里**根本没有**这个动作名                              | 能（AC-6 反向：说「已落地」却找不到） |
+| **测量载体缺项**（本轮）  | 仓库里**没有任何一处**能产出这个差值——连一个时间戳都没有 | **不能**——没有载体，就没有可比数字    |
+
+三个「没有」叠在一起：k6 脚本的场景表里**没有**对应场景、调用链上**没有**
+「网关入站」与「转发出去」两个时刻、[验收标准 §3](./docs/engineering/testing/acceptance-criteria.md)
+里 M2-2 的「关联用例」**那一栏是空的**。于是 M2 的出口判定**不能**靠
+「其余 9 条都过了」来交差——这一条不是「暂时没测」，是**没人测过**。
+
+裁决见 [C-152](./docs/conflict-ledger.md)。
+
+### 53.2 裁决：候选 A —— 补埋点，载体是**响应头**
+
+| 候选  | 结论                                                            | 理由                                                                                                                          |
+| ----- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| **A** | **采纳** —— 打「网关入站 → 转发出去」两个时刻，差值经响应头交出 | 差值是 M2-2 的**本义**；两个时刻取自**同一条调用链**，口径可控；**不新增数据库列、不需要迁移**                                |
+| **B** | 驳回 —— 与 M2-1 的 `call_records.duration_ms` **共用**一个字段  | 那个字段是「平台 → 智能体」的 HTTP 往返耗时，**含**智能体耗时；共用会把「端到端扣减自报耗时」与「平台纯开销」**混成一条口径** |
+| **C** | 驳回 —— 不单独测，把 M2-2 判成 M2-1 的**上界推论**              | 端到端 p99 < 500ms 蕴含平台开销 < 500ms，但**证不出** 50ms 那条更严的判据，只能记「未验收」——等于把判据**放宽**（违反 AC-14） |
+
+三条**边界**同时定死（写在 C-152 与 [契约测试 §11.31](./docs/engineering/testing/contract-testing.md) 里，不只写在裁决里）：
+
+- **测量窗口不含智能体耗时**：终点取在**转发给智能体之前**——转发发生在智能体
+  开始干活**之前**，所以这个窗口**天然**只有平台自己的开销（认证 / 限流 / 选路 /
+  凭据解析 / 组装请求）。
+- **缺省即「未测量」，不得当成 `0`**：没有「网关入站」这个时刻的入口（后台任务
+  执行器、编排里的 agent 节点）**不产出**这个数字。把「没测」写成 `0` 会让 M2-2 的
+  p99 **凭空多出一批 0**——数字反而更好看，而实际上**一条都没测过**。
+- **载体存在 ≠ 指标已验收**：载体落地只让这条指标**可测**，p99 < 50ms 的**实栈
+  结论**仍需**验收档位**的运行环境，M2-2 因此记 **⚠️ 部分**而不是 ✅。
+
+### 53.3 实现
+
+| 文件                                                                 | 改了什么                                                                                                                                                                                                        |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/tenancy/src/index.ts`                                      | `RequestContext` 新增**可选**的 `received_at_ms`——缺省表示「未测量」，**不是** `0`                                                                                                                              |
+| `apps/api/src/interface/http/request-meta.ts`                        | `RequestMeta` 新增**必填**的 `received_at_ms`；`buildRequestMeta(headers, now = () => Date.now())` 把时钟作为**第一个**动作（入站时刻越晚取，平台自己的处理时间越被排除在窗口外）                               |
+| `apps/api/src/interface/http/request-meta.middleware.ts`             | 中间件是请求进入网关的**第一站**，入站打点就落在这里                                                                                                                                                            |
+| `apps/api/src/interface/auth/auth.guard.ts`                          | 把 `requestMeta.received_at_ms` 装配进 `ctx`（中间不能丢）                                                                                                                                                      |
+| `apps/api/src/application/authorization/authorization.service.ts`    | `RequestIdentity` 新增**可选**的 `received_at_ms`，两个装配路径（`authorize` / `authorizeTenant`）都透传                                                                                                        |
+| `packages/agent-runtime/src/application/agent-invocation.service.ts` | `InvocationOutcome` 新增**可选**的 `route_overhead_ms`；`execute()` 在 `attempt.send()` **之前**取时刻算差值；构造器新增第 6 个参数 `now`（**可注入的时钟**，两个时刻必须同钟，否则差值里混进机器间的时钟偏移） |
+| `apps/api/src/application/runtime/invoke-agent.usecase.ts`           | `SyncInvocationResult` 透传 `route_overhead_ms`；**幂等快照只存业务结果**（`persistableResult()`）——重放不得回放出一个「没有发生的开销」                                                                        |
+| `apps/api/src/interface/runtime/invoke.controller.ts`                | 同步调用的 200 响应回带 `X-Platform-Route-Overhead-Ms`；**异步受理 / 幂等重放 / 流式端点一律不带**（响应发出时都还没有发生转发）                                                                                |
+| `docs/contracts/openapi.yaml`                                        | 声明 `XPlatformRouteOverheadMs` 响应头组件，并挂到 `invokeAgent` 的 200 响应上                                                                                                                                  |
+| `capacity/k6-agentvisor.js`                                          | 新增 `steady_route_overhead` 场景（`constant-arrival-rate`）+ `visor_route_overhead_ms` / `_errors` / `_calls` 三个指标，`p(99)<50` 与 `rate<0.01` 阈值                                                         |
+| `tools/contract-check/check_k6_script.py`                            | KT-3 的 `THRESHOLD_MAP` 增加「平台路由开销 → `visor_route_overhead_ms`（latency）/ `visor_route_overhead_errors`（error）」两条映射                                                                             |
+
+### 53.4 契约测试
+
+两个新文件，**14 条断言**：
+
+| 编号              | 断言                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------ |
+| `TC-ROUTE-OVH-1`  | `route_overhead_ms` = **转发出去**的时刻 − **网关入站**的时刻                                                |
+| `TC-ROUTE-OVH-2`  | 上下文**没有**入站时刻 → `route_overhead_ms` 是 `undefined`，**不是 `0`**                                    |
+| `TC-ROUTE-OVH-3`  | 智能体耗时 5s 时，路由开销**仍是** 50ms（窗口不含智能体耗时），而端到端耗时**确实**含那 5s——两个口径互不干扰 |
+| `TC-ROUTE-OVH-4`  | `buildRequestMeta` 的 `received_at_ms` 就是**注入的**时钟                                                    |
+| `TC-ROUTE-OVH-5`  | `RequestMetaMiddleware` 把 `received_at_ms` 挂到 `req.requestMeta`                                           |
+| `TC-ROUTE-OVH-6`  | `AuthGuard` 把 `received_at_ms` 装配进 `ctx`                                                                 |
+| `TC-ROUTE-OVH-7`  | `AuthorizationService.authorizeTenant` 同样把它写进 `ctx`（租户作用域端点）                                  |
+| `TC-ROUTE-OVH-8`  | 同步调用 200 **带** `X-Platform-Route-Overhead-Ms`，值与用例返回值一致                                       |
+| `TC-ROUTE-OVH-9`  | 异步受理**不带**这个头（请求内还没转发）                                                                     |
+| `TC-ROUTE-OVH-10` | 用例没给出测量值 → **不带**这个头（**不是 `0`**）                                                            |
+| `TC-ROUTE-OVH-11` | 首次调用量出开销，但**幂等快照里只有业务结果**；重放**不返回**测量值（重放没有发生转发）                     |
+| `TC-ROUTE-OVH-12` | 流式端点**不带**这个头（响应头在转发前就发出去了）                                                           |
+
+`packages/agent-runtime/test/route-overhead.test.ts` 盯**口径**，
+`apps/api/test/runtime/route-overhead.test.ts` 盯**载体**——「差值算得对不对」与
+「差值带不带进响应」是两件事，前者算错口径，后面的压测数字**全是错的**。
+
+### 53.5 文档侧同步
+
+| 文件                                              | 改了什么                                                                                                                                                 |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/conflict-ledger.md`                         | **新增 C-152**；台账 **145 → 146** 条（`C-01` ~ `C-152`）；§4 的范围与头部口径同步                                                                       |
+| `docs/open-issues.md`                             | OI-11 **已裁决**（补「裁决」与「落地位置」两行，保守默认行补「裁决后」的口径，解除条件改为**部分满足**）；头部口径与 §15 计数同步                        |
+| `docs/roadmap/milestones.md`                      | §3.2 的 M2-2 口径改为「载体已就位 / 实栈结论未做」；§3.5 补载体行与口径提醒；§3.6 的 M2-2 由 **❌ 未达标 → ⚠️ 部分**，并把「两条候选解法」替换成裁决结果 |
+| `docs/engineering/capacity-testing.md`            | §6.1 取值表加 `steady_route_overhead`；§6.2 场景表加一行（`constant-arrival-rate` / M2-2）；§7 性能基线表加一行（p99 < 50ms / 错误率 < 1% / M2-2）       |
+| `docs/engineering/testing/acceptance-criteria.md` | M2-2 行的「执行方式」与「关联用例」补上载体与 `TC-ROUTE-OVH-1` ~ `12`；并加一条说明：**载体已就位 / 实栈结论未做 / M2-2 记 ⚠️ 部分**                     |
+| `docs/engineering/testing/contract-testing.md`    | 新增 **§11.31**（口径 / 载体两栏的分工 + 12 条断言表 + 规则 **CT-131**）；§13.2 编号表、checklist、§17 的台账范围同步；§12 的台账行数由 139 同步为 146   |
+| `docs/contracts/api-index.md`                     | §8.2 响应头清单加 `X-Platform-Route-Overhead-Ms`；§8.3 说明它是**测量载体**而不是链路标识                                                                |
+| `docs/README.md` / `README.md`                    | 台账 / 未决计数与 OI-11 行同步；根 README 的「当前状态」模板由 `sync_doc_stats.py` 改写                                                                  |
+| `tools/contract-check/sync_doc_stats.py`          | 根 README「当前状态」模板补上平台路由开销测量载体这一条                                                                                                  |
+
+### 53.6 复现
+
+```bash
+node node_modules/jest/bin/jest.js packages/agent-runtime/test/route-overhead.test.ts apps/api/test/runtime/route-overhead.test.ts
+python tools/contract-check/check_k6_script.py        # 场景 8 个（含 steady_route_overhead）/ 阈值键 16 个
+python tools/contract-check/check_ledger_entry.py    # 台账 146 条 / 重复 0 / 悬空 0
+python tools/contract-check/check_open_issues.py     # 11 条（已裁决 10 / 未裁决 1）/ 239 校验项全过
+python docs/_lint_docs.py                            # 链接与规则编号自检
+bash tools/contract-check/run_all_gates.sh --skip-docker
+```
+
+**新用例的实际输出**：
+
+```
+PASS packages/agent-runtime/test/route-overhead.test.ts
+PASS apps/api/test/runtime/route-overhead.test.ts
+
+Test Suites: 2 passed, 2 total
+Tests:       14 passed, 14 total
+```
+
+**实际输出**（一键门禁，`--skip-docker`）：
+
+```
+<<< PASS  L0  文档体系一致性
+<<< PASS  V1-8 契约一致性（含样例语料）
+<<< PASS  V5  Schema 镜像零漂移
+<<< PASS  M0-6 OpenAPI 离线校验
+<<< PASS  M0-12 控制台字段覆盖率
+<<< PASS  VS-C1~C3 控制台主题机检
+<<< PASS  AI-C7 旧路径清零
+<<< PASS  M0-15 裁决台账完整性
+<<< PASS  B4-①  归档逐字节 + 迁移覆盖
+<<< PASS  OQ-1~5 未决问题台账完整性
+<<< PASS  RM-1~7  资源模型一致性
+<<< PASS  CS-1~6  本地编排一致性
+<<< PASS  NM-1~6  迁移链一致性
+<<< PASS  ID-1~5  ID 前缀一致性
+<<< PASS  PM-1~4  权限矩阵一致性
+<<< PASS  MC-1~7  指标目录闭集一致
+<<< PASS  SS-1~6  文档规模统计一致
+<<< PASS  RET-1~9 保留期清理一致性
+<<< PASS  AC-1~8  审计动作闭集对账
+<<< PASS  KT-1~8  k6 脚本静态自检
+<<< PASS  S1  生成物零漂移
+<<< PASS  S1  ESLint
+<<< PASS  S1  ESLint 插件规则自测
+<<< PASS  S1  Prettier
+<<< PASS  S1  TypeScript
+<<< PASS  S2  构建
+<<< PASS  S3  单元测试
+<<< PASS  S3  覆盖率门槛
+<<< PASS  S3  控制台单元测试（Vitest）
+
+======================================================================
+门禁汇总：通过 29 项，失败 0 项
+======================================================================
+```
+
+**退出码**：0
+
+**结论**：**PASS**。本轮**改了代码**——补的是这条指标**从来没有过**的东西：
+两个时刻（网关入站 / 转发出去）与它们之间的差值，差值经响应头交出，k6 场景
+`steady_route_overhead` 按 `p(99)<50` 收口。**M2-2 本身仍未验收**——载体已就位，
+**实栈 p99 结论仍未产出**（那需要**验收档位**的运行环境，与 [OI-10](./docs/open-issues.md)
+是**同类环境前提**、**不同指标**），里程碑 §3.6 的判定因此**仍是 ⚠️ 部分**。
+
+---
+
+## 54. 相关文档
 
 - [文档体系索引](docs/README.md) —— 真源矩阵、变更流程、门禁不变量
 - [工程规范](docs/engineering/engineering-standards.md) —— 分层依赖与 **ES-01 ~ ES-95**；§2.4 是共享数据访问层（`packages/db`）的落地口径
 - [CI/CD 流水线](docs/engineering/ci-cd.md) —— 门禁在流水线中的位置与阻塞级别
 - [验收标准](docs/engineering/testing/acceptance-criteria.md) —— M0~M5 的逐条验收判据
 - [契约测试规范](docs/engineering/testing/contract-testing.md) —— `TC-*` 用例编号、断言判据与 `CT-*` 规则
-- [冲突裁决台账](docs/conflict-ledger.md) —— 145 条冲突与唯一落点（**C-01 ~ C-151**）
-- [未决问题台账](docs/open-issues.md) —— 11 条登记（**OI-01 ~ OI-09 已裁决**、**OI-10 ~ OI-11 未裁决**；条目一律保留以留痕）
+- [冲突裁决台账](docs/conflict-ledger.md) —— 146 条冲突与唯一落点（**C-01 ~ C-152**）
+- [未决问题台账](docs/open-issues.md) —— 11 条登记（**OI-01 ~ OI-09、OI-11 已裁决**、**OI-10 未裁决**；条目一律保留以留痕）
 - [ADR-0017 编排 DSL 版本演进与 Temporal workflow 版本固定](docs/adr/0017-orchestration-dsl-version-and-workflow-pinning.md) —— OI-05 的裁决（DSL 版本即 workflow 版本）
 - [ADR-0018 告警引擎的评估循环与指标数据源](docs/adr/0018-alert-engine-evaluation-loop-and-metric-source.md) —— OI-06 的裁决（平台查询路径 + 独立进程评估）
 - [ADR-0019 适配器宿主进程与内部 RPC](docs/adr/0019-adapter-host-process-and-internal-rpc.md) —— 适配器的进程归属 / 内部 RPC 形状 / 超时只算一次

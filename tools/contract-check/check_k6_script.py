@@ -195,6 +195,10 @@ THRESHOLD_MAP = (
     ("智能体目录读（列表", "http_req_duration{scenario:m1_read}", "latency"),
     ("智能体目录读（列表", "visor_read_errors", "error"),
     ("智能体目录读（详情", "http_req_duration{scenario:m1_read}", "latency"),
+    # M2-2 平台路由开销（C-152 / OI-11）：脚本的 `visor_route_overhead_ms`
+    # 与 §7「平台路由开销」行的 p99 上限（50 ms）必须一致。
+    ("平台路由开销", "visor_route_overhead_ms", "latency"),
+    ("平台路由开销", "visor_route_overhead_errors", "error"),
 )
 
 # 脚本调用的端点：(方法, openapi 路径, 脚本里必须出现的字面量片段)

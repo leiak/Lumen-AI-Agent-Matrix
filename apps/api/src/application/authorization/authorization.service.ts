@@ -40,6 +40,13 @@ export interface RequestIdentity {
   readonly request_id: string;
   /** W3C `traceparent`；缺省时下游不传播（不伪造）。 */
   readonly traceparent?: string;
+  /**
+   * **网关入站时刻**（Unix 毫秒）；缺省时不测量平台路由开销。
+   *
+   * M2-2 的测量起点（C-152 / OI-11）。缺省**不得**当成 `0`——
+   * "没有测量"与"测出 0 毫秒"是两回事。
+   */
+  readonly received_at_ms?: number;
 }
 
 /** 装配出来的上下文 + 主体。 */
@@ -72,6 +79,8 @@ export class AuthorizationService {
       trace_id: identity.trace_id,
       request_id: identity.request_id,
       traceparent: identity.traceparent,
+      // M2-2 平台路由开销的测量起点（C-152 / OI-11）；缺省即未测量。
+      received_at_ms: identity.received_at_ms,
     };
 
     if (principal.principal_type !== "user") {
@@ -123,6 +132,8 @@ export class AuthorizationService {
       trace_id: identity.trace_id,
       request_id: identity.request_id,
       traceparent: identity.traceparent,
+      // M2-2 平台路由开销的测量起点（C-152 / OI-11）；缺省即未测量。
+      received_at_ms: identity.received_at_ms,
     };
 
     if (principal.principal_type !== "user") {

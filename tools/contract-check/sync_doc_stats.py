@@ -304,7 +304,7 @@ def rewrite_root_readme(lines: list[str], md_count: int) -> list[str]:
                 "M2 运行期切片已落地，M3 观测与告警切片已落地，M5 保留期清理切片、"
                 "M5 异步任务执行切片与 M5 灰度演练/容量稳态自检已落地，"
                 "M2 / M4 的阶段进度与出口判定已逐条补齐，"
-                "任务终态审计（OI-09 / C-151）已落地**。"
+                "任务终态审计（OI-09 / C-151）与平台路由开销测量载体（OI-11 / C-152）已落地**。"
                 f"本仓库当前交付的是 **{total_count} 篇规范文档（{human(total_lines)} 行，含 6 篇归档快照）"
                 f"+ {artifact_count} 份机器可读契约产物 + {script_count} 个校验脚本"
                 f" + {generator_count} 个生成器**"
@@ -321,6 +321,8 @@ def rewrite_root_readme(lines: list[str], md_count: int) -> list[str]:
                 "与**M5 灰度演练 / 容量稳态自检**（回滚 / 吊销实栈演练 + k6 稳态两段式）、"
                 "**M2 / M4 阶段进度与出口判定**（逐条 ✅ / ⚠️ / ❌ 判定）"
                 "与**任务终态审计**（`task.finish` 同事务留痕 / OI-09 → C-151）"
+                "与**平台路由开销的测量载体**（响应头 `X-Platform-Route-Overhead-Ms` + k6 "
+                "`steady_route_overhead` 场景 / OI-11 → C-152）"
                 "（领域内核 / 用例 / HTTP 端点 / 契约测试）已实现并被门禁守护，其余平台能力待后续里程碑。"
             )
         elif stripped.startswith("| **规范文档**"):

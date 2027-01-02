@@ -55,6 +55,16 @@ import { PermissionGuard, RequirePermission } from "../http/permission.guard";
 import { readIdempotencyKey } from "../http/request-headers";
 import { parseInvokeRequest } from "./invoke-request";
 
+/**
+ * 只需设置响应头的最小响应面（不引入 express 类型依赖）。
+ *
+ * `@Res({ passthrough: true })`：**仍然**由 NestJS 负责写响应体与状态码，
+ * 本层只借它写**额外的响应头**——同步调用的 `X-Platform-Route-Overhead-Ms`。
+ */
+interface HeaderResponseLike {
+  setHeader(name: string, value: string): void;
+}
+
 /** 只需写流与结束流的最小响应面（不引入 express 类型依赖）。 */
 interface StreamResponseLike {
   status(code: number): StreamResponseLike;
@@ -97,6 +107,7 @@ export class InvokeController {
     @Param("agent_id") agentId: string,
     @Body() body: unknown,
     @Headers() headers: Record<string, string | string[] | undefined>,
+    @Res({ passthrough: true }) response: HeaderResponseLike,
   ): Promise<Envelope<Record<string, unknown>>> {
     const request = parseInvokeRequest(body, "sync");
 
@@ -122,6 +133,15 @@ export class InvokeController {
       result.kind === "async"
         ? { task_id: result.task_id, status: result.status, poll_url: result.poll_url }
         : (result.data ?? {});
+
+    // **平台路由开销**（M2-2 / C-152）：把测量值交给压测脚本取数。
+    //
+    // 只在**测得出**的时候写这个头：异步受理在请求内**不转发**，
+    // 幂等重放也**没有发生**新的转发，两者都没有"网关入站 → 转发出去"这个窗口。
+    // 缺头 = 未测量，**不得**当成 0。
+    if (result.kind === "sync" && result.route_overhead_ms !== undefined) {
+      response.setHeader("X-Platform-Route-Overhead-Ms", String(result.route_overhead_ms));
+    }
 
     return successEnvelope<Record<string, unknown>>(data, {
       trace_id: ctx.trace_id,

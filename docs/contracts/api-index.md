@@ -485,17 +485,20 @@
 
 ### 8.2 响应头
 
-| 头                              | 出现条件                            | 说明                                                                      |
-| ------------------------------- | ----------------------------------- | ------------------------------------------------------------------------- |
-| `X-Platform-Trace-Id`           | 全部                                | **镜像头**，值为 `tr_<ULID>`；权威仍是响应体的 `trace_id`                 |
-| `X-Request-Id`                  | 全部                                | `req_<ULID>`，与响应体 `request_id` 一致                                  |
-| `X-Agent-Version-Deprecated`    | 调用命中 `deprecated` 版本          | `true`。**调用仍成功**                                                    |
-| `X-RateLimit-*` / `Retry-After` | 触发速率限流                        | 见 §7                                                                     |
-| `ETag`                          | `getAgentConfig` / `putAgentConfig` | 配置版本哈希；读侧配合 `If-None-Match`（304），写侧配合 `If-Match`（409） |
+| 头                              | 出现条件                                      | 说明                                                                                                                                                                                                                                                                     |
+| ------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `X-Platform-Trace-Id`           | 全部                                          | **镜像头**，值为 `tr_<ULID>`；权威仍是响应体的 `trace_id`                                                                                                                                                                                                                |
+| `X-Request-Id`                  | 全部                                          | `req_<ULID>`，与响应体 `request_id` 一致                                                                                                                                                                                                                                 |
+| `X-Agent-Version-Deprecated`    | 调用命中 `deprecated` 版本                    | `true`。**调用仍成功**                                                                                                                                                                                                                                                   |
+| `X-RateLimit-*` / `Retry-After` | 触发速率限流                                  | 见 §7                                                                                                                                                                                                                                                                    |
+| `ETag`                          | `getAgentConfig` / `putAgentConfig`           | 配置版本哈希；读侧配合 `If-None-Match`（304），写侧配合 `If-Match`（409）                                                                                                                                                                                                |
+| `X-Platform-Route-Overhead-Ms`  | **仅**同步调用（`invokeAgent`）且**测得出**时 | **平台路由开销**（毫秒）：「**网关入站 → 转发出去**」的差值，**不含**智能体自身耗时。**缺头 = 未测量**（**不是 0**）——异步受理、幂等重放、流式端点与没有入站请求的内部入口一律**不带**。口径见 [里程碑 M2-2](../roadmap/milestones.md) 与 [C-152](../conflict-ledger.md) |
 
 ### 8.3 链路传播
 
 - `traceparent` 是**唯一权威**；`X-Platform-Trace-Id` 仅为镜像，便于不支持 W3C 的客户端排障。
+- `X-Platform-Route-Overhead-Ms` 是**测量载体**，不是链路标识：它只在**同步调用**且**测得出**时出现，
+  **缺头表示「这条链路没有路由开销测量」**，不得当成 `0` 参与 p99 统计（规则 **CT-131**）。
 - SSE（`invokeAgentStream` / `streamEvents`）的**每一个事件**都必须带 `trace_id` 与 `span_id`。
 - 编排内部以 `traceparent` 续接 workflow span（[orchestration.md](./orchestration.md)）。
 

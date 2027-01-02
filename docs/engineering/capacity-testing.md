@@ -263,30 +263,30 @@ LIMIT 10000;
 
 > 下表是 **k6 脚本参数**，**不是**平台运行时环境变量。平台进程级环境变量名以 [配置清单](../operations/config-env.md) 为准。
 
-| 变量                         | 说明                                                                                                                                              | 默认值                                |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `K6_BASE_URL`                | 平台基础地址                                                                                                                                      | `http://localhost:8080`               |
-| `K6_PROJECT_ID`              | 压测项目 ID                                                                                                                                       | 占位 `prj_00000000000000000000000000` |
-| `K6_AGENT_ID`                | 稳态调用使用的智能体 ID                                                                                                                           | 占位 `agt_00000000000000000000000000` |
-| `K6_TOKEN`                   | 访问令牌（`Authorization: Bearer`）                                                                                                               | 空                                    |
-| `K6_ENVIRONMENT`             | 注册时使用的环境名                                                                                                                                | `dev`                                 |
-| `K6_CAPABILITY`              | 调用的能力名                                                                                                                                      | `review_contract`                     |
-| `K6_AGENT_BASE_URL`          | 压测用 mock 智能体地址                                                                                                                            | `https://agents.internal.example.com` |
-| `K6_SCENARIO`                | 场景选择：`m1_register` / `m1_manifest` / `m1_read` / `steady_read` / `steady_invoke` / `steady_baseline` / `steady_load` / `steady_pair` / `all` | `all`                                 |
-| `K6_TENANTS`                 | **多租户数据集**（内联 JSON 数组，见 §6.4）                                                                                                       | 空（退化为单租户）                    |
-| `K6_TENANTS_FILE`            | 多租户数据集的 JSON 文件路径（优先级高于 `K6_TENANTS`）                                                                                           | 空                                    |
-| `K6_STEADY_RATE`             | 稳态段的**到达率**（每秒迭代数，非并发数）                                                                                                        | `50`                                  |
-| `K6_STEADY_DURATION`         | 稳态段持续时长                                                                                                                                    | `15m`                                 |
-| `K6_STEADY_PREALLOCATED_VUS` | 稳态段预分配的 VU 数                                                                                                                              | `50`                                  |
-| `K6_STEADY_MAX_VUS`          | 稳态段 VU 池上限（决定客户端队列能堆多深）                                                                                                        | `200`                                 |
-| `K6_BASELINE_RATE`           | 对照段到达率（劣化基线，见 §6.5）                                                                                                                 | `5`                                   |
-| `K6_BASELINE_DURATION`       | 对照段持续时长                                                                                                                                    | `2m`                                  |
-| `K6_LOAD_RATE`               | 负载段到达率                                                                                                                                      | 同 `K6_STEADY_RATE`                   |
-| `K6_LOAD_DURATION`           | 负载段持续时长                                                                                                                                    | 同 `K6_STEADY_DURATION`               |
-| `K6_LOAD_START`              | 负载段开始时刻（排在对照段之后）                                                                                                                  | `2m`                                  |
-| `K6_MAX_DEGRADATION_PCT`     | p99 相对基线的**最大允许劣化**（M5-3 / RL-06）                                                                                                    | `20`                                  |
-| `K6_SUMMARY_PATH`            | 报告落盘路径                                                                                                                                      | `results/summary.json`                |
-| `K6_SUMMARY_TREND_STATS`     | Trend 指标的统计口径（**必须点名 `p(99)`**）                                                                                                      | `p(50),p(95),p(99),min,avg,max`       |
+| 变量                         | 说明                                                                                                                                                                        | 默认值                                |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `K6_BASE_URL`                | 平台基础地址                                                                                                                                                                | `http://localhost:8080`               |
+| `K6_PROJECT_ID`              | 压测项目 ID                                                                                                                                                                 | 占位 `prj_00000000000000000000000000` |
+| `K6_AGENT_ID`                | 稳态调用使用的智能体 ID                                                                                                                                                     | 占位 `agt_00000000000000000000000000` |
+| `K6_TOKEN`                   | 访问令牌（`Authorization: Bearer`）                                                                                                                                         | 空                                    |
+| `K6_ENVIRONMENT`             | 注册时使用的环境名                                                                                                                                                          | `dev`                                 |
+| `K6_CAPABILITY`              | 调用的能力名                                                                                                                                                                | `review_contract`                     |
+| `K6_AGENT_BASE_URL`          | 压测用 mock 智能体地址                                                                                                                                                      | `https://agents.internal.example.com` |
+| `K6_SCENARIO`                | 场景选择：`m1_register` / `m1_manifest` / `m1_read` / `steady_read` / `steady_invoke` / `steady_baseline` / `steady_load` / `steady_route_overhead` / `steady_pair` / `all` | `all`                                 |
+| `K6_TENANTS`                 | **多租户数据集**（内联 JSON 数组，见 §6.4）                                                                                                                                 | 空（退化为单租户）                    |
+| `K6_TENANTS_FILE`            | 多租户数据集的 JSON 文件路径（优先级高于 `K6_TENANTS`）                                                                                                                     | 空                                    |
+| `K6_STEADY_RATE`             | 稳态段的**到达率**（每秒迭代数，非并发数）                                                                                                                                  | `50`                                  |
+| `K6_STEADY_DURATION`         | 稳态段持续时长                                                                                                                                                              | `15m`                                 |
+| `K6_STEADY_PREALLOCATED_VUS` | 稳态段预分配的 VU 数                                                                                                                                                        | `50`                                  |
+| `K6_STEADY_MAX_VUS`          | 稳态段 VU 池上限（决定客户端队列能堆多深）                                                                                                                                  | `200`                                 |
+| `K6_BASELINE_RATE`           | 对照段到达率（劣化基线，见 §6.5）                                                                                                                                           | `5`                                   |
+| `K6_BASELINE_DURATION`       | 对照段持续时长                                                                                                                                                              | `2m`                                  |
+| `K6_LOAD_RATE`               | 负载段到达率                                                                                                                                                                | 同 `K6_STEADY_RATE`                   |
+| `K6_LOAD_DURATION`           | 负载段持续时长                                                                                                                                                              | 同 `K6_STEADY_DURATION`               |
+| `K6_LOAD_START`              | 负载段开始时刻（排在对照段之后）                                                                                                                                            | `2m`                                  |
+| `K6_MAX_DEGRADATION_PCT`     | p99 相对基线的**最大允许劣化**（M5-3 / RL-06）                                                                                                                              | `20`                                  |
+| `K6_SUMMARY_PATH`            | 报告落盘路径                                                                                                                                                                | `results/summary.json`                |
+| `K6_SUMMARY_TREND_STATS`     | Trend 指标的统计口径（**必须点名 `p(99)`**）                                                                                                                                | `p(50),p(95),p(99),min,avg,max`       |
 
 > **这些是 k6 脚本参数**，**不是**平台运行时环境变量。平台进程级环境变量名以
 > [配置清单](../operations/config-env.md) 为准。
@@ -298,18 +298,20 @@ LIMIT 10000;
 实现细节（Manifest 构造、幂等键、W3C `traceparent` 注入、报告落盘）看脚本自己的注释，
 运行方式见 [`capacity/README.md`](../../capacity/README.md)。
 
-| 场景键            | executor                | 依赖端点                                      | 对应基线    | 量什么                                     |
-| ----------------- | ----------------------- | --------------------------------------------- | ----------- | ------------------------------------------ |
-| `m1_register`     | `ramping-vus`           | `POST .../agents/register`                    | **M1-1**    | 注册链路端到端时延与错误率                 |
-| `m1_manifest`     | `ramping-vus`           | `POST .../agents/register`（`dry_run=true`）  | M1-2 端到端 | HTTP 层的校验成本（含认证与网络往返）      |
-| `m1_read`         | `ramping-vus`           | `GET .../agents`、`GET .../agents/{agent_id}` | §7 建议值   | 智能体目录读（列表 / 详情）                |
-| `steady_read`     | `constant-arrival-rate` | `GET .../calls`                               | §7 稳态读   | 调用记录列表的读侧稳态时延                 |
-| `steady_invoke`   | `constant-arrival-rate` | `POST .../agents/{agent_id}/invoke`           | **M2-1**    | 同步调用端到端稳态时延与错误率             |
-| `steady_baseline` | `constant-arrival-rate` | `POST .../agents/{agent_id}/invoke`           | **M5-3**    | 稳态**对照段**（低到达率），劣化基线       |
-| `steady_load`     | `constant-arrival-rate` | `POST .../agents/{agent_id}/invoke`           | **M5-3**    | 稳态**负载段**（目标到达率），劣化被测对象 |
+| 场景键                  | executor                | 依赖端点                                      | 对应基线    | 量什么                                        |
+| ----------------------- | ----------------------- | --------------------------------------------- | ----------- | --------------------------------------------- |
+| `m1_register`           | `ramping-vus`           | `POST .../agents/register`                    | **M1-1**    | 注册链路端到端时延与错误率                    |
+| `m1_manifest`           | `ramping-vus`           | `POST .../agents/register`（`dry_run=true`）  | M1-2 端到端 | HTTP 层的校验成本（含认证与网络往返）         |
+| `m1_read`               | `ramping-vus`           | `GET .../agents`、`GET .../agents/{agent_id}` | §7 建议值   | 智能体目录读（列表 / 详情）                   |
+| `steady_read`           | `constant-arrival-rate` | `GET .../calls`                               | §7 稳态读   | 调用记录列表的读侧稳态时延                    |
+| `steady_invoke`         | `constant-arrival-rate` | `POST .../agents/{agent_id}/invoke`           | **M2-1**    | 同步调用端到端稳态时延与错误率                |
+| `steady_baseline`       | `constant-arrival-rate` | `POST .../agents/{agent_id}/invoke`           | **M5-3**    | 稳态**对照段**（低到达率），劣化基线          |
+| `steady_load`           | `constant-arrival-rate` | `POST .../agents/{agent_id}/invoke`           | **M5-3**    | 稳态**负载段**（目标到达率），劣化被测对象    |
+| `steady_route_overhead` | `constant-arrival-rate` | `POST .../agents/{agent_id}/invoke`           | **M2-2**    | **平台路由开销**（网关入站 → 转发出去的差值） |
 
 `K6_SCENARIO` 的取值：`m1_register` / `m1_manifest` / `m1_read` / `steady_read` /
-`steady_invoke` / `steady_baseline` / `steady_load` / `steady_pair` / `all`。
+`steady_invoke` / `steady_baseline` / `steady_load` / `steady_route_overhead` /
+`steady_pair` / `all`。
 其中 `steady_pair` 是**组合值**（一次跑完对照段 + 负载段，见 §6.5），不是独立场景。
 
 **为什么稳态场景用 `constant-arrival-rate` 而不是 `ramping-vus`**：
@@ -467,21 +469,21 @@ degradation_pct = (负载段 p99 − 对照段 p99) / 对照段 p99 × 100%
 
 ## 7. 性能基线表
 
-| 场景                                                    | 并发（VU） | 目标 p50 | 目标 p95 | 目标 p99      | 目标错误率 | 判定依据                                    |
-| ------------------------------------------------------- | ---------- | -------- | -------- | ------------- | ---------- | ------------------------------------------- |
-| 稳态读 `listCalls`                                      | 20         | < 80 ms  | < 150 ms | < 200 ms      | < 0.5%     | 建议值                                      |
-| 稳态调用 `invokeAgent`                                  | 50         | < 200 ms | < 400 ms | **< 500 ms**  | < 1%       | **M2-1**（同步调用端到端 p99）              |
-| 稳态 p99 劣化（负载段 vs 对照段）                       | —          | —        | —        | **≤ +20%**    | —          | **M5-3**（RL-06，相对指标）                 |
-| 平台路由开销（平台侧 `duration_ms` 扣减智能体自报耗时） | —          | —        | —        | **< 50 ms**   | —          | **M2-2**                                    |
-| `p99_latency_ms` SLO                                    | —          | —        | —        | **< 1000 ms** | —          | **M3-4**                                    |
-| 注册链路端到端                                          | 10         | < 120 ms | < 200 ms | **< 300 ms**  | < 0.1%     | **M1-1**                                    |
-| Manifest 校验                                           | —          | —        | —        | **< 50 ms**   | —          | **M1-2**（校验器口径）                      |
-| Manifest 校验（端到端口径）                             | 10         | —        | < 50 ms  | **< 100 ms**  | < 0.1%     | 建议值（HTTP 层校验成本，含认证与网络往返） |
-| 灰度分流偏差                                            | —          | —        | —        | —             | —          | **≤ ±2%**（M2-3，样本 ≥ 10000）             |
-| 告警链路时延                                            | —          | —        | —        | —             | —          | **< 60 s**（M3-6）                          |
-| 平台错误（`result='platform_error'`）占比               | —          | —        | —        | —             | **< 0.1%** | M1-10                                       |
-| 智能体目录读（列表 `listProjectAgents`）                | 20         | < 30 ms  | < 60 ms  | **< 100 ms**  | < 0.1%     | 建议值（2026-12-17 首次实测回填）           |
-| 智能体目录读（详情 `getAgent`）                         | 20         | < 30 ms  | < 60 ms  | **< 100 ms**  | < 0.1%     | 建议值（2026-12-17 首次实测回填）           |
+| 场景                                      | 并发（VU） | 目标 p50 | 目标 p95 | 目标 p99      | 目标错误率 | 判定依据                                          |
+| ----------------------------------------- | ---------- | -------- | -------- | ------------- | ---------- | ------------------------------------------------- |
+| 稳态读 `listCalls`                        | 20         | < 80 ms  | < 150 ms | < 200 ms      | < 0.5%     | 建议值                                            |
+| 稳态调用 `invokeAgent`                    | 50         | < 200 ms | < 400 ms | **< 500 ms**  | < 1%       | **M2-1**（同步调用端到端 p99）                    |
+| 稳态 p99 劣化（负载段 vs 对照段）         | —          | —        | —        | **≤ +20%**    | —          | **M5-3**（RL-06，相对指标）                       |
+| 平台路由开销（网关入站 → 转发出去的差值） | —          | —        | —        | **< 50 ms**   | < 1%       | **M2-2**（响应头 `X-Platform-Route-Overhead-Ms`） |
+| `p99_latency_ms` SLO                      | —          | —        | —        | **< 1000 ms** | —          | **M3-4**                                          |
+| 注册链路端到端                            | 10         | < 120 ms | < 200 ms | **< 300 ms**  | < 0.1%     | **M1-1**                                          |
+| Manifest 校验                             | —          | —        | —        | **< 50 ms**   | —          | **M1-2**（校验器口径）                            |
+| Manifest 校验（端到端口径）               | 10         | —        | < 50 ms  | **< 100 ms**  | < 0.1%     | 建议值（HTTP 层校验成本，含认证与网络往返）       |
+| 灰度分流偏差                              | —          | —        | —        | —             | —          | **≤ ±2%**（M2-3，样本 ≥ 10000）                   |
+| 告警链路时延                              | —          | —        | —        | —             | —          | **< 60 s**（M3-6）                                |
+| 平台错误（`result='platform_error'`）占比 | —          | —        | —        | —             | **< 0.1%** | M1-10                                             |
+| 智能体目录读（列表 `listProjectAgents`）  | 20         | < 30 ms  | < 60 ms  | **< 100 ms**  | < 0.1%     | 建议值（2026-12-17 首次实测回填）                 |
+| 智能体目录读（详情 `getAgent`）           | 20         | < 30 ms  | < 60 ms  | **< 100 ms**  | < 0.1%     | 建议值（2026-12-17 首次实测回填）                 |
 
 **规则 CP-08**：性能基线是**发布的准入条件**，与 [发布与灰度](./release-rollout.md) 的红线一一对应；压测结论须回填到 [SLO 与观测](./observability-slo.md) 的 SLI 实测值。
 

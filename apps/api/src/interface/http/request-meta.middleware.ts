@@ -12,6 +12,14 @@
  * 才能拼出失败包络——如果标识只在控制器里生成，**抛异常时就没有标识可填**，
  * 失败包络会退化成"字段集不恒定"（违反 C-18）。
  *
+ * ## 它还是 **M2-2 平台路由开销**的"入站"打点处
+ *
+ * 中间件是请求进入平台网关的**第一站**，所以"网关入站时刻"
+ * （`RequestMeta.received_at_ms`）必须在这里取（C-152 / OI-11）：
+ * 平台在把请求**转发给智能体之前**再取一次时刻，两者相减就是
+ * "网关入站 → 转发出去"的差值——**平台自己的开销**，不含智能体耗时。
+ * 取晚了就把平台自己的处理时间**排除**在窗口之外，数字会偏小。
+ *
  * 本文件**不依赖 express 的类型**（即使仓库装了 `@types/express`，本文件也不引入）：
  * 只声明用得到的最小结构，接口层因此可以在单元测试里用普通对象直接驱动。
  */
@@ -43,6 +51,7 @@ export interface RequestWithMeta extends HttpRequestLike {
 @Injectable()
 export class RequestMetaMiddleware implements NestMiddleware {
   use(req: RequestWithMeta, res: HttpResponseLike, next: NextFunction): void {
+    // **入站时刻在这里取**（`buildRequestMeta` 的第一步）——见文件头的说明。
     const meta = buildRequestMeta(req.headers);
     req.requestMeta = meta;
     res.setHeader("X-Platform-Trace-Id", meta.trace_id);

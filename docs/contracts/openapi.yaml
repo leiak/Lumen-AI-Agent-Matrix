@@ -318,6 +318,14 @@ components:
     XRequestId:
       description: 请求标识，与响应体 request_id 一致
       schema: { type: string }
+    XPlatformRouteOverheadMs:
+      description: |
+        平台路由开销（毫秒）：「网关入站 → 转发出去」的差值。
+
+        口径见里程碑 M2-2。**不含**智能体自身耗时——转发发生在智能体
+        开始处理**之前**。缺省即**未测量**（异步受理、幂等重放、
+        非 HTTP 入口都没有这个窗口），**不得**当成 0。
+      schema: { type: integer, minimum: 0 }
 
   # =================================================================
   # 数据模型
@@ -3596,6 +3604,8 @@ paths:
       responses:
         "200":
           description: 调用成功
+          headers:
+            X-Platform-Route-Overhead-Ms: { $ref: '#/components/headers/XPlatformRouteOverheadMs' }
           content:
             application/json:
               schema:

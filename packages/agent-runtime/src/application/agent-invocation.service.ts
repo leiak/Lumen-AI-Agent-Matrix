@@ -73,6 +73,18 @@ export interface InvocationOutcome {
   readonly elapsed_ms: number;
   /** 响应体字节数（写 `call_records.output_size`）。 */
   readonly output_bytes: number;
+  /**
+   * **平台路由开销**（毫秒）："网关入站 → 转发出去"的差值。
+   *
+   * 口径是 [里程碑 M2-2](./roadmap/milestones.md)：平台把请求**转发给智能体之前**
+   * 的那一瞬间，减去请求**进入平台网关**的那一瞬间。这个窗口**不含**智能体自身耗时
+   * （转发发生在智能体开始干活**之前**），所以它就是**平台自己的开销**。
+   *
+   * **可选**：没有入站请求的入口（后台任务执行器、编排里的 agent 节点）
+   * **没有**"网关入站"这个时刻，也就**测不出**这个数字——
+   * 缺省是"未测量"，**不得**当成 `0`（C-152 / OI-11）。
+   */
+  readonly route_overhead_ms?: number;
 }
 
 /** 调用参数。 */
@@ -133,6 +145,14 @@ export class AgentInvocationService {
      * （绝大多数）不必引入这条依赖。
      */
     private readonly adapted?: AdaptedAgentInvoker,
+    /**
+     * 时钟（Unix 毫秒）；测试可注入。
+     *
+     * 它只服务**平台路由开销**这一个测量："转发出去"的时刻必须与
+     * "网关入站"的时刻**同一个时钟**才有可比性——两个进程各取各的
+     * `Date.now()`，差值里会混进两台机器的时钟偏移。
+     */
+    private readonly now: () => number = () => Date.now(),
   ) {}
 
   /**
@@ -285,6 +305,18 @@ export class AgentInvocationService {
     }
     const inputBytes = attempt.input_bytes;
 
+    // **平台路由开销**（M2-2 / C-152）："网关入站 → 转发出去"的差值。
+    //
+    // 取点必须在这里——**转发出去之前**的最后一刻：
+    //   ① 这个窗口**不含**智能体自身耗时（智能体还没开始干活）；
+    //   ② 它**含**平台自己的全部路由工作（认证 / 限流 / 选路 / 凭据解析 / 组装请求）；
+    //   ③ 它**不含**响应回来的那段——响应处理不是"路由开销"。
+    //
+    // 没有入站时刻（内部发起的调用）就**不产出**这个数字，缺省不是 `0`。
+    const forwardedAtMs = this.now();
+    const routeOverheadMs =
+      ctx.received_at_ms === undefined ? undefined : forwardedAtMs - ctx.received_at_ms;
+
     let response: OutboundResponse;
     try {
       response = await attempt.send();
@@ -393,6 +425,7 @@ export class AgentInvocationService {
       upstream_status: response.status,
       elapsed_ms: response.elapsed_ms,
       output_bytes: response.body.length,
+      route_overhead_ms: routeOverheadMs,
     };
   }
 

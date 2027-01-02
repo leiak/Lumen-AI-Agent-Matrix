@@ -136,6 +136,9 @@ export class AuthGuard implements CanActivate {
       request_id: request.requestMeta?.request_id ?? "",
       // W3C traceparent 是链路传播的唯一权威；中间件没带就不传（不伪造）。
       traceparent: request.requestMeta?.traceparent,
+      // **网关入站时刻**：M2-2「平台路由开销」的测量起点（C-152 / OI-11）。
+      // 中间件没带就不传——没有入站时刻就没有"网关入站 → 转发出去"这个窗口。
+      received_at_ms: request.requestMeta?.received_at_ms,
     };
 
     // 租户作用域端点（`POST /v1/projects` / `GET /v1/projects`）：

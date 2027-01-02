@@ -90,6 +90,16 @@ export interface InvokeAgentCommand {
 export interface SyncInvocationResult {
   readonly kind: "sync";
   readonly data: Record<string, unknown> | null;
+  /**
+   * **平台路由开销**（毫秒）："网关入站 → 转发出去"的差值（M2-2 / C-152）。
+   *
+   * **可选**：没有入站请求的入口测不出这个数字，缺省是"未测量"而非 `0`。
+   * 接口层把它写进响应头 `X-Platform-Route-Overhead-Ms`。
+   *
+   * **它不进幂等快照**——它是**本次请求**的测量值，重放时并没有发生新的转发，
+   * 把首次的测量值存进快照再回放出来，等于报了一个**没有发生**的路由开销。
+   */
+  readonly route_overhead_ms?: number;
 }
 
 /** 异步受理结果（`data` 字段集恒为三项，§10.1）。 */
@@ -242,7 +252,11 @@ export class InvokeAgentUseCase {
       call_kind: command.call_kind ?? "invoke",
     });
 
-    const result: SyncInvocationResult = { kind: "sync", data: outcome.data };
+    const result: SyncInvocationResult = {
+      kind: "sync",
+      data: outcome.data,
+      route_overhead_ms: outcome.route_overhead_ms,
+    };
     await this.saveIdempotency(command, body, result, ctx, now);
     return result;
   }
@@ -387,7 +401,10 @@ export class InvokeAgentUseCase {
       idempotency_key: key,
       request_hash: computeRequestHash(body),
       response_status: 200,
-      response_data: result as unknown as Record<string, unknown>,
+      // **只存业务结果**：`route_overhead_ms` 是**本次请求**的测量值，
+      // 存进快照就会在重放时把**首次**的测量值当成这次的报出去——
+      // 而重放根本没有发生转发（C-152 / OI-11）。
+      response_data: persistableResult(result),
       expires_at: idempotencyExpiresAt(now),
     });
   }
@@ -482,6 +499,24 @@ function normalizeOptions(options: InvokeAgentCommand["options"]): Record<string
     normalized["timeout_ms"] = options.timeout_ms;
   }
   return normalized;
+}
+
+/**
+ * 幂等快照里**只存业务结果**。
+ *
+ * 同步结果里的 `route_overhead_ms` 是**本次请求**的路由开销测量值，
+ * 它**不是**业务结果——存进快照再重放出来，等于报了一个**没有发生**的测量。
+ */
+function persistableResult(result: InvokeAgentResult): Record<string, unknown> {
+  if (result.kind === "async") {
+    return {
+      kind: result.kind,
+      task_id: result.task_id,
+      status: result.status,
+      poll_url: result.poll_url,
+    };
+  }
+  return { kind: result.kind, data: result.data };
 }
 
 /** 幂等重放：把首次结果还原成用例结果。 */

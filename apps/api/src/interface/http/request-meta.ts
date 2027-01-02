@@ -60,6 +60,17 @@ export interface RequestMeta {
   readonly traceparent: string;
   /** true = 这次的 traceparent 来自入站请求（沿用），false = 平台自己生成。 */
   readonly inherited_traceparent: boolean;
+  /**
+   * **网关入站时刻**（Unix 毫秒）——请求进入平台网关的那一瞬间。
+   *
+   * 它是 **M2-2「平台路由开销 p99 < 50ms」**的测量起点（C-152 / OI-11）：
+   * 平台在把请求**转发给智能体之前**取一次时刻，两者相减即"网关入站 → 转发出去"
+   * 的差值。这个窗口**不含**智能体自身耗时。
+   *
+   * **必填**（不像 `traceparent` 那样可选）：本结构只由 HTTP 中间件构造，
+   * 而 HTTP 入站**一定**有一个入站时刻。内部发起（无入站请求）的路径**不走**本结构。
+   */
+  readonly received_at_ms: number;
 }
 
 /**
@@ -124,10 +135,16 @@ export function buildTraceparent(traceId: string): string {
  *
  * 入站 `traceparent` 合法则**沿用**（并标记 `inherited_traceparent = true`），
  * 否则由平台生成一个新的（trace-id 与平台自己的 `trace_id` 逐位对应）。
+ *
+ * @param now 时钟（Unix 毫秒）；测试可注入。缺省用 `Date.now()`。
  */
 export function buildRequestMeta(
   headers: Record<string, string | string[] | undefined>,
+  now: () => number = () => Date.now(),
 ): RequestMeta {
+  // **入站时刻必须最先取**：它是"网关入站"这个窗口的起点，
+  // 越晚取越会把平台自己的处理时间**排除**在窗口之外。
+  const receivedAtMs = now();
   const traceId = newId("trace");
   const requestId = newId("request");
   const inherited = parseTraceparent(headerValue(headers, "traceparent"));
@@ -136,6 +153,7 @@ export function buildRequestMeta(
     request_id: requestId,
     traceparent: inherited ?? buildTraceparent(traceId),
     inherited_traceparent: inherited !== undefined,
+    received_at_ms: receivedAtMs,
   };
 }
 

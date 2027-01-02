@@ -28,6 +28,7 @@
 // | 稳态调用             | `steady_invoke`    | constant-arrival-rate | POST .../agents/{agent_id}/invoke                    | M2-1   |
 // | 稳态对照段           | `steady_baseline`  | constant-arrival-rate | POST .../agents/{agent_id}/invoke                    | M5-3   |
 // | 稳态负载段           | `steady_load`      | constant-arrival-rate | POST .../agents/{agent_id}/invoke                    | M5-3   |
+// | 平台路由开销         | `steady_route_overhead` | constant-arrival-rate | POST .../agents/{agent_id}/invoke                | M2-2   |
 //
 // **稳态为什么用 `constant-arrival-rate`**：稳态的定义是"**恒定到达率**"，
 // 而不是"恒定并发"——`ramping-vus` 逼近的 VU 数会因为单请求变慢而**掉下去**，
@@ -248,6 +249,12 @@ const loadOkCalls = new Counter("visor_steady_load_success_calls");
 /** 负载段的**传输层**失败次数（见 `baselineTransportErrors` 的说明）。 */
 const loadTransportErrors = new Counter("visor_steady_load_transport_errors");
 const loadDuration = new Trend("visor_steady_load_duration", true);
+// 平台路由开销（M2-2 / C-152）：「网关入站 → 转发出去」的差值，
+// 从**响应头** `X-Platform-Route-Overhead-Ms` 取数——
+// 这个窗口**不含**智能体自身耗时，所以它就是**平台自己的开销**。
+const routeOverheadErrors = new Rate("visor_route_overhead_errors");
+const routeOverheadCalls = new Counter("visor_route_overhead_calls");
+const routeOverheadDuration = new Trend("visor_route_overhead_ms", true);
 
 /**
  * 每个 VU 只打印**第一条**失败样本。
@@ -398,6 +405,29 @@ function safeJson(response) {
 function isEnvelopeOk(response) {
   const body = safeJson(response);
   return body !== null && body.code === 0;
+}
+
+/**
+ * 取**平台路由开销**响应头（M2-2 / C-152）。
+ *
+ * 头名做**大小写无关**查找：k6 的 `response.headers` 键名规范化方式
+ * 在不同版本间有过变化（小写 / 首字母大写），写死一种就可能在某次
+ * k6 升级后**静默取不到**——而取不到时脚本仍然跑得动，只是**没有样本**，
+ * 报告里 p99 是空的，看起来像没超。
+ *
+ * @returns 毫秒数；头缺失或不是合法数字时返回 `null`（= 未测量）。
+ */
+function routeOverheadHeader(response) {
+  const headers = response.headers || {};
+  for (const key in headers) {
+    if (key.toLowerCase() !== "x-platform-route-overhead-ms") {
+      continue;
+    }
+    const raw = headers[key];
+    const value = Number(Array.isArray(raw) ? raw[0] : raw);
+    return Number.isFinite(value) ? value : null;
+  }
+  return null;
 }
 
 /**
@@ -754,6 +784,53 @@ export function steadyLoad() {
   }
 }
 
+// ------------------------------------------------------------------ M2-2：平台路由开销
+
+/**
+ * 平台路由开销（M2-2 / C-152）。
+ *
+ * 它与 `steady_invoke` 打**同一个端点**，但**量的东西不同**：
+ *   - `steady_invoke` 量的是**端到端**（含智能体自身耗时），判 M2-1；
+ *   - 这里量的是**平台路由开销**——响应头 `X-Platform-Route-Overhead-Ms`
+ *     里那个「网关入站 → 转发出去」的差值，判 M2-2。
+ *
+ * 两条指标**共用同一个载体**（同一次调用），才谈得上
+ * 「路由开销比端到端小一个数量级」这种互相印证的话。
+ */
+export function steadyRouteOverhead() {
+  const tenant = tenantAt(currentIter());
+  const payload = JSON.stringify({
+    capability: tenant.capability,
+    input: { text: "k6 路由开销请求 " + randomHex(8) },
+  });
+  const response = http.post(
+    BASE_URL + "/v1/projects/" + tenant.project_id + "/agents/" + tenant.agent_id + "/invoke",
+    payload,
+    {
+      headers: commonHeaders({ "Idempotency-Key": newIdempotencyKey("ovh") }, tenant.token),
+      tags: { name: "invoke_overhead", scenario: "steady_route_overhead" },
+    },
+  );
+  const overhead = routeOverheadHeader(response);
+  const ok = check(response, {
+    "overhead invoke 200": (r) => r.status === 200,
+    "overhead invoke 包络 code 为 0": (r) => isEnvelopeOk(r),
+    // **缺头 = 未测量**：没有样本的 p99 是空的，看着像"没超"，实则**没测过**。
+    "overhead invoke 带路由开销响应头": (r) => routeOverheadHeader(r) !== null,
+  });
+  routeOverheadErrors.add(!ok);
+  routeOverheadCalls.add(1);
+  if (overhead !== null) {
+    routeOverheadDuration.add(overhead);
+  }
+  if (!ok && !failureLogged) {
+    failureLogged = true;
+    console.log(
+      "OVERHEAD-FAIL status=" + response.status + " body=" + String(response.body).slice(0, 300),
+    );
+  }
+}
+
 // ------------------------------------------------------------------ 场景编排
 
 const scenarios = {};
@@ -825,6 +902,20 @@ if (SCENARIO === "all" || SCENARIO === "steady_invoke") {
     maxVUs: STEADY_MAX_VUS,
     exec: "steadyInvoke",
     tags: { scenario: "steady_invoke" },
+  };
+}
+
+// 平台路由开销（M2-2）：恒定到达率，与稳态调用同规模。
+if (SCENARIO === "all" || SCENARIO === "steady_route_overhead") {
+  scenarios.steady_route_overhead = {
+    executor: "constant-arrival-rate",
+    rate: STEADY_RATE,
+    timeUnit: "1s",
+    duration: STEADY_DURATION,
+    preAllocatedVUs: STEADY_PREALLOCATED_VUS,
+    maxVUs: STEADY_MAX_VUS,
+    exec: "steadyRouteOverhead",
+    tags: { scenario: "steady_route_overhead" },
   };
 }
 
@@ -910,6 +1001,9 @@ export const options = {
     visor_steady_baseline_errors: ["rate<0.01"],
     visor_steady_load_duration: ["p(99)<500"],
     visor_steady_load_errors: ["rate<0.01"],
+    // M2-2 平台路由开销（网关入站 → 转发出去的差值）：p99 < 50 ms。
+    visor_route_overhead_ms: ["p(99)<50"],
+    visor_route_overhead_errors: ["rate<0.01"],
   },
 };
 
@@ -995,6 +1089,8 @@ export function handleSummary(data) {
   push("visor_steady_load_errors", "稳态负载段错误率", "ratio");
   push("visor_steady_load_success_calls", "稳态负载段成功次数", "count");
   push("visor_steady_load_transport_errors", "稳态负载段传输层失败次数", "count");
+  push("visor_route_overhead_ms", "平台路由开销（M2-2）", "ms", "visor_route_overhead_calls");
+  push("visor_route_overhead_errors", "平台路由开销错误率", "ratio");
   push("http_req_duration", "全部 HTTP 请求", "ms");
   push("http_req_failed", "HTTP 失败率", "ratio");
 

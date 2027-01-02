@@ -76,6 +76,28 @@ export interface RequestContext {
    * 排障时看到的是一条不存在的因果关系。缺省就是"这条链路没有 W3C 标识"。
    */
   readonly traceparent?: string;
+  /**
+   * **网关入站时刻**（Unix 毫秒）：HTTP 请求进入平台网关的那一瞬间。
+   *
+   * 由 `RequestMetaMiddleware` 打点（见 `apps/api/src/interface/http/request-meta.middleware.ts`），
+   * 经 `AuthGuard` → `AuthorizationService` 透传到本上下文。
+   *
+   * ## 它是干什么的
+   *
+   * **M2-2「平台路由开销 p99 < 50ms」的测量起点**（C-152 / OI-11）。
+   * 平台在把请求**转发给智能体之前**取一次时刻，两者相减即"网关入站 → 转发出去"
+   * 的差值——这个窗口**天然不含**智能体自身耗时（转发发生在智能体开始干活**之前**），
+   * 所以它就是**平台自己的开销**。
+   *
+   * ## 为什么**可选**
+   *
+   * 不是所有入口都有"网关入站"这个时刻：后台任务执行器（worker-task）、
+   * 编排里的 agent 节点，都是平台**内部**发起的调用，没有入站 HTTP 请求。
+   * 缺省时下游**不得**把缺省当成 `0`——"没有测量"与"测出 0 毫秒"是两回事，
+   * 混为一谈会让 M2-2 的数字**凭空多出一批 0**（p99 反而更好看）。
+   * 缺省就是"这条链路没有路由开销测量"。
+   */
+  readonly received_at_ms?: number;
 }
 
 /** 权限点（`docs/security/roles-permissions.md` §2 是唯一真源）。 */
